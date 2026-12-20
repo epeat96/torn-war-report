@@ -1,89 +1,138 @@
-/* ── Font imports (kept from original) ── */
-@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=Cinzel+Decorative:wght@400;700;900&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
+/* ── The Torn Pages editorial fonts: display serif + tabular ledger mono ── */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Playfair+Display:wght@700;900&display=swap');
 @import "tailwindcss";
 
 @plugin "daisyui" {
-  themes: rosharan --default
+  themes: torn-noir --default, torn-newsprint;
 }
 
 @plugin "daisyui/theme" {
-  name: "rosharan";
+  name: "torn-noir";
   default: true;
   color-scheme: dark;
 
-  /* Tactical brass: primary actions and active navigation. */
-  --color-primary: #D6B16B;
-  --color-primary-content: #0C1015;
+  /* Ink-black canvas, charcoal newsprint panels, raised press surfaces. */
+  --color-base-100: #17171B;
+  --color-base-200: #0E0E10;
+  --color-base-300: #222228;
+  --color-base-content: #EFECE4;
 
-  /* Secondary = Teal/Gem (badges, highlights) */
-  --color-secondary: #63b9b3;
-  --color-secondary-content: #0C1015;
+  --color-neutral: #17171B;
+  --color-neutral-content: #EFECE4;
 
-  /* Accent uses brass; control boundaries have their own steel token. */
-  --color-accent: #D6B16B;
-  --color-accent-content: #0C1015;
+  /* Editorial brass primary actions and active navigation. */
+  --color-primary: #C9A45C;
+  --color-primary-content: #0E0E10;
 
-  /* Gunmetal neutral surfaces and field-parchment text. */
-  --color-neutral: #171F28;
-  --color-neutral-content: #ECE8DE;
+  /* Steel-teal secondary series and informational highlights. */
+  --color-secondary: #6EB5B8;
+  --color-secondary-content: #0E0E10;
 
-  /* Gunmetal panels, carbon canvas, armor-plate raised surfaces. */
-  --color-base-100: #171F28;
-  --color-base-200: #0C1015;
-  --color-base-300: #243240;
-  --color-base-content: #ECE8DE;
+  /* Crimson dispatch stamp accent. */
+  --color-accent: #E0524D;
+  --color-accent-content: #0E0E10;
 
-  /* Info = Gem teal */
-  --color-info: #4fb3c8;
-  --color-info-content: #0C1015;
+  --color-info: #6EB5B8;
+  --color-info-content: #0E0E10;
 
-  /* Success */
-  --color-success: #4caf50;
-  --color-success-content: #0C1015;
+  --color-success: #5EB37A;
+  --color-success-content: #0E0E10;
 
-  /* Warning */
-  --color-warning: #ff9800;
-  --color-warning-content: #0C1015;
+  --color-warning: #E5A93B;
+  --color-warning-content: #0E0E10;
 
-  /* Error = Coral crimson, legible as both text and a filled status surface */
-  --color-error: #EA8174;
-  --color-error-content: #0C1015;
+  --color-error: #E8645E;
+  --color-error-content: #0E0E10;
 
-  /* Fine, crisp panel framing; keep the established component token API. */
-  --radius-box: 0.5rem;
-  --radius-field: 0.375rem;
-  --radius-selector: 1rem;
+  /* Crisp broadsheet framing: sharp press corners, zero glossy depth. */
+  --radius-box: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-selector: 0.25rem;
   --size-field: 0.25rem;
   --size-selector: 0.25rem;
   --border: 1px;
-  --depth: 1;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "torn-newsprint";
+  default: false;
+  color-scheme: light;
+
+  /* Warm aged paper canvas, rag-paper panels, pressed linen surfaces. */
+  --color-base-100: #FAF6EE;
+  --color-base-200: #F4EFE6;
+  --color-base-300: #EAE2D3;
+  --color-base-content: #141311;
+
+  --color-neutral: #EAE2D3;
+  --color-neutral-content: #141311;
+
+  /* Ink-brass primary actions and active navigation. */
+  --color-primary: #8C6214;
+  --color-primary-content: #FAF6EE;
+
+  /* Slate-teal secondary series and informational highlights. */
+  --color-secondary: #21666B;
+  --color-secondary-content: #FAF6EE;
+
+  /* Crimson rubber stamp accent. */
+  --color-accent: #A61C1C;
+  --color-accent-content: #FAF6EE;
+
+  --color-info: #21666B;
+  --color-info-content: #FAF6EE;
+
+  --color-success: #236B3E;
+  --color-success-content: #FAF6EE;
+
+  --color-warning: #8A5205;
+  --color-warning-content: #FAF6EE;
+
+  --color-error: #A61C1C;
+  --color-error-content: #FAF6EE;
+
+  --radius-box: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --size-selector: 0.25rem;
+  --border: 1px;
+  --depth: 0;
   --noise: 0;
 }
 
 @theme {
-  --font-cinzel: 'Cinzel', serif;
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* Shared semantic tokens: charts and reusable UI can consume these directly. */
-:root, [data-theme="rosharan"] {
+/* Shared semantic tokens: panels, tables, stamps, and Recharts consume these live. */
+:root, [data-theme="torn-noir"] {
   --theme-surface-canvas: var(--color-base-200);
   --theme-surface-panel: var(--color-base-100);
   --theme-surface-raised: var(--color-base-300);
   --theme-text-body: var(--color-base-content);
-  --theme-text-muted: #AAB8C5;
-  --theme-border: #91A4B5;
-  --theme-focus: #79D8ED;
-  --theme-separator: #3D5062;
+  --theme-text-muted: #A8A399;
+  --theme-separator: #3A3A42;
+  --theme-border: #5C5953;
+  --theme-focus: #E2C278;
+  --theme-selection-bg: #C9A45C;
+  --theme-selection-text: #0E0E10;
+  --theme-font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
   --theme-font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --theme-font-prose: 'EB Garamond', 'Palatino Linotype', Palatino, serif;
-  --theme-shadow-panel: inset 0 1px rgb(145 164 181 / 0.08), 0 2px 8px rgb(0 0 0 / 0.2);
-  --theme-shadow-raised: 0 6px 20px rgb(0 0 0 / 0.3);
+  --theme-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --theme-font-prose: Georgia, 'Times New Roman', serif;
+  --theme-shadow-panel: 0 1px 2px rgb(0 0 0 / 0.32);
+  --theme-shadow-raised: 0 8px 24px rgb(0 0 0 / 0.45);
   --theme-chart-surface: var(--theme-surface-raised);
   --theme-chart-text: var(--theme-text-body);
   --theme-chart-muted: var(--theme-text-muted);
-  --theme-chart-grid: var(--theme-border);
+  --theme-chart-grid: var(--theme-separator);
   --theme-chart-gold: var(--color-primary);
   --theme-chart-teal: var(--color-secondary);
+  --theme-chart-accent: var(--color-accent);
   --theme-chart-error: var(--color-error);
   --theme-chart-success: var(--color-success);
   --theme-safe-top: env(safe-area-inset-top, 0px);
@@ -92,22 +141,78 @@
   --theme-safe-left: env(safe-area-inset-left, 0px);
 }
 
-/* ── Identity headings, readable UI and data ── */
+[data-theme="torn-newsprint"] {
+  --theme-surface-canvas: var(--color-base-200);
+  --theme-surface-panel: var(--color-base-100);
+  --theme-surface-raised: var(--color-base-300);
+  --theme-text-body: var(--color-base-content);
+  --theme-text-muted: #575148;
+  --theme-separator: #C8BFA8;
+  --theme-border: #8E8575;
+  --theme-focus: #1F5F64;
+  --theme-selection-bg: #8C6214;
+  --theme-selection-text: #FAF6EE;
+  --theme-font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --theme-font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --theme-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --theme-font-prose: Georgia, 'Times New Roman', serif;
+  --theme-shadow-panel: 0 1px 2px rgb(20 19 17 / 0.06);
+  --theme-shadow-raised: 0 8px 20px rgb(20 19 17 / 0.12);
+  --theme-chart-surface: var(--theme-surface-raised);
+  --theme-chart-text: var(--theme-text-body);
+  --theme-chart-muted: var(--theme-text-muted);
+  --theme-chart-grid: var(--theme-separator);
+  --theme-chart-gold: var(--color-primary);
+  --theme-chart-teal: var(--color-secondary);
+  --theme-chart-accent: var(--color-accent);
+  --theme-chart-error: var(--color-error);
+  --theme-chart-success: var(--color-success);
+  --theme-safe-top: env(safe-area-inset-top, 0px);
+  --theme-safe-right: env(safe-area-inset-right, 0px);
+  --theme-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --theme-safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* ── Broadsheet typography & themed browser surfaces ── */
 @layer base {
+  html {
+    scrollbar-color: var(--theme-border) var(--theme-surface-canvas);
+  }
+
+  ::selection {
+    background: var(--theme-selection-bg);
+    color: var(--theme-selection-text);
+  }
+
   body {
     font-family: var(--theme-font-ui);
     line-height: 1.5;
     color: var(--theme-text-body);
+    caret-color: var(--color-primary);
+    text-rendering: optimizeLegibility;
   }
 
   h1 {
-    font-family: 'Cinzel', 'Trajan Pro', 'Times New Roman', serif;
-    letter-spacing: 0.05em;
+    font-family: var(--theme-font-display);
+    font-weight: 900;
+    letter-spacing: -0.015em;
+    line-height: 1.15;
+    text-wrap: balance;
   }
 
   h2, h3, h4, h5, h6 {
     font-family: var(--theme-font-ui);
     letter-spacing: normal;
+    text-wrap: balance;
+  }
+
+  p, li {
+    text-wrap: pretty;
+  }
+
+  a {
+    text-underline-offset: 0.2em;
+    text-decoration-thickness: 1px;
   }
 }
 
@@ -120,8 +225,13 @@
     border-radius: var(--radius-box);
     overflow-wrap: anywhere;
   }
-  .theme-panel { background: var(--theme-surface-panel); box-shadow: var(--theme-shadow-panel); }
-  .theme-panel-raised { background: var(--theme-surface-raised); }
+  .theme-panel {
+    background: var(--theme-surface-panel);
+    box-shadow: var(--theme-shadow-panel);
+  }
+  .theme-panel-raised {
+    background: var(--theme-surface-raised);
+  }
   .theme-panel-body { padding: 1rem; }
   @media (min-width: 40rem) {
     .theme-panel-body { padding: 1.5rem; }
@@ -130,7 +240,7 @@
     font-family: var(--theme-font-ui);
     font-size: 1.125rem;
     font-weight: 600;
-    line-height: 1.5;
+    line-height: 1.4;
     letter-spacing: normal;
     color: var(--theme-text-body);
   }
@@ -138,8 +248,91 @@
   .theme-field > :is(input, select, textarea) { min-width: 0; width: 100%; }
   label:has(> .checkbox) { display: inline-flex; align-items: center; gap: .5rem; }
   .theme-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-  .theme-status { padding: .75rem 1rem; border: 1px solid currentColor; border-radius: var(--radius-field); font-size: .875rem; overflow-wrap: anywhere; }
-  .theme-data { font-family: var(--theme-font-ui); font-variant-numeric: tabular-nums lining-nums; }
+  .theme-status {
+    padding: .75rem 1rem;
+    border: 1px solid currentColor;
+    border-radius: var(--radius-field);
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+  }
+  .theme-data {
+    font-family: var(--theme-font-ui);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  /* ── The Torn Pages broadsheet primitives ── */
+  .broadsheet-masthead {
+    background: var(--theme-surface-panel);
+    border-top: 3px solid var(--color-primary);
+    border-bottom: 4px double var(--theme-border);
+  }
+
+  .broadsheet-rule {
+    display: block;
+    width: 100%;
+    height: 0;
+    margin: 0;
+    border: 0;
+    border-top: 4px double var(--theme-border);
+  }
+
+  .dispatch-stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.2rem 0.55rem;
+    border: 1.5px solid var(--color-accent);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+    color: var(--color-accent);
+    font-family: var(--theme-font-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .dispatch-stamp-solid {
+    background: var(--color-accent);
+    color: var(--color-accent-content);
+    border-color: var(--color-accent);
+  }
+
+  .ledger-num {
+    font-family: var(--theme-font-mono);
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: -0.01em;
+  }
+
+  .theme-edition-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--radius-field);
+    background: var(--theme-surface-raised);
+    color: var(--theme-text-body);
+    font-family: var(--theme-font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+
+  .theme-edition-toggle:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+
+  .theme-edition-toggle:active {
+    background: var(--theme-surface-canvas);
+  }
 }
 
 @layer utilities {
@@ -149,7 +342,7 @@
     outline-offset: 3px;
   }
 
-  /* Solid metadata stays legible on every armor surface without group opacity. */
+  /* Solid metadata stays legible on every surface without opacity washout. */
   .text-base-content\/40,
   .text-base-content\/50,
   .text-base-content\/60,
@@ -195,6 +388,7 @@
 
   .prose, .theme-prose {
     font-family: var(--theme-font-prose);
+    line-height: 1.6;
   }
 
   /* Disabled rows still contain useful data; dim text, not the whole subtree. */
@@ -232,10 +426,11 @@
   }
 }
 
-/* Page identity stays readable; operational headings use the UI font. */
+/* Broadsheet nameplate identity; operational headings use the UI font. */
 .header-title {
-  font-family: 'Cinzel', 'Trajan Pro', 'Times New Roman', serif;
-  color: var(--color-primary);
+  font-family: var(--theme-font-display);
+  color: var(--theme-text-body);
+  letter-spacing: 0.04em;
 }
 
 /* Shared shell and component patterns. Dock and document clearance use one size. */
@@ -251,12 +446,12 @@ body { min-width: 0; }
 .app-profile { max-width: 100%; }
 .app-profile > *, .app-profile astro-island > * { flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
 .mobile-dock { display: flex; align-items: stretch; min-height: calc(var(--theme-dock-height) + var(--theme-safe-bottom)); padding: .25rem max(.25rem, var(--theme-safe-right)) calc(.25rem + var(--theme-safe-bottom)) max(.25rem, var(--theme-safe-left)); }
-.mobile-dock > a { display: flex; flex: 1 1 0; min-width: 0; min-height: calc(var(--theme-dock-height) - .5rem - 1px); align-items: center; justify-content: center; flex-direction: column; gap: .125rem; border-radius: .375rem; }
+.mobile-dock > a { display: flex; flex: 1 1 0; min-width: 0; min-height: calc(var(--theme-dock-height) - .5rem - 1px); align-items: center; justify-content: center; flex-direction: column; gap: .125rem; border-radius: .25rem; }
 .mobile-dock > a[aria-current="page"] { background: var(--theme-surface-raised); box-shadow: inset 0 3px var(--color-primary); }
 .mobile-dock .dock-label { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .mobile-dock > .hidden { display: none; }
 .theme-icon { display: inline-block; vertical-align: -.2em; width: 1.25em; height: 1.25em; flex: none; }
-.skip-link { position: fixed; top: .75rem; left: 1rem; z-index: 100; padding: .75rem 1rem; border-radius: .375rem; background: var(--color-primary); color: var(--color-primary-content); transform: translateY(-200%); }
+.skip-link { position: fixed; top: .75rem; left: 1rem; z-index: 100; padding: .75rem 1rem; border-radius: var(--radius-field); background: var(--color-primary); color: var(--color-primary-content); font-weight: 600; transform: translateY(-200%); }
 .skip-link:focus { transform: none; }
 
 @layer utilities {
@@ -295,7 +490,7 @@ body { min-width: 0; }
 .war-id-field { max-width: 24rem; }
 .war-source-summary { border-inline-start: 3px solid var(--color-primary); padding-inline-start: .75rem; overflow-wrap: anywhere; }
 .war-disclosure { min-width: 0; }
-.war-disclosure-inset { border: 1px solid var(--theme-separator); border-radius: .375rem; background: var(--theme-surface-canvas); }
+.war-disclosure-inset { border: 1px solid var(--theme-separator); border-radius: var(--radius-field); background: var(--theme-surface-canvas); }
 .war-disclosure > summary { min-height: 3rem; padding: 1rem; cursor: pointer; overflow-wrap: anywhere; }
 .war-disclosure > summary::marker { color: var(--color-primary); }
 .war-disclosure-title { font-weight: 650; color: var(--theme-text-body); }
@@ -305,11 +500,17 @@ body { min-width: 0; }
 .war-disclosure-body > :first-child { margin-block-start: 0; }
 .war-report-nav { position: sticky; top: .5rem; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem; box-shadow: var(--theme-shadow-raised); }
 .war-section-links { order: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; flex: 1 1 22rem; min-width: 0; }
-.war-section-link { display: flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem .25rem; border-radius: .375rem; font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; text-align: center; color: var(--theme-text-body); }
+.war-section-link { display: flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem .25rem; border-radius: var(--radius-field); font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; text-align: center; color: var(--theme-text-body); }
 .war-section-link:hover { background: var(--theme-surface-raised); color: var(--color-primary); }
 .war-accolades-action { order: 2; flex: 1 1 10rem; }
 .war-section-target { scroll-margin-block-start: 8.5rem; }
 .war-section-target:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 4px; }
+
+/* Sticky table headers and lead columns stay opaque across both editions. */
+.table-pin-rows thead th,
+.table-pin-cols th {
+  background: var(--theme-surface-panel);
+}
 
 /* Fixed columns and a reserved bonus slot keep payout rows still while editing. */
 .payout-table { table-layout: fixed; min-width: 58rem; }
