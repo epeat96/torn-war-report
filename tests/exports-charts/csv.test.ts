@@ -82,6 +82,42 @@ test('attack CSV separates points from lost war attacks from enemy hits taken an
  assert.equal((await record())['Lost War Points'],'');
 });
 
+test('attack CSV includes War Wins, Verified Assists, Unverified Assists, and War Losses with legacy empty fallback and formula protection', async () => {
+  const saved = report();
+  Object.assign(saved.attacks.members[0], {
+    member: '=EvilMember',
+    rank: '+Leader',
+    warWins: 14,
+    verifiedAssists: 3,
+    unverifiedAssists: 0,
+    warLosses: 2,
+    lostWarAttacks: 2,
+    lostWarScore: 0,
+  });
+
+  const [headers, row] = parseCsv(await buildWarCsvExport(saved, '@WarReport', 'attacks').blob.text());
+  const record = Object.fromEntries(headers.map((key, i) => [key, row[i]]));
+  assert.equal(record['War Wins'], '14');
+  assert.equal(record['Verified Assists'], '3');
+  assert.equal(record['Unverified Assists'], '0');
+  assert.equal(record['War Losses'], '2');
+  // Existing columns and formula-injection escaping remain intact
+  assert.equal(record['Inside'], '2');
+  assert.equal(record['Lost War Attacks'], '2');
+  assert.equal(record['Member'], "'=EvilMember");
+  assert.equal(record['Rank'], "'+Leader");
+  assert.equal(record['Report Name'], "'@WarReport");
+
+  // Legacy reports without new breakdown fields serialize empty cells rather than 0
+  const legacy = report();
+  const [legacyHeaders, legacyRow] = parseCsv(await buildWarCsvExport(legacy, 'Legacy', 'attacks').blob.text());
+  const legacyRecord = Object.fromEntries(legacyHeaders.map((key, i) => [key, legacyRow[i]]));
+  assert.equal(legacyRecord['War Wins'], '');
+  assert.equal(legacyRecord['Verified Assists'], '');
+  assert.equal(legacyRecord['Unverified Assists'], '');
+  assert.equal(legacyRecord['War Losses'], '');
+});
+
 test('download activates a Blob URL then removes the link and revokes the URL after activation', (t) => {
   const events: string[] = [];
   let cleanup: (() => void) | undefined;

@@ -15,13 +15,16 @@ export function buildWarCsvExport(
     opponentFactionLabel(report.meta), timestamp, 'TCT'];
   // Keep one rectangular CSV with its regular header first, for easy reimport.
   const headers = kind === 'attacks'
-    ? ['Member', 'Rank', 'Total', 'Inside', 'Lost War Attacks', 'Lost War Points', 'Valid Outside', 'Invalid Outside',
+    ? ['Member', 'Rank', 'Total', 'Inside', 'War Wins', 'Verified Assists', 'Unverified Assists', 'War Losses',
+      'Lost War Attacks', 'Lost War Points', 'Valid Outside', 'Invalid Outside',
       'Defensive Hosps', 'Defensive Revives', 'Offensive Revives', 'Valid Score',
       'Share Tier', 'Deviation %', 'Effective Shares', 'Losses']
     : ['Member', 'Total Revives', 'Successful Revives', 'Offensive Revives',
       'Defensive Revives', 'Failed Revives', 'Avg Chance %'];
   const rows: CsvCell[][] = kind === 'attacks'
-    ? report.attacks.members.map(m => [m.member, m.rank, m.total, m.inside, m.lostWarAttacks ?? '', m.lostWarScore ?? '',
+    ? report.attacks.members.map(m => [m.member, m.rank, m.total, m.inside,
+      m.warWins ?? '', m.verifiedAssists ?? '', m.unverifiedAssists ?? '', m.warLosses ?? '',
+      m.lostWarAttacks ?? '', m.lostWarScore ?? '',
       m.validOutside, m.invalidOutside, m.defensiveHosps, m.defensiveRevives,
       m.offensiveRevives, m.validScore, m.shareTier, m.deviationPct, m.effectiveShares, m.losses])
     : report.revives.members.map(m => [m.member, m.total, m.successful,
