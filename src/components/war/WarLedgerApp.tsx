@@ -1386,7 +1386,7 @@ export function WarLedgerApp({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className={`btn btn-sm btn-secondary btn-outline min-h-11 gap-2 ${tableControlFocus}`}
+              className={`btn btn-sm btn-outline min-h-11 gap-2 ${tableControlFocus}`}
               aria-expanded={privacyOpen}
               aria-controls={privacyDrawerId}
               onClick={() => setPrivacyOpen(open => !open)}
@@ -1573,10 +1573,10 @@ export function WarLedgerApp({
               )}
             </form>
 
-            {/* Column 2: Saved War File Import */}
-            <div className="lg:col-span-5 news-clipping flex flex-col justify-between gap-4">
+            {/* Column 2: Tear-Out Saved War File Clipping */}
+            <div className="lg:col-span-5 news-tearout flex flex-col justify-between gap-4">
               <div className="space-y-2">
-                <h3 className="text-lg font-bold text-secondary">
+                <h3 className="text-lg font-bold text-base-content">
                   Open a Saved War File (Offline)
                 </h3>
                 <p className="news-deck">
@@ -1587,7 +1587,7 @@ export function WarLedgerApp({
               <div className="space-y-2">
                 <button
                   type="button"
-                  className={`btn btn-secondary btn-outline w-full sm:w-auto min-h-11 gap-2 ${tableControlFocus}`}
+                  className={`btn btn-outline w-full sm:w-auto min-h-11 gap-2 ${tableControlFocus}`}
                   onClick={() => offlineFileInputRef.current?.click()}
                 >
                   <Icon name="book" />
@@ -1743,7 +1743,7 @@ export function WarLedgerApp({
             >
               <div className="news-box-score-cell space-y-1">
                 <dt className="news-byline">War Wins</dt>
-                <dd className="text-2xl sm:text-3xl font-bold text-primary ledger-num">
+                <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
                   {kpis.warWins.toLocaleString()}
                 </dd>
                 <dd className="text-xs theme-text-muted ledger-num">
@@ -1753,7 +1753,7 @@ export function WarLedgerApp({
 
               <div className="news-box-score-cell space-y-1">
                 <dt className="news-byline">Verified Assists</dt>
-                <dd className="text-2xl sm:text-3xl font-bold text-secondary ledger-num">
+                <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
                   {kpis.verifiedAssists.toLocaleString()}
                 </dd>
                 <dd className="text-xs theme-text-muted ledger-num">
@@ -1791,7 +1791,7 @@ export function WarLedgerApp({
 
               <div className="news-box-score-cell space-y-1">
                 <dt className="news-byline">Effective Shares</dt>
-                <dd className="text-2xl sm:text-3xl font-bold text-primary ledger-num">
+                <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
                   {kpis.totalEffectiveShares.toFixed(2)}
                 </dd>
                 <dd className="text-xs theme-text-muted ledger-num">
@@ -1970,7 +1970,7 @@ export function WarLedgerApp({
                         className="news-brief space-y-1.5"
                       >
                         <div className="flex items-baseline justify-between gap-2">
-                          <h3 className="text-base font-bold text-primary leading-snug">
+                          <h3 className="text-base font-bold text-base-content leading-snug">
                             {topAward.title}
                           </h3>
                           <span className="news-byline shrink-0">

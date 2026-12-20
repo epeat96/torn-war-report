@@ -30,7 +30,7 @@ export const DeviationChart: React.FC<DeviationChartProps> = ({ members, meta })
   if (data.length === 0) {
     return (
       <div className="news-clipping p-6 text-center text-base-content/60">
-        <h3 className="text-lg font-bold text-primary mb-2 flex items-center justify-center gap-2">
+        <h3 className="text-lg font-bold text-base-content mb-2 flex items-center justify-center gap-2">
           <Icon name="chart" /> Scores Above or Below Average
         </h3>
         No scores yet.
@@ -41,7 +41,7 @@ export const DeviationChart: React.FC<DeviationChartProps> = ({ members, meta })
   const height = Math.max(350, data.length * 36 + 100);
   return (
     <div className="news-clipping p-4 sm:p-5">
-      <h3 className="text-lg font-bold text-primary mb-1 flex items-center gap-2"><Icon name="chart" /> Scores Above or Below Average</h3>
+      <h3 className="text-lg font-bold text-base-content mb-1 flex items-center gap-2"><Icon name="chart" /> Scores Above or Below Average</h3>
       <p className="text-sm text-base-content/80 mb-4">
         Average score: {mean.toFixed(1)}. Bars show how far each member’s score is above or below this average. Everyone in the report counts, even members with zero points.
       </p>

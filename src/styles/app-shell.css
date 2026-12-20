@@ -14,7 +14,7 @@
 }
 .archive-sidebar nav, .mobile-dock { font-family: var(--theme-font-ui); }
 .app-header {
-  border-top: 5px solid var(--color-primary);
+  border-top: 4px solid var(--theme-text-body);
   border-bottom: 4px double var(--theme-border);
   background: var(--theme-masthead-bg);
 }
@@ -51,11 +51,14 @@
 .masthead-ears-left {
   display: none;
   font-family: var(--theme-font-mono);
-  font-size: 0.75rem;
-  line-height: 1.4;
+  font-size: 0.7rem;
+  line-height: 1.45;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--theme-text-muted);
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-surface-raised);
 }
 @media (min-width: 48rem) {
   .masthead-ears-left {

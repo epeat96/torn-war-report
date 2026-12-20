@@ -337,33 +337,33 @@ export function LocalPayoutSection({
       />
 
       {evaluation.error && (
-        <div id={errorId} role="alert" className="alert alert-error mb-4 text-sm">
+        <div id={errorId} role="alert" className="news-clipping border-error text-error mb-4 text-sm">
           <span>{evaluation.error}</span>
         </div>
       )}
 
-      <dl className="stats theme-panel-raised mb-4 w-full">
-        <div className="stat place-items-center sm:place-items-start">
-          <dt className="stat-title text-xs uppercase tracking-wider">Budget</dt>
-          <dd className="stat-value text-xl text-primary tabular-nums">
+      <dl className="news-ledger-strip mb-4 w-full">
+        <div className="news-ledger-cell space-y-1">
+          <dt className="news-byline">Budget</dt>
+          <dd className="text-xl font-bold text-base-content ledger-num">
             {evaluation.breakdown ? payoutCashText(evaluation.breakdown.budgetCash) : '—'}
           </dd>
         </div>
-        <div className="stat place-items-center sm:place-items-start">
-          <dt className="stat-title text-xs uppercase tracking-wider">Per-Share</dt>
-          <dd className="stat-value text-xl tabular-nums">
+        <div className="news-ledger-cell space-y-1">
+          <dt className="news-byline">Per-Share</dt>
+          <dd className="text-xl font-bold text-base-content ledger-num">
             {evaluation.breakdown ? payoutRateText(evaluation.breakdown.perShareCash) : '—'}
           </dd>
         </div>
-        <div className="stat place-items-center sm:place-items-start">
-          <dt className="stat-title text-xs uppercase tracking-wider">Remainder</dt>
-          <dd className="stat-value text-xl tabular-nums">
+        <div className="news-ledger-cell space-y-1">
+          <dt className="news-byline">Remainder</dt>
+          <dd className="text-xl font-bold text-base-content ledger-num">
             {evaluation.breakdown ? payoutCashText(evaluation.breakdown.remainderCash) : '—'}
           </dd>
         </div>
-        <div className="stat place-items-center sm:place-items-start">
-          <dt className="stat-title text-xs uppercase tracking-wider">Paid progress</dt>
-          <dd className="stat-value text-xl tabular-nums">
+        <div className="news-ledger-cell space-y-1">
+          <dt className="news-byline">Paid progress</dt>
+          <dd className="text-xl font-bold text-success ledger-num">
             {evaluation.paidCount} / {evaluation.eligibleCount} paid
           </dd>
         </div>

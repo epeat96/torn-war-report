@@ -163,8 +163,8 @@ export function ScoringRulesPanel({
       </div>
 
       {/* Score Weights */}
-      <fieldset className="theme-panel p-4">
-        <legend className="text-sm font-semibold px-1">Score Weights</legend>
+      <fieldset className="news-rate-card">
+        <legend className="font-[var(--theme-font-display)] text-base font-bold px-2">Score Weights</legend>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-2">
           {WEIGHT_FIELDS.map(field => {
             const inputId = `${idPrefix}-weight-${field.key}`;
@@ -190,8 +190,8 @@ export function ScoringRulesPanel({
       </fieldset>
 
       {/* Share Tiers */}
-      <fieldset className="theme-panel p-4 space-y-3">
-        <legend className="text-sm font-semibold px-1">Share Tiers &amp; Multiplier Cap</legend>
+      <fieldset className="news-rate-card space-y-3">
+        <legend className="font-[var(--theme-font-display)] text-base font-bold px-2">Share Tiers &amp; Multiplier Cap</legend>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-col gap-1">
             <label htmlFor={`${idPrefix}-max-mult`} className="text-xs font-medium text-base-content">
@@ -299,8 +299,8 @@ export function ScoringRulesPanel({
       </fieldset>
 
       {/* Dynamic Faction Rank Floors */}
-      <fieldset className="theme-panel p-4 space-y-3">
-        <legend className="text-sm font-semibold px-1">Faction Rank Minimum Share Floors</legend>
+      <fieldset className="news-rate-card space-y-3">
+        <legend className="font-[var(--theme-font-display)] text-base font-bold px-2">Faction Rank Minimum Share Floors</legend>
         <p className="text-xs text-base-content/75">
           Minimum guaranteed share multiplier by faction position (effective shares = max(score tier, rank floor)). Positions are populated dynamically from your faction roster.
         </p>
