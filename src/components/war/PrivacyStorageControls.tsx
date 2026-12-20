@@ -151,10 +151,10 @@ export function PrivacyStorageControls({
         <div className="news-entry-header">
           <div className="space-y-1">
             <h2 id={headingId} className="theme-section-title">
-              Newsroom Vault &amp; Press Privacy
+              Privacy &amp; Saved Browser Data
             </h2>
             <p className="news-byline">
-              100% Client-Only · Zero IndexedDB Writes Unless Explicitly Opted In
+              Runs Only in Your Browser · Nothing Is Saved Unless You Turn It On Below
             </p>
           </div>
           <span className={`badge badge-sm ${storageBadgeClass}`} data-testid="storage-status-badge">

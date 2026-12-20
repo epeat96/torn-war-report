@@ -143,9 +143,9 @@ export default function AttacksTable({
         <div className="space-y-1">
           <h3 className="theme-section-title flex items-center gap-2">
             <Icon name="swords" />
-            <span>The Combat Blotter — Hits, Assists &amp; Shares</span>
+            <span>Front-Page Attack Report</span>
           </h3>
-          <p className="news-byline">Outgoing War Attempts · Verified Assists · Share Multipliers</p>
+          <p className="news-byline">War Wins · Assists · Losses · Outside Hits · Payout Shares</p>
         </div>
         <button
           type="button"

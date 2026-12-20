@@ -17,7 +17,7 @@ export function PayoutFinancialBreakdown({ breakdown }: { breakdown: FinancialBr
   );
   return (
     <div className="news-clipping mb-4 text-sm">
-      <h4 className="mb-2 text-base font-bold">Treasury Balance Sheet</h4>
+      <h4 className="mb-2 text-base font-bold">Money Summary</h4>
       <dl className="space-y-2">
         {line('Cache sales', payoutCashText(breakdown.grossCash))}
         {breakdown.expensesCash > 0 && line('War costs', payoutCashText(breakdown.expensesCash))}

@@ -128,11 +128,11 @@ export interface ReportKpiSummary {
 }
 
 export const REPORT_SECTIONS = [
-  { id: 'section-overview', label: 'Chart Room' },
-  { id: 'section-attacks', label: 'Combat Blotter' },
-  { id: 'section-revives', label: 'Hospital Desk' },
-  { id: 'section-scoring', label: 'Scoring Ledger' },
-  { id: 'section-payouts', label: 'The Paymaster' },
+  { id: 'section-overview', label: 'Charts' },
+  { id: 'section-attacks', label: 'Attacks & Assists' },
+  { id: 'section-revives', label: 'Revives' },
+  { id: 'section-scoring', label: 'Scoring Rules' },
+  { id: 'section-payouts', label: 'Payouts' },
 ] as const;
 
 export function toScoringConfig(
@@ -1307,7 +1307,7 @@ export function WarLedgerApp({
     ? familyFactionLabel(activeReport.meta)
     : session
       ? session.factionName
-      : 'Press Room Ready';
+      : 'Ready to Load a War';
 
   const activeOpponentLabel = activeReport
     ? opponentFactionLabel(activeReport.meta)
@@ -1429,10 +1429,10 @@ export function WarLedgerApp({
           <div className="space-y-1">
             <h2 id={`${idPrefix}-wire-heading`} className="theme-section-title flex items-center gap-2">
               <Icon name="targeting" />
-              <span>The Wire Desk — Connect &amp; Pull Dispatches</span>
+              <span>Connect &amp; Pick a War</span>
             </h2>
             <p className="news-byline">
-              Direct Torn API v2 Telegraph · Authorization Header Only · Zero Server Storage
+              Direct Torn API v2 Connection · Your Key Never Leaves Your Browser
             </p>
           </div>
 
@@ -1492,10 +1492,10 @@ export function WarLedgerApp({
             >
               <div className="space-y-1">
                 <label htmlFor={apiKeyInputId} className="block font-[var(--theme-font-display)] text-lg font-bold text-base-content">
-                  Open the Press Wire (Limited Access Torn API Key)
+                  Connect with Your Torn API Key
                 </label>
                 <p className="news-deck">
-                  Connects directly from your browser to load live &amp; past ranked wars, roster ranks, attacks, assists, and revives.
+                  Needs a Limited Access key with faction API access to load wars, members, hits, assists, and revives.
                 </p>
               </div>
 
@@ -1573,14 +1573,14 @@ export function WarLedgerApp({
               )}
             </form>
 
-            {/* Column 2: Back-Issue Archive Clipping */}
+            {/* Column 2: Saved War File Import */}
             <div className="lg:col-span-5 lg:border-l lg:border-[var(--theme-separator)] lg:pl-6 flex flex-col justify-between gap-4">
               <div className="space-y-2">
                 <h3 className="text-lg font-bold text-base-content">
-                  Back-Issue Archive (Offline JSON)
+                  Open a Saved War File (Offline)
                 </h3>
                 <p className="news-deck">
-                  Open a saved <code className="ledger-num text-xs">.json</code> war report snapshot directly in your browser without connecting a Torn API key. Read full metrics, copy Discord dispatches or CSVs, and run local payouts offline.
+                  Load a saved <code className="ledger-num text-xs">.json</code> war report right in your browser — no API key needed. View stats, copy Discord summaries or CSVs, and calculate payouts offline.
                 </p>
               </div>
 
@@ -1640,7 +1640,7 @@ export function WarLedgerApp({
           <div className="pt-4 border-t border-[var(--theme-separator)] space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="news-byline">
-                Clippings on File ({savedReports.length})
+                Saved Reports in This Browser ({savedReports.length})
               </h3>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1806,7 +1806,7 @@ export function WarLedgerApp({
             {/* Wire Room Export Desk */}
             <div className="pt-5 border-t border-[var(--theme-separator)] space-y-3">
               <div className="flex flex-wrap items-baseline justify-between gap-3">
-                <h2 className="text-lg font-bold text-base-content">Syndication &amp; Press Wires</h2>
+                <h2 className="text-lg font-bold text-base-content">Share &amp; Export This Report</h2>
                 {discordDispatch && (
                   <span className="news-byline">
                     Discord dispatch: {discordDispatch.chunks.length === 1
@@ -1927,10 +1927,10 @@ export function WarLedgerApp({
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div className="space-y-0.5">
                     <h2 className="text-lg font-bold text-base-content">
-                      Front-Page Honors &amp; Citations ({effectiveAccoladeOutcome === 'victory' ? 'Victory' : 'Defeat'})
+                      Front-Page War Awards ({effectiveAccoladeOutcome === 'victory' ? 'Victory' : 'Defeat'})
                     </h2>
                     <p className="news-deck text-sm">
-                      Notable field citations compiled from war hits, assists, revives, and combat modifiers.
+                      Top player awards based on war hits, assists, and revives.
                     </p>
                   </div>
 
@@ -2039,9 +2039,9 @@ export function WarLedgerApp({
               <div className="space-y-1">
                 <h2 className="theme-section-title flex items-center gap-2">
                   <Icon name="chart" />
-                  <span>The Chart Room — Margin &amp; Casualty Figures</span>
+                  <span>War Charts</span>
                 </h2>
-                <p className="news-byline">Statistical Supplement · Deviation &amp; Casualty Figures</p>
+                <p className="news-byline">Scores vs. Faction Average &amp; Enemy Hits Taken</p>
               </div>
             </div>
             <ReportCharts members={activeReport.attacks.members} meta={activeReport.meta} />

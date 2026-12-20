@@ -243,8 +243,8 @@ function makeSampleRawDataset(): RawWarDataset {
 test('initial disconnected Wire Desk renders API connect form, remember-key toggle, offline JSON import, and privacy drawer safely in SSR', () => {
   const html = renderToStaticMarkup(<WarLedgerApp initialPrivacyOpen />);
 
-  assert.match(html, /Wire Desk/);
-  assert.match(html, /Limited Access Torn API Key/);
+  assert.match(html, /Connect &amp; Pick a War/);
+  assert.match(html, /Connect with Your Torn API Key/);
   assert.match(html, /Remember API key on this device/);
   assert.match(html, /Import JSON Snapshot/);
   assert.match(html, /Privacy &amp; Storage/);
@@ -290,11 +290,11 @@ test('rendering WarLedgerApp with an imported JSON snapshot displays KPIs, Disco
   assert.match(html, /Show charts/);
   assert.match(html, /Vesper/);
   assert.match(html, /Marlowe/);
-  assert.match(html, /The Hospital Desk/);
-  assert.match(html, /Editorial Scoring Ledger/);
+  assert.match(html, /Hospital &amp; Revives Report/);
+  assert.match(html, /Scoring Rules/);
   assert.match(html, /Warlord/);
   assert.match(html, /Enforcer/);
-  assert.match(html, /Paymaster/);
+  assert.match(html, /War Payouts/);
 });
 
 test('large rosters render numbered Copy Part 1/N buttons for Discord 2,000-char chunking', () => {

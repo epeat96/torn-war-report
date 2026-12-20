@@ -161,7 +161,7 @@ export function WarPickerPanel({
       <div className="card-body gap-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 pb-3">
           <div>
-            <h2 className="text-lg font-bold text-base-content">Front-Page Beats &amp; Date Window</h2>
+            <h2 className="text-lg font-bold text-base-content">Pick a Ranked War or Date Range</h2>
             <p className="text-xs text-base-content/70">
               Pick a ranked war or fetch any custom TCT (UTC) attack window directly from Torn API v2.
             </p>

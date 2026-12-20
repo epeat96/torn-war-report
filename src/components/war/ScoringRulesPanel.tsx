@@ -146,10 +146,10 @@ export function ScoringRulesPanel({
         <div className="space-y-1">
           <h3 id={`${idPrefix}-heading`} className="theme-section-title flex items-center gap-2">
             <Icon name="settings" />
-            <span>Editorial Scoring Ledger</span>
+            <span>Scoring Rules</span>
           </h3>
           <p className="news-deck text-sm">
-            Adjust weights, share tiers, and rank floors to recalculate scores, charts, and payouts instantly without re-fetching Torn API.
+            Change point weights, share tiers, or rank minimums to update scores, charts, and payouts right away — no re-fetch needed.
           </p>
         </div>
         <button

@@ -81,7 +81,7 @@ test('ScoringRulesPanel renders editable weights, tiers, dynamic rank floors, an
     onChange() {},
     onReset() {},
   }));
-  assert.match(html, /Editorial Scoring Ledger/);
+  assert.match(html, /Scoring Rules/);
   assert.match(html, /Reset to Defaults/);
   assert.match(html, /War Wins/);
   assert.match(html, /Verified Assists/);

@@ -307,9 +307,9 @@ export function LocalPayoutSection({
     <section className="archive-payout-panel" aria-label="Local payout calculator">
       <div className="news-entry-header mb-4">
         <div className="space-y-1">
-          <h3 className="theme-section-title">The Paymaster&apos;s Desk — War Spoils &amp; Cuts</h3>
+          <h3 className="theme-section-title">War Payouts</h3>
           <p className="news-deck text-sm">
-            Whole-dollar calculations run locally in your browser with live recalculation as shares or inputs change.
+            Calculate whole-dollar member payouts right in your browser as shares or money amounts change.
           </p>
         </div>
         <button
