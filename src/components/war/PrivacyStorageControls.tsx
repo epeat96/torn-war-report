@@ -145,16 +145,16 @@ export function PrivacyStorageControls({
   return (
     <section
       aria-labelledby={headingId}
-      className={`card border border-base-300 bg-base-100 shadow-sm ${className}`.trim()}
+      className={`space-y-5 ${className}`.trim()}
     >
-      <div className="card-body gap-5 p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-base-300 pb-3">
-          <div>
-            <h2 id={headingId} className="text-base font-bold tracking-tight text-base-content">
-              Privacy &amp; Browser Storage
+      <div className="space-y-5">
+        <div className="news-entry-header">
+          <div className="space-y-1">
+            <h2 id={headingId} className="theme-section-title">
+              Newsroom Vault &amp; Press Privacy
             </h2>
-            <p className="mt-0.5 text-xs text-base-content/75">
-              100% client-only. Nothing is written to IndexedDB unless you explicitly opt in below.
+            <p className="news-byline">
+              100% Client-Only · Zero IndexedDB Writes Unless Explicitly Opted In
             </p>
           </div>
           <span className={`badge badge-sm ${storageBadgeClass}`} data-testid="storage-status-badge">

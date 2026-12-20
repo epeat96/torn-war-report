@@ -304,11 +304,11 @@ export function LocalPayoutSection({
   const errorId = evaluation.error ? 'local-payout-error' : undefined;
 
   return (
-    <section className="archive-payout-panel theme-panel theme-panel-body" aria-label="Local payout calculator">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="theme-section-title">Local Payout Calculator</h3>
-          <p className="text-xs theme-text-muted">
+    <section className="archive-payout-panel" aria-label="Local payout calculator">
+      <div className="news-entry-header mb-4">
+        <div className="space-y-1">
+          <h3 className="theme-section-title">The Paymaster&apos;s Desk — War Spoils &amp; Cuts</h3>
+          <p className="news-deck text-sm">
             Whole-dollar calculations run locally in your browser with live recalculation as shares or inputs change.
           </p>
         </div>

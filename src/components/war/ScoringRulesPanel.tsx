@@ -141,13 +141,14 @@ export function ScoringRulesPanel({
   };
 
   return (
-    <section aria-labelledby={`${idPrefix}-heading`} className="theme-panel-raised p-4 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h3 id={`${idPrefix}-heading`} className="theme-section-title">
-            <Icon name="settings" /> Scoring Rules
+    <section aria-labelledby={`${idPrefix}-heading`} className="space-y-6">
+      <div className="news-entry-header">
+        <div className="space-y-1">
+          <h3 id={`${idPrefix}-heading`} className="theme-section-title flex items-center gap-2">
+            <Icon name="settings" />
+            <span>Editorial Scoring Ledger</span>
           </h3>
-          <p className="text-xs text-base-content/75 mt-1">
+          <p className="news-deck text-sm">
             Adjust weights, share tiers, and rank floors to recalculate scores, charts, and payouts instantly without re-fetching Torn API.
           </p>
         </div>

@@ -138,11 +138,15 @@ export default function AttacksTable({
   const weights = scoringConfig.weights;
 
   return (
-    <div className="theme-panel-raised p-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-        <h3 className="theme-section-title">
-          <Icon name="swords" /> Member Attacks &amp; Score
-        </h3>
+    <div>
+      <div className="news-entry-header mb-4">
+        <div className="space-y-1">
+          <h3 className="theme-section-title flex items-center gap-2">
+            <Icon name="swords" />
+            <span>The Combat Blotter — Hits, Assists &amp; Shares</span>
+          </h3>
+          <p className="news-byline">Outgoing War Attempts · Verified Assists · Share Multipliers</p>
+        </div>
         <button
           type="button"
           aria-label="Export member attacks CSV"

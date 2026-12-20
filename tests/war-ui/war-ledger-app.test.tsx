@@ -290,11 +290,11 @@ test('rendering WarLedgerApp with an imported JSON snapshot displays KPIs, Disco
   assert.match(html, /Show charts/);
   assert.match(html, /Vesper/);
   assert.match(html, /Marlowe/);
-  assert.match(html, /Member Revives/);
-  assert.match(html, /Scoring Rules/);
+  assert.match(html, /The Hospital Desk/);
+  assert.match(html, /Editorial Scoring Ledger/);
   assert.match(html, /Warlord/);
   assert.match(html, /Enforcer/);
-  assert.match(html, /Local Payout/);
+  assert.match(html, /Paymaster/);
 });
 
 test('large rosters render numbered Copy Part 1/N buttons for Discord 2,000-char chunking', () => {

@@ -47,8 +47,14 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-wrap gap-3 justify-between items-center mb-4">
-        <h3 className="theme-section-title"><Icon name="heart" /> Member Revives</h3>
+      <div className="news-entry-header mb-4">
+        <div className="space-y-1">
+          <h3 className="theme-section-title flex items-center gap-2">
+            <Icon name="heart" />
+            <span>The Hospital Desk — Revive Dispatches</span>
+          </h3>
+          <p className="news-byline">Field Medics · Friendly &amp; Enemy Revive Tallies</p>
+        </div>
         <button type="button" aria-label="Export member revives CSV" className={`btn btn-primary btn-sm min-h-11 ${tableControlFocus}`} onClick={onExportCsv}>
           Export CSV
         </button>
