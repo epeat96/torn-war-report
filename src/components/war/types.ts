@@ -10,6 +10,10 @@ export interface MemberAttackMetrics {
   totalValid: number;
   totalInvalid: number;
   inside: number;
+  warWins?: number;
+  verifiedAssists?: number;
+  unverifiedAssists?: number;
+  warLosses?: number;
   lostWarAttacks?: number;
   lostWarScore?: number;
   validOutside: number;
