@@ -11,6 +11,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
+    "icons": "node scripts/generate-icons.mjs",
     "check": "astro check",
     "test": "node scripts/run-tests.mjs",
     "verify": "npm run check && npm test && npm run build"
@@ -30,7 +31,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
-    "@iconify-json/game-icons": "^1.2.4",
+    "@iconify-json/ph": "^1.2.2",
     "@types/node": "^26.6.12",
     "astro-icon": "^1.2.0",
     "tsx": "^4.23.1",

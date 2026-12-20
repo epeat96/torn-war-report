@@ -8,7 +8,7 @@ import {
   type ChangeEvent,
   type SyntheticEvent,
 } from 'react';
-import { Icon } from '../ui/Icon';
+import { AccoladeMark, Icon } from '../ui/Icon';
 import { assignAccolades, type MemberAccoladeData } from '../../lib/accolades';
 import {
   forgetApiKey,
@@ -1427,10 +1427,7 @@ export function WarLedgerApp({
       <section aria-labelledby={`${idPrefix}-wire-heading`} className="news-entry space-y-5">
         <div className="news-entry-header">
           <div className="space-y-1">
-            <h2 id={`${idPrefix}-wire-heading`} className="theme-section-title flex items-center gap-2">
-              <Icon name="targeting" />
-              <span>Connect &amp; Pick a War</span>
-            </h2>
+            <h2 id={`${idPrefix}-wire-heading`} className="theme-section-title">Connect &amp; Pick a War</h2>
             <p className="news-byline">
               Direct Torn API v2 Connection · Your Key Never Leaves Your Browser
             </p>
@@ -1967,29 +1964,32 @@ export function WarLedgerApp({
                     return (
                       <div
                         key={member.memberId}
-                        className="news-brief space-y-1.5"
+                        className="news-brief flex items-start gap-3"
                       >
-                        <div className="flex items-baseline justify-between gap-2">
-                          <h3 className="text-base font-bold text-base-content leading-snug">
-                            {topAward.title}
-                          </h3>
-                          <span className="news-byline shrink-0">
-                            {member.memberName}
-                          </span>
-                        </div>
-                        <p className="text-xs ledger-num theme-text-muted">{topAward.metric}</p>
-                        <p className="theme-prose text-sm text-base-content/95 leading-snug">
-                          {topAward.description}
-                        </p>
-                        {member.assigned.length > 1 && (
-                          <div className="flex flex-wrap gap-1 pt-1">
-                            {member.assigned.slice(1).map(extra => (
-                              <span key={extra.id} className="badge badge-outline badge-xs">
-                                +{extra.title}
-                              </span>
-                            ))}
+                        <AccoladeMark accoladeId={topAward.id} />
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <h3 className="text-base font-bold text-base-content leading-snug">
+                              {topAward.title}
+                            </h3>
+                            <span className="news-byline shrink-0">
+                              {member.memberName}
+                            </span>
                           </div>
-                        )}
+                          <p className="text-xs ledger-num theme-text-muted">{topAward.metric}</p>
+                          <p className="theme-prose text-sm text-base-content/95 leading-snug">
+                            {topAward.description}
+                          </p>
+                          {member.assigned.length > 1 && (
+                            <div className="flex flex-wrap gap-1 pt-1">
+                              {member.assigned.slice(1).map(extra => (
+                                <span key={extra.id} className="badge badge-outline badge-xs">
+                                  +{extra.title}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -2037,10 +2037,7 @@ export function WarLedgerApp({
           >
             <div className="news-entry-header">
               <div className="space-y-1">
-                <h2 className="theme-section-title flex items-center gap-2">
-                  <Icon name="chart" />
-                  <span>War Charts</span>
-                </h2>
+                <h2 className="theme-section-title">War Charts</h2>
                 <p className="news-byline">Scores vs. Faction Average &amp; Enemy Hits Taken</p>
               </div>
             </div>

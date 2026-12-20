@@ -1,4 +1,3 @@
-import { Icon } from '../ui/Icon';
 import React, { useState, useMemo } from 'react';
 import type { MemberReviveMetrics } from './types';
 import { TableMobileSort, tableControlFocus } from '../../lib/table-accessibility-controls';
@@ -49,10 +48,7 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
     <div className="flex flex-col">
       <div className="news-entry-header mb-4">
         <div className="space-y-1">
-          <h3 className="theme-section-title flex items-center gap-2">
-            <Icon name="heart" />
-            <span>Hospital &amp; Revives Report</span>
-          </h3>
+          <h3 className="theme-section-title">Hospital &amp; Revives Report</h3>
           <p className="news-byline">Successful &amp; Failed Revives for Your Faction and Others</p>
         </div>
         <button type="button" aria-label="Export member revives CSV" className={`btn btn-primary btn-sm min-h-11 ${tableControlFocus}`} onClick={onExportCsv}>

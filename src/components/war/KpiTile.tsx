@@ -1,4 +1,3 @@
-import { Icon } from '../ui/Icon';
 import type { ReportMeta } from './types';
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
 
@@ -7,31 +6,19 @@ export function KpiTile({ meta }: { meta: ReportMeta }) {
     <div className="space-y-2">
       <dl className="news-ledger-strip w-full">
         <div className="news-ledger-cell space-y-1">
-          <dt className="news-byline flex items-center gap-1.5">
-            <span aria-hidden="true"><Icon name="swords" /></span>
-            <span>Average score</span>
-          </dt>
+          <dt className="news-byline">Average score</dt>
           <dd className="text-2xl font-bold text-base-content ledger-num">{(meta.factionMeanValidScore ?? 0).toFixed(1)}</dd>
         </div>
         <div className="news-ledger-cell space-y-1">
-          <dt className="news-byline flex items-center gap-1.5">
-            <span aria-hidden="true"><Icon name="heart" /></span>
-            <span>Hospitalized teammates</span>
-          </dt>
+          <dt className="news-byline">Hospitalized teammates</dt>
           <dd className="text-2xl font-bold text-base-content ledger-num">{(meta.totalDefensiveHosps ?? 0).toLocaleString()}</dd>
         </div>
         <div className="news-ledger-cell space-y-1">
-          <dt className="news-byline flex items-center gap-1.5">
-            <span aria-hidden="true"><Icon name="shield" /></span>
-            <span>Our faction revives</span>
-          </dt>
+          <dt className="news-byline">Our faction revives</dt>
           <dd className="text-2xl font-bold text-base-content ledger-num">{(meta.totalDefensiveRevives ?? 0).toLocaleString()}</dd>
         </div>
         <div className="news-ledger-cell space-y-1">
-          <dt className="news-byline flex items-center gap-1.5">
-            <span aria-hidden="true"><Icon name="bolt" /></span>
-            <span>Other faction revives</span>
-          </dt>
+          <dt className="news-byline">Other faction revives</dt>
           <dd className="text-2xl font-bold text-base-content ledger-num">{(meta.totalOffensiveRevives ?? 0).toLocaleString()}</dd>
         </div>
       </dl>

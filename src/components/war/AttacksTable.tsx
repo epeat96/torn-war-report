@@ -141,10 +141,7 @@ export default function AttacksTable({
     <div>
       <div className="news-entry-header mb-4">
         <div className="space-y-1">
-          <h3 className="theme-section-title flex items-center gap-2">
-            <Icon name="swords" />
-            <span>Front-Page Attack Report</span>
-          </h3>
+          <h3 className="theme-section-title">Front-Page Attack Report</h3>
           <p className="news-byline">War Wins · Assists · Losses · Outside Hits · Payout Shares</p>
         </div>
         <button

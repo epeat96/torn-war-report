@@ -1,4 +1,3 @@
-import { Icon } from '../ui/Icon';
 import {
   BarChart,
   Bar,
@@ -21,8 +20,8 @@ export function LossesChart({ members }: LossesChartProps) {
   if (filteredMembers.length === 0) {
     return (
       <div className="news-clipping p-6 text-center text-success">
-        <h3 className="text-lg font-bold text-error mb-2 flex items-center justify-center gap-2">
-          <Icon name="shield" /> Enemy Hits Taken
+        <h3 className="text-lg font-bold text-error mb-2">
+          Enemy Hits Taken
         </h3>
         No enemy hits taken.
       </div>
@@ -33,8 +32,8 @@ export function LossesChart({ members }: LossesChartProps) {
 
   return (
     <div className="news-clipping p-4 sm:p-5">
-      <h3 className="text-lg font-bold text-error mb-1 flex items-center gap-2">
-        <Icon name="shield" /> Enemy Hits Taken
+      <h3 className="text-lg font-bold text-error mb-1">
+        Enemy Hits Taken
       </h3>
       <p className="text-sm text-base-content/80 mb-3">Enemy war hits taken by each member, highest first.</p>
       <div aria-hidden="true">

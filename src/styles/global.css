@@ -247,6 +247,23 @@
   }
 
   /* Newspaper article / bureau section separated by classic double press rules. */
+  /* Square ink-stamp frame for accolade glyphs: hairline border, bold glyph, no extra color. */
+  .accolade-mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 1.5px solid var(--theme-border);
+    background: var(--theme-surface-panel);
+    color: var(--theme-text-body);
+  }
+  .accolade-mark-glyph {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
   .news-entry {
     min-width: 0;
     padding-block: 1.5rem;
@@ -714,7 +731,7 @@ body { min-width: 0; }
 .mobile-dock > a[aria-current="page"] { background: var(--theme-surface-raised); box-shadow: inset 0 3px var(--theme-text-body); }
 .mobile-dock .dock-label { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .mobile-dock > .hidden { display: none; }
-.theme-icon { display: inline-block; vertical-align: -.2em; width: 1.25em; height: 1.25em; flex: none; }
+.theme-icon { display: inline-block; vertical-align: -.125em; width: 1em; height: 1em; flex: none; }
 .skip-link { position: fixed; top: .75rem; left: 1rem; z-index: 100; padding: .75rem 1rem; border-radius: var(--radius-field); background: var(--color-primary); color: var(--color-primary-content); font-weight: 600; transform: translateY(-200%); }
 .skip-link:focus { transform: none; }
 

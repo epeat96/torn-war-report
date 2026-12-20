@@ -144,10 +144,7 @@ export function ScoringRulesPanel({
     <section aria-labelledby={`${idPrefix}-heading`} className="space-y-6">
       <div className="news-entry-header">
         <div className="space-y-1">
-          <h3 id={`${idPrefix}-heading`} className="theme-section-title flex items-center gap-2">
-            <Icon name="settings" />
-            <span>Scoring Rules</span>
-          </h3>
+          <h3 id={`${idPrefix}-heading`} className="theme-section-title">Scoring Rules</h3>
           <p className="news-deck text-sm">
             Change point weights, share tiers, or rank minimums to update scores, charts, and payouts right away — no re-fetch needed.
           </p>
