@@ -5,10 +5,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import AttacksTable from '../../src/components/war/AttacksTable';
 import { RevivesTable } from '../../src/components/war/RevivesTable';
 import { KpiTile } from '../../src/components/war/KpiTile';
+import { ScoringRulesPanel } from '../../src/components/war/ScoringRulesPanel';
+import { createDefaultScoringConfig } from '../../src/lib/warConfig';
 import { member } from '../exports-charts/fixtures';
 
 for (const [name, render, count] of [
-  ['attacks', () => React.createElement(AttacksTable, { members: [], onExportCsv() {} }), 11],
+  ['attacks', () => React.createElement(AttacksTable, { members: [], onExportCsv() {} }), 13],
   ['revives', () => React.createElement(RevivesTable, { members: [], onExportCsv() {} }), 7],
 ] as const) {
   test(`${name} exposes named tables and native scoped sort buttons`, () => {
@@ -33,14 +35,35 @@ for (const [name, render, count] of [
     assert.match(html, /aria-pressed="false"/);
   });
 }
-test('attack table shows points already earned from outgoing war losses on desktop and mobile',()=>{
- const html=renderToStaticMarkup(React.createElement(AttacksTable,{members:[member({lostWarAttacks:3,lostWarScore:3,losses:8})],onExportCsv(){}}));
- assert.match(html,/Lost war points/);
- assert.match(html,/<td[^>]*title="3 lost war attacks"[^>]*>3<small[^>]*>3 attacks<\/small><\/td>/);
- assert.match(html,/Lost war points:<\/span><span[^>]*title="3 lost war attacks"[^>]*>3<small[^>]*>3 attacks<\/small><\/span>/);
- assert.equal((html.match(/>3 attacks<\/small>/g)??[]).length,2,'attack counts are visible in both layouts');
- const old=renderToStaticMarkup(React.createElement(AttacksTable,{members:[member()],onExportCsv(){}}));
- assert.match(old,/title="Not recorded in this saved report; regenerate to see loss points">—/);
+
+test('attack table exposes War Wins, Verified Assists, Unverified Assists, and War Losses with tooltips in desktop and mobile', () => {
+  const html = renderToStaticMarkup(React.createElement(AttacksTable, {
+    members: [member({
+      inside: 12,
+      warWins: 6,
+      verifiedAssists: 2,
+      unverifiedAssists: 1,
+      warLosses: 3,
+      losses: 8,
+    })],
+    onExportCsv() {},
+  }));
+  assert.match(html, /War Wins/);
+  assert.match(html, /Verified Assists/);
+  assert.match(html, /Unverified Assists/);
+  assert.match(html, /War Losses/);
+  assert.match(html, /group modifier &gt; 1/);
+  assert.match(html, /interrupted or did not match a teammate/);
+  assert.match(html, /title="6 winning war hits"[^>]*>6</);
+  assert.match(html, /title="2 verified war assists \(matched teammate winning group hit within ±10s\)"[^>]*>2</);
+  assert.match(html, /title="1 unverified or interrupted war assists"[^>]*>1</);
+  assert.match(html, /title="3 non-winning outgoing war attempts"[^>]*>3</);
+
+  const legacy = renderToStaticMarkup(React.createElement(AttacksTable, {
+    members: [member()],
+    onExportCsv() {},
+  }));
+  assert.match(legacy, /title="Not recorded in this saved report; regenerate to see war breakdown"[^>]*>—/);
 });
 
 test('attack columns keep member identity available and disclosure named on desktop', () => {
@@ -48,6 +71,29 @@ test('attack columns keep member identity available and disclosure named on desk
   assert.match(html, /<input[^>]*disabled=""[^>]*checked=""/);
   assert.match(html, /Member \(always shown\)/);
   assert.match(html, /<fieldset[^>]*>[\s\S]*?<legend[^>]*>Visible columns<\/legend>/);
+});
+
+test('ScoringRulesPanel renders editable weights, tiers, dynamic rank floors, and no hardcoded Rosharan ranks', () => {
+  const config = createDefaultScoringConfig(['Leader', 'Enforcer', 'Rookie']);
+  const html = renderToStaticMarkup(React.createElement(ScoringRulesPanel, {
+    config,
+    rosterPositions: ['Leader', 'Enforcer', 'Rookie'],
+    onChange() {},
+    onReset() {},
+  }));
+  assert.match(html, /Scoring Rules/);
+  assert.match(html, /Reset to Defaults/);
+  assert.match(html, /War Wins/);
+  assert.match(html, /Verified Assists/);
+  assert.match(html, /Unverified Assists/);
+  assert.match(html, /War Losses/);
+  assert.match(html, /Friendly Revives/);
+  assert.match(html, /Enemy Revives/);
+  assert.match(html, /Max Share Multiplier/);
+  assert.match(html, /Enforcer/);
+  assert.match(html, /Rookie/);
+  assert.doesNotMatch(html, /Lord Commander/);
+  assert.doesNotMatch(html, /Squire/);
 });
 
 test('KPI values have semantic labels and understandable visible definitions', () => {
