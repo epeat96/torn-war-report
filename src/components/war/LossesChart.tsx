@@ -1,5 +1,4 @@
 import { Icon } from '../ui/Icon';
-import React from 'react';
 import {
   BarChart,
   Bar,
