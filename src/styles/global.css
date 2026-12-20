@@ -1,5 +1,5 @@
-/* ── The Torn Pages editorial fonts: display serif + tabular ledger mono ── */
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Playfair+Display:wght@700;900&display=swap');
+/* ── The Torn Pages editorial fonts: blackletter masthead + newspaper headline serif + tabular ledger mono ── */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,600&family=UnifrakturMaguntia&display=swap');
 @import "tailwindcss";
 
 @plugin "daisyui" {
@@ -104,7 +104,8 @@
 }
 
 @theme {
-  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-masthead: 'UnifrakturMaguntia', 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -120,10 +121,11 @@
   --theme-focus: #E2C278;
   --theme-selection-bg: #C9A45C;
   --theme-selection-text: #0E0E10;
-  --theme-font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --theme-font-masthead: 'UnifrakturMaguntia', 'Newsreader', Georgia, 'Times New Roman', serif;
+  --theme-font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --theme-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --theme-font-prose: Georgia, 'Times New Roman', serif;
+  --theme-font-prose: 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-shadow-panel: 0 1px 2px rgb(0 0 0 / 0.32);
   --theme-shadow-raised: 0 8px 24px rgb(0 0 0 / 0.45);
   --theme-chart-surface: var(--theme-surface-raised);
@@ -152,10 +154,11 @@
   --theme-focus: #1F5F64;
   --theme-selection-bg: #8C6214;
   --theme-selection-text: #FAF6EE;
-  --theme-font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --theme-font-masthead: 'UnifrakturMaguntia', 'Newsreader', Georgia, 'Times New Roman', serif;
+  --theme-font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --theme-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --theme-font-prose: Georgia, 'Times New Roman', serif;
+  --theme-font-prose: 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-shadow-panel: 0 1px 2px rgb(20 19 17 / 0.06);
   --theme-shadow-raised: 0 8px 20px rgb(20 19 17 / 0.12);
   --theme-chart-surface: var(--theme-surface-raised);
@@ -194,15 +197,19 @@
 
   h1 {
     font-family: var(--theme-font-display);
-    font-weight: 900;
-    letter-spacing: -0.015em;
-    line-height: 1.15;
+    font-optical-sizing: auto;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.12;
     text-wrap: balance;
   }
 
   h2, h3, h4, h5, h6 {
-    font-family: var(--theme-font-ui);
-    letter-spacing: normal;
+    font-family: var(--theme-font-display);
+    font-optical-sizing: auto;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.22;
     text-wrap: balance;
   }
 
@@ -237,11 +244,12 @@
     .theme-panel-body { padding: 1.5rem; }
   }
   .theme-section-title {
-    font-family: var(--theme-font-ui);
-    font-size: 1.125rem;
-    font-weight: 600;
-    line-height: 1.4;
-    letter-spacing: normal;
+    font-family: var(--theme-font-display);
+    font-optical-sizing: auto;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
     color: var(--theme-text-body);
   }
   .theme-field { display: flex; flex-direction: column; min-width: 0; gap: .5rem; }
@@ -426,11 +434,13 @@
   }
 }
 
-/* Broadsheet nameplate identity; operational headings use the UI font. */
+/* Classic blackletter newspaper masthead nameplate. */
 .header-title {
-  font-family: var(--theme-font-display);
+  font-family: var(--theme-font-masthead);
+  font-weight: 400;
   color: var(--theme-text-body);
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
+  text-transform: none;
 }
 
 /* Shared shell and component patterns. Dock and document clearance use one size. */

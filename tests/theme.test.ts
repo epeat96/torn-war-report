@@ -180,7 +180,8 @@ describe('broadsheet assets and chart theme', () => {
     assert.doesNotMatch(css, /rosharan/i);
     assert.doesNotMatch(css, /Cinzel/i);
     assert.doesNotMatch(css, /EB Garamond/i);
-    assert.match(css, /Playfair Display/);
+    assert.match(css, /UnifrakturMaguntia/);
+    assert.match(css, /Newsreader/);
     assert.match(css, /IBM Plex Mono/);
     assert.match(css, /name:\s*"torn-noir"/);
     assert.match(css, /name:\s*"torn-newsprint"/);
