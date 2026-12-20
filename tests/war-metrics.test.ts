@@ -16,7 +16,7 @@ import {
   type RawAttack,
 } from '../src/lib/warMetrics';
 import { assignAccolades } from '../src/lib/accolades';
-import { flattenAttackToDrizzle } from '../src/lib/import-mappers';
+import { flattenAttackToDrizzle, flattenReviveToDrizzle } from '../src/lib/import-mappers';
 
 const attack = (
   id: number,
@@ -494,4 +494,56 @@ test('accolades respect outcome, thresholds, unique award identity and three-awa
     assert.ok(all.every(a => a.category === (victory ? 'Victory' : 'Defeat')));
     assert.ok(all.every(a => a.title && a.description && a.icon));
   }
+});
+
+test('stealthed incoming war hits (attacker: null) still count toward hits received (losses)', () => {
+  const stealthedIncoming = flattenAttackToDrizzle({
+    id: 901,
+    started: 1_700_000_500,
+    ended: 1_700_000_505,
+    attacker: undefined,
+    defender: { id: 10, name: 'DefenderTen', faction: { id: 42, name: 'Our Faction' } },
+    result: 'Hospitalized',
+    is_stealthed: true,
+    is_ranked_war: true,
+    modifiers: { war: 2 },
+  });
+
+  const report = buildWarMetrics([stealthedIncoming], [], 42, new Map([[10, 'Member']]), new Map([[10, 'DefenderTen']]));
+  const member = report.attacks.members.find(m => m.attackerId === 10)!;
+  assert.equal(member.losses, 1);
+  assert.equal(member.inside, 0);
+});
+
+test('revivesFull compact shape (faction_id without names) classifies revives and resolves names from roster', () => {
+  const friendlyRevive = flattenReviveToDrizzle({
+    id: 501,
+    timestamp: 1_700_000_600,
+    reviver: { id: 77, faction_id: 42 },
+    target: { id: 88, faction_id: 42 },
+    success_chance: 0.92,
+    result: 'success',
+  });
+  const enemyRevive = flattenReviveToDrizzle({
+    id: 502,
+    timestamp: 1_700_000_610,
+    reviver: { id: 77, faction_id: 42 },
+    target: { id: 99, faction_id: 999 },
+    success_chance: 0.85,
+    result: 'success',
+  });
+
+  const report = buildWarMetrics(
+    [],
+    [friendlyRevive, enemyRevive],
+    42,
+    new Map([[77, 'Medic']]),
+    new Map([[77, 'DrNoir']]),
+  );
+  assert.equal(report.revives.total, 2);
+  assert.equal(report.revives.members[0].member, 'DrNoir');
+  assert.equal(report.revives.members[0].defensive, 1);
+  assert.equal(report.revives.members[0].offensive, 1);
+  assert.equal(report.attacks.members[0].defensiveRevives, 1);
+  assert.equal(report.attacks.members[0].offensiveRevives, 1);
 });

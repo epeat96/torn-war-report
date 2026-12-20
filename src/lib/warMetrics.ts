@@ -476,6 +476,20 @@ export function buildWarMetrics(
   const opposingFactionName =
     options.opposingFactionName || warAttack?.defender_faction_name || 'Opposing Faction';
 
+  // Build name lookup early so revivesFull rows (which omit reviver.name) still resolve member names
+  const nameMap = new Map<number, string>();
+  for (const [id, name] of memberNames.entries()) {
+    nameMap.set(id, name);
+  }
+  for (const a of allAttacks) {
+    if (a.attacker_id && a.attacker_name) nameMap.set(a.attacker_id, a.attacker_name);
+    if (a.defender_id && a.defender_name) nameMap.set(a.defender_id, a.defender_name);
+  }
+  for (const r of allRevives) {
+    if (r.reviver_id && r.reviver_name) nameMap.set(r.reviver_id, r.reviver_name);
+    if (r.target_id && r.target_name) nameMap.set(r.target_id, r.target_name);
+  }
+
   // Aggregate revives per member
   const reviveMap = new Map<number, {
     name: string;
@@ -493,7 +507,7 @@ export function buildWarMetrics(
 
     if (!reviveMap.has(reviverId)) {
       reviveMap.set(reviverId, {
-        name: r.reviver_name ?? 'Unknown',
+        name: r.reviver_name ?? nameMap.get(reviverId) ?? `Member ${reviverId}`,
         total: 0,
         successful: 0,
         failed: 0,
@@ -540,20 +554,6 @@ export function buildWarMetrics(
   for (const r of classifiedRevives) if (r.reviver_id) memberIds.add(r.reviver_id);
   for (const id of lossesMap.keys()) memberIds.add(id);
   for (const id of defensiveHospsMap.keys()) memberIds.add(id);
-
-  // Build name lookup
-  const nameMap = new Map<number, string>();
-  for (const [id, name] of memberNames.entries()) {
-    nameMap.set(id, name);
-  }
-  for (const a of allAttacks) {
-    if (a.attacker_id && a.attacker_name) nameMap.set(a.attacker_id, a.attacker_name);
-    if (a.defender_id && a.defender_name) nameMap.set(a.defender_id, a.defender_name);
-  }
-  for (const r of allRevives) {
-    if (r.reviver_id && r.reviver_name) nameMap.set(r.reviver_id, r.reviver_name);
-    if (r.target_id && r.target_name) nameMap.set(r.target_id, r.target_name);
-  }
 
   // Per-member attack metrics preparation
   type MemberAttackBreakdown = {

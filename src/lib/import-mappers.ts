@@ -84,6 +84,7 @@ interface TornRevive {
     id?: number;
     name?: string;
     skill?: number;
+    faction_id?: number | null;
     faction?: { id?: number; name?: string };
   };
   target?: {
@@ -93,6 +94,7 @@ interface TornRevive {
     early_discharge?: boolean;
     last_action?: number;
     online_status?: string;
+    faction_id?: number | null;
     faction?: { id?: number; name?: string };
   };
   success_chance?: number;
@@ -110,12 +112,12 @@ export function flattenReviveToDrizzle(r: TornRevive) {
     timestamp: r.timestamp ?? null,
     reviver_id: reviver.id ?? null,
     reviver_name: reviver.name ?? null,
-    reviver_faction_id: revFac.id ?? null,
+    reviver_faction_id: revFac.id ?? reviver.faction_id ?? null,
     reviver_faction_name: revFac.name ?? null,
     reviver_skill: reviver.skill ?? null,
     target_id: target.id ?? null,
     target_name: target.name ?? null,
-    target_faction_id: tgtFac.id ?? null,
+    target_faction_id: tgtFac.id ?? target.faction_id ?? null,
     target_faction_name: tgtFac.name ?? null,
     target_hospital_reason: target.hospital_reason ?? null,
     target_early_discharge: target.early_discharge ?? false,
