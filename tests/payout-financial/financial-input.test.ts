@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { calculateFinancialPayout } from '../../src/lib/payout-calculation';
 
 const inputs: any = await import('../../src/lib/payout-financial-input.ts').catch(() => ({}));
 
@@ -21,4 +22,25 @@ test('percentage input converts at most two decimal places to exact basis points
   for (const input of ['', '-1', '100.01', '1.234', '.2', '1e2', 'NaN', 'Infinity']) {
     assert.throws(() => inputs.parsePercentInput(input), /percent/i);
   }
+});
+
+test('financialAcceptanceInput serializes generic custom cut fields without legacy RA keys', () => {
+  const breakdown = calculateFinancialPayout(
+    55523,
+    [{ attackerId: 1, member: 'Adolin', effectiveShares: 1 }],
+    { version: 1, grossCash: 1000, expensesCash: 100, customCutBasisPoints: 500, customCutLabel: 'Alliance cut', factionBasisPoints: 1000 },
+    [{ memberId: 1, shares: 1, enabled: true, receivesBonus: false, bonusCash: 0 }],
+    'gross',
+  );
+  const payload = inputs.financialAcceptanceInput(breakdown);
+  assert.deepEqual(payload.financial, {
+    version: 1,
+    grossCash: 1000,
+    expensesCash: 100,
+    customCutBasisPoints: 500,
+    customCutLabel: 'Alliance cut',
+    factionBasisPoints: 1000,
+    preferredFactionBase: 'gross',
+  });
+  assert.equal('raBasisPoints' in payload.financial, false);
 });

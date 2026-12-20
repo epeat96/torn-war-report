@@ -26,11 +26,27 @@ export function parsePercentInput(input: string): number {
   return basisPoints;
 }
 
-/** Send inputs only: names, amounts and breakdowns remain server-derived. */
+/** Extract canonical inputs for a finalized local payout plan snapshot. */
 export function financialAcceptanceInput(calculation: import('./payout-calculation').PayoutFinancialBreakdown) {
-  const { version, grossCash, expensesCash, raBasisPoints, factionBasisPoints } = calculation;
+  const {
+    version,
+    grossCash,
+    expensesCash,
+    customCutBasisPoints,
+    customCutLabel,
+    factionBasisPoints,
+    preferredFactionBase,
+  } = calculation;
   return {
-    financial: { version, grossCash, expensesCash, raBasisPoints, factionBasisPoints },
+    financial: {
+      version,
+      grossCash,
+      expensesCash,
+      customCutBasisPoints,
+      customCutLabel,
+      factionBasisPoints,
+      preferredFactionBase,
+    },
     budget: calculation.budgetCash,
     remainder: calculation.remainderCash,
     distribution: calculation.distribution.map(({ memberId, shares, enabled, receivesBonus, bonusCash, baseAmountOverrideCash }) => ({
