@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReportCharts } from "../../src/components/war/ReportCharts";
 test("charts are opt-in and offer a named control and table fallback without SVG at initial render", () => {

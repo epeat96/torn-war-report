@@ -1,26 +1,11 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { WarLedgerApp } from '../components/war/WarLedgerApp';
 ---
 
-<BaseLayout title="Ranked War Report" description="Generate Ranked War attack, assist, revive, and payout reports for any Torn faction directly in your browser.">
-  <div class="max-w-3xl mx-auto space-y-6">
-    <section class="text-center space-y-2">
-      <h1 class="header-title text-2xl md:text-3xl font-black uppercase tracking-wider">
-        Torn Ranked War Report
-      </h1>
-      <p class="text-sm text-base-content/70">
-        Free, open-source, client-only war reporting for any Torn faction.
-      </p>
-    </section>
-
-    <section class="theme-panel p-6 space-y-4">
-      <h2 class="text-base font-bold uppercase tracking-wide">Privacy-First Architecture</h2>
-      <ul class="list-disc list-inside space-y-1 text-sm text-base-content/80">
-        <li>Calls Torn API v2 directly from your browser using your Limited Access key.</li>
-        <li>Optional IndexedDB storage saves wars &amp; reports locally only if you opt in.</li>
-        <li>Separates internal war hits, valid external chain hits, hits received, friendly/enemy revives, and war assists.</li>
-        <li>Exports CSV tables and Discord-ready summaries with configurable scoring &amp; payout splits.</li>
-      </ul>
-    </section>
-  </div>
+<BaseLayout
+  title="Ranked War Dispatch"
+  description="Generate Ranked War attack, verified assist, revive, scoring, Discord dispatch, and local payout reports for any Torn faction directly in your browser."
+>
+  <WarLedgerApp client:load />
 </BaseLayout>
