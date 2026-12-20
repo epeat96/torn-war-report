@@ -9,31 +9,103 @@ interface Props {
 
 const {
   title,
-  description = 'Free, client-only Torn Ranked War report & payout calculator for any faction.',
+  description = 'Free, client-only Torn Ranked War dispatch, live assist ledger & payout calculator for any faction.',
 } = Astro.props;
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 ---
 
 <!doctype html>
-<html lang="en" data-theme="rosharan">
+<html lang="en" data-theme="torn-noir">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content={description} />
-    <title>{title} | Torn War Report</title>
+    <title>{title} | The Torn Pages</title>
     <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />
+    <script is:inline>
+      (() => {
+        try {
+          const saved = window.localStorage.getItem('torn-pages:theme');
+          if (saved === 'torn-noir' || saved === 'torn-newsprint') {
+            document.documentElement.setAttribute('data-theme', saved);
+            document.documentElement.style.colorScheme = saved === 'torn-newsprint' ? 'light' : 'dark';
+          }
+        } catch {
+          // Storage unavailable (private mode or blocked); keep default torn-noir.
+        }
+      })();
+    </script>
   </head>
 
   <body class="archive-shell min-h-screen flex flex-col bg-base-200">
     <a href="#main-content" class="skip-link">Skip to content</a>
 
-    <header class="app-header bg-base-100 border-b border-base-content/5 theme-safe-inline theme-safe-top px-4 py-3">
-      <div class="max-w-6xl mx-auto flex items-center justify-between gap-4">
-        <a href={`${base}/`} class="header-title text-lg sm:text-xl font-black tracking-wide uppercase">
-          Torn War Report
-        </a>
-        <span class="badge badge-outline badge-sm text-xs opacity-75">Client-Only · Zero Backend</span>
+    <header class="broadsheet-masthead app-header theme-safe-inline theme-safe-top px-4 pt-3 pb-3">
+      <div class="masthead-inner">
+        <div class="masthead-top">
+          <a
+            href={`${base}/`}
+            class="header-title text-2xl sm:text-3xl font-black uppercase leading-none tracking-wide hover:text-primary transition-colors"
+          >
+            THE TORN PAGES
+          </a>
+
+          <div class="masthead-controls">
+            <button
+              type="button"
+              id="theme-toggle"
+              class="theme-edition-toggle"
+              aria-pressed="false"
+              aria-label="Switch to Newsprint light edition"
+            >
+              <svg
+                data-edition-icon="torn-noir"
+                class="w-4 h-4 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+              <svg
+                data-edition-icon="torn-newsprint"
+                class="w-4 h-4 shrink-0 hidden"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" />
+                <path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" />
+                <path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" />
+                <path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" />
+                <path d="m19.07 4.93-1.41 1.41" />
+              </svg>
+              <span data-edition-label>Noir Edition</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="masthead-dateline">
+          <p class="masthead-subtitle">
+            Torn City Ranked War Dispatch · Client-Only
+          </p>
+          <span class="dispatch-stamp" aria-label="Zero backend client-only dispatch">
+            Press Wire
+          </span>
+        </div>
       </div>
     </header>
 
@@ -41,8 +113,68 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       <slot />
     </main>
 
-    <footer class="footer footer-center p-4 theme-safe-inline bg-base-100 text-base-content/60 border-t border-base-content/5 text-xs">
+    <footer class="footer footer-center p-4 theme-safe-inline bg-base-100 theme-text-muted border-t border-[var(--theme-separator)] text-xs">
       <p>Requests go directly from your browser to Torn API v2. Nothing is sent to a third-party server.</p>
     </footer>
+
+    <script is:inline>
+      (() => {
+        const STORAGE_KEY = 'torn-pages:theme';
+        const EVENT_NAME = 'torn-pages:theme-change';
+        const button = document.getElementById('theme-toggle');
+        if (!button) return;
+
+        const label = button.querySelector('[data-edition-label]');
+        const noirIcon = button.querySelector('[data-edition-icon="torn-noir"]');
+        const newsprintIcon = button.querySelector('[data-edition-icon="torn-newsprint"]');
+
+        const currentTheme = () =>
+          document.documentElement.getAttribute('data-theme') === 'torn-newsprint'
+            ? 'torn-newsprint'
+            : 'torn-noir';
+
+        const syncButton = (theme) => {
+          const isNewsprint = theme === 'torn-newsprint';
+          button.setAttribute('aria-pressed', String(isNewsprint));
+          button.setAttribute(
+            'aria-label',
+            isNewsprint ? 'Switch to Noir dark edition' : 'Switch to Newsprint light edition',
+          );
+          if (label) {
+            label.textContent = isNewsprint ? 'Newsprint Edition' : 'Noir Edition';
+          }
+          if (noirIcon) noirIcon.classList.toggle('hidden', isNewsprint);
+          if (newsprintIcon) newsprintIcon.classList.toggle('hidden', !isNewsprint);
+        };
+
+        const apply = (theme, persist) => {
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.style.colorScheme = theme === 'torn-newsprint' ? 'light' : 'dark';
+          if (persist) {
+            try {
+              window.localStorage.setItem(STORAGE_KEY, theme);
+            } catch {
+              // Storage unavailable; keep in-memory theme switch.
+            }
+          }
+          syncButton(theme);
+          window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: { theme } }));
+        };
+
+        syncButton(currentTheme());
+
+        button.addEventListener('click', () => {
+          const next = currentTheme() === 'torn-noir' ? 'torn-newsprint' : 'torn-noir';
+          apply(next, true);
+        });
+
+        window.addEventListener(EVENT_NAME, (event) => {
+          const detailTheme = event && event.detail && event.detail.theme;
+          if (detailTheme === 'torn-noir' || detailTheme === 'torn-newsprint') {
+            syncButton(detailTheme);
+          }
+        });
+      })();
+    </script>
   </body>
 </html>
