@@ -1,0 +1,48 @@
+---
+import '../styles/global.css';
+import '../styles/app-shell.css';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const {
+  title,
+  description = 'Free, client-only Torn Ranked War report & payout calculator for any faction.',
+} = Astro.props;
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<!doctype html>
+<html lang="en" data-theme="rosharan">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content={description} />
+    <title>{title} | Torn War Report</title>
+    <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />
+  </head>
+
+  <body class="archive-shell min-h-screen flex flex-col bg-base-200">
+    <a href="#main-content" class="skip-link">Skip to content</a>
+
+    <header class="app-header bg-base-100 border-b border-base-content/5 theme-safe-inline theme-safe-top px-4 py-3">
+      <div class="max-w-6xl mx-auto flex items-center justify-between gap-4">
+        <a href={`${base}/`} class="header-title text-lg sm:text-xl font-black tracking-wide uppercase">
+          Torn War Report
+        </a>
+        <span class="badge badge-outline badge-sm text-xs opacity-75">Client-Only · Zero Backend</span>
+      </div>
+    </header>
+
+    <main id="main-content" tabindex="-1" class="flex-1 min-w-0 w-full mx-auto theme-safe-inline pt-6 pb-10 px-4 lg:py-8 lg:px-8 max-w-6xl">
+      <slot />
+    </main>
+
+    <footer class="footer footer-center p-4 theme-safe-inline bg-base-100 text-base-content/60 border-t border-base-content/5 text-xs">
+      <p>Requests go directly from your browser to Torn API v2. Nothing is sent to a third-party server.</p>
+    </footer>
+  </body>
+</html>

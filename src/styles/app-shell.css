@@ -1,0 +1,39 @@
+/* Local shell framing leaves the theme primitives and scroll containers overridable. */
+.archive-shell { isolation: isolate; background: var(--theme-surface-canvas); }
+.archive-shell .app-content { position: relative; z-index: 1; }
+.archive-sidebar, .app-header {
+  border-color: var(--theme-separator);
+  box-shadow: inset 0 1px rgb(145 164 181 / .12), 0 2px 8px rgb(0 0 0 / .2);
+}
+.archive-sidebar > :first-child {
+  border-bottom: 1px solid var(--theme-separator);
+  background: linear-gradient(135deg, rgb(145 164 181 / .06), transparent 65%);
+}
+.archive-sidebar nav, .mobile-dock { font-family: var(--theme-font-ui); }
+.app-header { border-top: 2px solid var(--color-primary); }
+.app-header .header-title { overflow-wrap: anywhere; }
+.archive-shell #main-content { --theme-safe-spacing: 1rem; }
+.roster-controls { align-items: end; }
+.roster-search-field { flex: 1 1 16rem; }
+.roster-faction-field { flex: 1 1 12rem; }
+.guide-library-card:focus-within { border-color: var(--theme-focus); }
+.guide-library-card:hover { border-color: var(--theme-border); }
+@media (min-width: 64rem) {
+  .archive-shell #main-content { --theme-safe-spacing: 2rem; }
+}
+/* Effects stay in the content stacking context at z0. These wrappers must not
+   establish a context around the fixed canvas; raise the real content instead. */
+.app-effects, .app-effects > astro-island { display: contents; }
+.archive-shell #main-content, .archive-shell footer,
+.app-header > :not(.app-effects), .app-header .effects-switch,
+.app-header .effects-feedback { position: relative; z-index: 1; }
+.app-header .effects-feedback { flex: 1 1 100%; }
+.app-header .effects-switch { flex: 0 1 auto; max-width: 100%; }
+.background-view-slot { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.background-view-slot:empty { display: none; }
+.archive-login .login-header { justify-content: flex-end; }
+.archive-login #main-content {
+  background: transparent;
+  min-height: calc(100dvh - 5rem - var(--theme-safe-top));
+  padding-bottom: max(1rem, var(--theme-safe-bottom));
+}

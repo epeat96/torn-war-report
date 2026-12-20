@@ -1,0 +1,331 @@
+/* ── Font imports (kept from original) ── */
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=Cinzel+Decorative:wght@400;700;900&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
+@import "tailwindcss";
+
+@plugin "daisyui" {
+  themes: rosharan --default
+}
+
+@plugin "daisyui/theme" {
+  name: "rosharan";
+  default: true;
+  color-scheme: dark;
+
+  /* Tactical brass: primary actions and active navigation. */
+  --color-primary: #D6B16B;
+  --color-primary-content: #0C1015;
+
+  /* Secondary = Teal/Gem (badges, highlights) */
+  --color-secondary: #63b9b3;
+  --color-secondary-content: #0C1015;
+
+  /* Accent uses brass; control boundaries have their own steel token. */
+  --color-accent: #D6B16B;
+  --color-accent-content: #0C1015;
+
+  /* Gunmetal neutral surfaces and field-parchment text. */
+  --color-neutral: #171F28;
+  --color-neutral-content: #ECE8DE;
+
+  /* Gunmetal panels, carbon canvas, armor-plate raised surfaces. */
+  --color-base-100: #171F28;
+  --color-base-200: #0C1015;
+  --color-base-300: #243240;
+  --color-base-content: #ECE8DE;
+
+  /* Info = Gem teal */
+  --color-info: #4fb3c8;
+  --color-info-content: #0C1015;
+
+  /* Success */
+  --color-success: #4caf50;
+  --color-success-content: #0C1015;
+
+  /* Warning */
+  --color-warning: #ff9800;
+  --color-warning-content: #0C1015;
+
+  /* Error = Coral crimson, legible as both text and a filled status surface */
+  --color-error: #EA8174;
+  --color-error-content: #0C1015;
+
+  /* Fine, crisp panel framing; keep the established component token API. */
+  --radius-box: 0.5rem;
+  --radius-field: 0.375rem;
+  --radius-selector: 1rem;
+  --size-field: 0.25rem;
+  --size-selector: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+@theme {
+  --font-cinzel: 'Cinzel', serif;
+}
+
+/* Shared semantic tokens: charts and reusable UI can consume these directly. */
+:root, [data-theme="rosharan"] {
+  --theme-surface-canvas: var(--color-base-200);
+  --theme-surface-panel: var(--color-base-100);
+  --theme-surface-raised: var(--color-base-300);
+  --theme-text-body: var(--color-base-content);
+  --theme-text-muted: #AAB8C5;
+  --theme-border: #91A4B5;
+  --theme-focus: #79D8ED;
+  --theme-separator: #3D5062;
+  --theme-font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --theme-font-prose: 'EB Garamond', 'Palatino Linotype', Palatino, serif;
+  --theme-shadow-panel: inset 0 1px rgb(145 164 181 / 0.08), 0 2px 8px rgb(0 0 0 / 0.2);
+  --theme-shadow-raised: 0 6px 20px rgb(0 0 0 / 0.3);
+  --theme-chart-surface: var(--theme-surface-raised);
+  --theme-chart-text: var(--theme-text-body);
+  --theme-chart-muted: var(--theme-text-muted);
+  --theme-chart-grid: var(--theme-border);
+  --theme-chart-gold: var(--color-primary);
+  --theme-chart-teal: var(--color-secondary);
+  --theme-chart-error: var(--color-error);
+  --theme-chart-success: var(--color-success);
+  --theme-safe-top: env(safe-area-inset-top, 0px);
+  --theme-safe-right: env(safe-area-inset-right, 0px);
+  --theme-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --theme-safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* ── Identity headings, readable UI and data ── */
+@layer base {
+  body {
+    font-family: var(--theme-font-ui);
+    line-height: 1.5;
+    color: var(--theme-text-body);
+  }
+
+  h1 {
+    font-family: 'Cinzel', 'Trajan Pro', 'Times New Roman', serif;
+    letter-spacing: 0.05em;
+  }
+
+  h2, h3, h4, h5, h6 {
+    font-family: var(--theme-font-ui);
+    letter-spacing: normal;
+  }
+}
+
+/* Opt-in component defaults yield to caller utilities and scoped styles.
+   Panel chrome intentionally has no inset: table wrappers stay edge-to-edge. */
+@layer components {
+  .theme-panel, .theme-panel-raised {
+    min-width: 0;
+    border: 1px solid var(--theme-separator);
+    border-radius: var(--radius-box);
+    overflow-wrap: anywhere;
+  }
+  .theme-panel { background: var(--theme-surface-panel); box-shadow: var(--theme-shadow-panel); }
+  .theme-panel-raised { background: var(--theme-surface-raised); }
+  .theme-panel-body { padding: 1rem; }
+  @media (min-width: 40rem) {
+    .theme-panel-body { padding: 1.5rem; }
+  }
+  .theme-section-title {
+    font-family: var(--theme-font-ui);
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.5;
+    letter-spacing: normal;
+    color: var(--theme-text-body);
+  }
+  .theme-field { display: flex; flex-direction: column; min-width: 0; gap: .5rem; }
+  .theme-field > :is(input, select, textarea) { min-width: 0; width: 100%; }
+  label:has(> .checkbox) { display: inline-flex; align-items: center; gap: .5rem; }
+  .theme-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+  .theme-status { padding: .75rem 1rem; border: 1px solid currentColor; border-radius: var(--radius-field); font-size: .875rem; overflow-wrap: anywhere; }
+  .theme-data { font-family: var(--theme-font-ui); font-variant-numeric: tabular-nums lining-nums; }
+}
+
+@layer utilities {
+  /* Preserve the keyboard indicator even when a control uses focus:outline-none. */
+  :root :focus-visible {
+    outline: 2px solid var(--theme-focus);
+    outline-offset: 3px;
+  }
+
+  /* Solid metadata stays legible on every armor surface without group opacity. */
+  .text-base-content\/40,
+  .text-base-content\/50,
+  .text-base-content\/60,
+  .theme-text-muted {
+    color: var(--theme-text-muted);
+  }
+
+  .text-\[9px\], .text-\[10px\] {
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+
+  .table, .table :is(th, td), .btn, .input, .select, .textarea, .badge,
+  .theme-data {
+    font-family: var(--theme-font-ui);
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: normal;
+  }
+
+  .table th, .btn, .input, .select, .textarea, .badge {
+    text-transform: none;
+  }
+
+  .btn, .badge {
+    font-size: max(0.75rem, var(--fontsize, 0.875rem));
+  }
+
+  .badge.badge-xs, .badge.badge-sm {
+    font-size: 0.75rem;
+  }
+
+  .input, .select, .textarea {
+    font-size: max(1rem, var(--font-size, 1rem));
+  }
+
+  .table-xs :is(th, td) {
+    font-size: 0.75rem;
+  }
+
+  .table :is(thead, tfoot) {
+    color: var(--theme-text-muted);
+  }
+
+  .prose, .theme-prose {
+    font-family: var(--theme-font-prose);
+  }
+
+  /* Disabled rows still contain useful data; dim text, not the whole subtree. */
+  tr.opacity-50, .card.opacity-50, .theme-panel-raised.opacity-50 {
+    opacity: 1;
+    color: var(--theme-text-muted);
+  }
+
+  .btn:disabled, .btn[aria-disabled="true"], .btn.pointer-events-none.opacity-50 {
+    opacity: 1;
+    color: var(--theme-text-muted);
+    background-color: var(--theme-surface-raised);
+    border-color: var(--theme-border);
+  }
+
+  /* Opt-in primitives; the layout owns dock height and matching content space. */
+  .theme-safe-inline {
+    padding-left: max(var(--theme-safe-spacing, 1rem), var(--theme-safe-left));
+    padding-right: max(var(--theme-safe-spacing, 1rem), var(--theme-safe-right));
+  }
+  .theme-safe-top {
+    padding-top: calc(var(--theme-safe-spacing, 0px) + var(--theme-safe-top));
+  }
+  .theme-safe-bottom {
+    padding-bottom: calc(var(--theme-safe-spacing, 0px) + var(--theme-safe-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Page identity stays readable; operational headings use the UI font. */
+.header-title {
+  font-family: 'Cinzel', 'Trajan Pro', 'Times New Roman', serif;
+  color: var(--color-primary);
+}
+
+/* Shared shell and component patterns. Dock and document clearance use one size. */
+:root {
+  --theme-dock-height: 4.5rem;
+  --theme-dock-clearance: calc(var(--theme-dock-height) + var(--theme-safe-bottom));
+}
+html { scroll-padding-block: 1rem calc(var(--theme-dock-clearance) + 1rem); }
+body { min-width: 0; }
+.app-content { padding-bottom: var(--theme-dock-clearance); }
+.app-header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding-block-end: .75rem; --theme-safe-spacing: .75rem; }
+.app-header > :first-child { flex: 1 1 12rem; }
+.app-profile { max-width: 100%; }
+.app-profile > *, .app-profile astro-island > * { flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
+.mobile-dock { display: flex; align-items: stretch; min-height: calc(var(--theme-dock-height) + var(--theme-safe-bottom)); padding: .25rem max(.25rem, var(--theme-safe-right)) calc(.25rem + var(--theme-safe-bottom)) max(.25rem, var(--theme-safe-left)); }
+.mobile-dock > a { display: flex; flex: 1 1 0; min-width: 0; min-height: calc(var(--theme-dock-height) - .5rem - 1px); align-items: center; justify-content: center; flex-direction: column; gap: .125rem; border-radius: .375rem; }
+.mobile-dock > a[aria-current="page"] { background: var(--theme-surface-raised); box-shadow: inset 0 3px var(--color-primary); }
+.mobile-dock .dock-label { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
+.mobile-dock > .hidden { display: none; }
+.theme-icon { display: inline-block; vertical-align: -.2em; width: 1.25em; height: 1.25em; flex: none; }
+.skip-link { position: fixed; top: .75rem; left: 1rem; z-index: 100; padding: .75rem 1rem; border-radius: .375rem; background: var(--color-primary); color: var(--color-primary-content); transform: translateY(-200%); }
+.skip-link:focus { transform: none; }
+
+@layer utilities {
+  :is(.btn, .input, .select, summary) { min-height: 2.75rem; }
+  .btn { height: auto; white-space: normal; padding-block: .5rem; }
+  .btn, .input, .select, .textarea { max-width: 100%; }
+  .input, .select, .textarea, .checkbox { border-color: var(--theme-border); }
+  .input:disabled, .select:disabled, .textarea:disabled { opacity: 1; color: var(--theme-text-muted); background: var(--theme-surface-raised); border-color: var(--theme-border); }
+  label:has(> .checkbox) { min-height: 2.75rem; }
+  .checkbox:disabled { opacity: 1; }
+  .checkbox { min-width: 1.5rem; min-height: 1.5rem; }
+  .table .checkbox { min-width: 2.75rem; min-height: 2.75rem; }
+  .stat-title { color: var(--theme-text-muted); white-space: normal; }
+  .stat { min-width: 0; }
+  .stats { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); overflow: visible; }
+  .badge { height: auto; min-height: 1.5rem; white-space: normal; }
+  .alert { display: flex; flex-wrap: wrap; overflow-wrap: anywhere; }
+}
+@media (min-width: 64rem) {
+  :root { --theme-dock-clearance: 0px; }
+  .mobile-dock { display: none; }
+}
+@layer utilities {
+  .label { white-space: normal; max-width: 100%; }
+  .label > .checkbox { flex: none; }
+}
+
+/* A dock must not consume the editing viewport in landscape or an open keyboard. */
+@media (max-height: 30rem) and (max-width: 63.999rem) {
+  :root { --theme-dock-clearance: 0px; }
+  body { flex-direction: column; }
+  .mobile-dock { position: static; width: 100%; flex: none; }
+}
+
+/* War reports use the same single-column disclosures on touch and desktop. */
+.war-id-field { max-width: 24rem; }
+.war-source-summary { border-inline-start: 3px solid var(--color-primary); padding-inline-start: .75rem; overflow-wrap: anywhere; }
+.war-disclosure { min-width: 0; }
+.war-disclosure-inset { border: 1px solid var(--theme-separator); border-radius: .375rem; background: var(--theme-surface-canvas); }
+.war-disclosure > summary { min-height: 3rem; padding: 1rem; cursor: pointer; overflow-wrap: anywhere; }
+.war-disclosure > summary::marker { color: var(--color-primary); }
+.war-disclosure-title { font-weight: 650; color: var(--theme-text-body); }
+.war-disclosure-hint { display: block; margin-block-start: .25rem; padding-inline-start: 1rem; font-size: .8125rem; line-height: 1.5; color: var(--theme-text-muted); }
+.war-disclosure[open] > summary { border-block-end: 1px solid var(--theme-separator); }
+.war-disclosure-body { padding: 1rem; min-width: 0; }
+.war-disclosure-body > :first-child { margin-block-start: 0; }
+.war-report-nav { position: sticky; top: .5rem; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem; box-shadow: var(--theme-shadow-raised); }
+.war-section-links { order: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; flex: 1 1 22rem; min-width: 0; }
+.war-section-link { display: flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem .25rem; border-radius: .375rem; font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; text-align: center; color: var(--theme-text-body); }
+.war-section-link:hover { background: var(--theme-surface-raised); color: var(--color-primary); }
+.war-accolades-action { order: 2; flex: 1 1 10rem; }
+.war-section-target { scroll-margin-block-start: 8.5rem; }
+.war-section-target:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 4px; }
+
+/* Fixed columns and a reserved bonus slot keep payout rows still while editing. */
+.payout-table { table-layout: fixed; min-width: 58rem; }
+.payout-table .payout-include-column { width: 3.75rem; }
+.payout-table .payout-member-column { width: 9.5rem; }
+.payout-table .payout-shares-column { width: 6.5rem; }
+.payout-table .payout-actions-column { width: 13rem; }
+.payout-table :is(th, td) { vertical-align: middle; }
+.payout-money-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.payout-base-field { display: flex; flex-direction: column; min-width: 0; gap: .5rem; font-size: .75rem; }
+.payout-base-field > span { display: flex; align-items: center; min-height: 2.75rem; }
+.payout-bonus-slot { min-height: 2.75rem; }
+.archive-payout-panel .payout-include { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; cursor: pointer; }
+.archive-payout-panel .payout-bonus-toggle { min-height: 2.75rem; cursor: pointer; }
+.archive-payout-panel .checkbox { width: 1.25rem; height: 1.25rem; min-width: 1.25rem; min-height: 1.25rem; flex: none; }
+@media (min-width: 640px) {
+  .war-disclosure > summary, .war-disclosure-body { padding: 1.25rem; }
+  .war-section-target { scroll-margin-block-start: 5.5rem; }
+}
