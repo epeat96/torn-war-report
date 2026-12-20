@@ -309,7 +309,7 @@ export function ScoringRulesPanel({
             {allRankPositions.map(position => {
               const inputId = `${idPrefix}-rank-${position.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
               return (
-                <div key={position} className="flex items-center justify-between gap-2 bg-base-100 rounded border border-base-content/10 px-3 py-2">
+                <div key={position} className="flex items-center justify-between gap-2 bg-base-100 border border-[var(--theme-separator)] px-3 py-2">
                   <label htmlFor={inputId} className="text-xs font-medium truncate" title={position}>
                     {position}
                   </label>

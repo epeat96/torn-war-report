@@ -1328,11 +1328,11 @@ export function WarLedgerApp({
   const displayedAccolades = showAllAccolades ? accolades : accolades.slice(0, 6);
 
   return (
-    <div className="space-y-6">
-      {/* ── Edition Status Dateline Strip ── */}
+    <div>
+      {/* ── Edition Folio & Dateline Strip ── */}
       <section
         aria-label="Edition status and workspace controls"
-        className="theme-panel px-4 py-3 sm:px-5"
+        className="news-folio-bar"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">
@@ -1343,7 +1343,7 @@ export function WarLedgerApp({
                   : activeFactionLabel}
               </span>
               {activeReportMeta.warId !== null && (
-                <span className="badge badge-ghost badge-sm ledger-num">
+                <span className="badge badge-outline badge-sm ledger-num">
                   War #{String(activeReportMeta.warId)}
                 </span>
               )}
@@ -1403,9 +1403,9 @@ export function WarLedgerApp({
         </div>
       </section>
 
-      {/* ── Collapsible Privacy, Storage & Snapshots Drawer ── */}
+      {/* ── Collapsible Privacy, Storage & Snapshots Entry ── */}
       {privacyOpen && (
-        <div id={privacyDrawerId}>
+        <div id={privacyDrawerId} className="news-entry bg-base-200/35">
           <PrivacyStorageControls
             storageOptedIn={storageOptedIn}
             storagePersisted={storagePersisted}
@@ -1423,22 +1423,22 @@ export function WarLedgerApp({
         </div>
       )}
 
-      {/* ── Wire Desk: API Connection, Offline Import & War Picker ── */}
-      <section aria-labelledby={`${idPrefix}-wire-heading`} className="theme-panel theme-panel-body space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+      {/* ── News Entry 1: Wire Desk (API Connection, Offline Archive & War Picker) ── */}
+      <section aria-labelledby={`${idPrefix}-wire-heading`} className="news-entry space-y-5">
+        <div className="news-entry-header">
+          <div className="space-y-1">
             <h2 id={`${idPrefix}-wire-heading`} className="theme-section-title flex items-center gap-2">
               <Icon name="targeting" />
               <span>Wire Desk</span>
             </h2>
-            <p className="text-xs theme-text-muted mt-0.5">
-              Direct browser connection to Torn API v2 via Authorization header. Keys are never sent to a server or placed in URLs.
+            <p className="news-byline">
+              Direct Torn API v2 Wire · Authorization Header Only · Zero Server Storage
             </p>
           </div>
 
           {session && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="badge badge-outline badge-sm">
+              <span className="badge badge-outline badge-sm ledger-num">
                 {roster.length} roster members
               </span>
               <span className="badge badge-ghost badge-sm">
@@ -1483,19 +1483,19 @@ export function WarLedgerApp({
         />
 
         {!session ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-3 border-t border-[var(--theme-separator)]">
-            {/* API Key Connect Form */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
+            {/* Column 1: API Key Wire Dispatch */}
             <form
               onSubmit={handleConnectSubmit}
               className="lg:col-span-7 space-y-4"
               aria-label="Connect Torn API v2 key"
             >
               <div className="space-y-1">
-                <label htmlFor={apiKeyInputId} className="block text-sm font-semibold text-base-content">
+                <label htmlFor={apiKeyInputId} className="block font-[var(--theme-font-display)] text-lg font-bold text-base-content">
                   Limited Access Torn API Key
                 </label>
-                <p className="text-xs theme-text-muted">
-                  Requires faction API access to load ranked wars, roster positions, attacks, and revives.
+                <p className="news-deck">
+                  Connects directly from your browser to load live &amp; past ranked wars, roster ranks, attacks, assists, and revives.
                 </p>
               </div>
 
@@ -1557,7 +1557,7 @@ export function WarLedgerApp({
               {rememberApiKey && (
                 <div
                   role="note"
-                  className="rounded border border-warning/60 bg-warning/10 p-3 text-xs text-base-content"
+                  className="news-clipping border-warning text-xs text-base-content"
                 >
                   <strong>Shared-device warning:</strong> Storing your key in localStorage keeps it across browser restarts until you click <em>Forget Key</em>. Leave this unchecked on shared or public computers to keep the key in sessionStorage only.
                 </div>
@@ -1566,21 +1566,21 @@ export function WarLedgerApp({
               {connectionError && (
                 <div
                   role="alert"
-                  className="rounded border border-error bg-error/10 p-3 text-sm text-error"
+                  className="news-clipping border-error text-sm text-error"
                 >
                   {connectionError}
                 </div>
               )}
             </form>
 
-            {/* Offline JSON Snapshot Import */}
+            {/* Column 2: Offline Archive Clipping */}
             <div className="lg:col-span-5 lg:border-l lg:border-[var(--theme-separator)] lg:pl-6 flex flex-col justify-between gap-4">
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-base-content">
-                  Offline JSON Snapshot
+                <h3 className="text-lg font-bold text-base-content">
+                  Offline Archive Edition
                 </h3>
-                <p className="text-xs theme-text-muted leading-relaxed">
-                  Open a saved <code className="ledger-num">.json</code> war report snapshot directly in your browser without connecting a Torn API key. View full metrics, export Discord dispatches or CSVs, and calculate local payouts offline.
+                <p className="news-deck">
+                  Open a saved <code className="ledger-num text-xs">.json</code> war report snapshot directly in your browser without connecting a Torn API key. Read full metrics, copy Discord dispatches or CSVs, and run local payouts offline.
                 </p>
               </div>
 
@@ -1594,7 +1594,7 @@ export function WarLedgerApp({
                   <span>Import JSON Snapshot</span>
                 </button>
                 {importError && (
-                  <div role="alert" className="rounded border border-error bg-error/10 p-3 text-xs text-error">
+                  <div role="alert" className="news-clipping border-error text-xs text-error">
                     {importError}
                   </div>
                 )}
@@ -1604,17 +1604,17 @@ export function WarLedgerApp({
         ) : (
           <div className="space-y-4 pt-3 border-t border-[var(--theme-separator)]">
             {connectionError && (
-              <div role="alert" className="rounded border border-error bg-error/10 p-3 text-sm text-error">
+              <div role="alert" className="news-clipping border-error text-sm text-error">
                 {connectionError}
               </div>
             )}
             {importError && (
-              <div role="alert" className="rounded border border-error bg-error/10 p-3 text-sm text-error">
+              <div role="alert" className="news-clipping border-error text-sm text-error">
                 {importError}
               </div>
             )}
             {fetchError && (
-              <div role="alert" className="rounded border border-error bg-error/10 p-3 text-sm text-error">
+              <div role="alert" className="news-clipping border-error text-sm text-error">
                 {fetchError}
               </div>
             )}
@@ -1647,7 +1647,7 @@ export function WarLedgerApp({
               {savedReports.map(rec => (
                 <div
                   key={rec.id}
-                  className="inline-flex items-center rounded border border-[var(--theme-separator)] bg-base-200/70"
+                  className="inline-flex items-center border border-[var(--theme-separator)] bg-base-300/50"
                 >
                   <button
                     type="button"
@@ -1679,16 +1679,16 @@ export function WarLedgerApp({
 
       {/* ── Front-Page Broadsheet Report Workspace ── */}
       {activeReport && kpis && (
-        <article aria-label="War Dispatch Ledger" className="space-y-6">
-          {/* Front-Page Headline, Matchup, KPIs, Accolades & Export Toolbar */}
-          <section className="theme-panel theme-panel-body space-y-5">
-            <header className="space-y-3">
+        <article aria-label="War Dispatch Ledger">
+          {/* Front-Page Lead Story: Headline, Matchup, Box-Score, Exports & Honors */}
+          <section className="news-entry space-y-6">
+            <header className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-base-content">
+                <div className="space-y-1.5 min-w-0">
+                  <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-base-content">
                     {activeFactionLabel} vs. {activeOpponentLabel}
                   </h1>
-                  <p className="text-xs sm:text-sm theme-text-muted ledger-num">
+                  <p className="news-byline">
                     {activeReportMeta.warId !== null ? `Ranked War #${String(activeReportMeta.warId)} · ` : ''}
                     {formatEditionWindow(
                       activeReportMeta.from,
@@ -1730,20 +1730,20 @@ export function WarLedgerApp({
             {isSnapshotSource && (
               <div
                 role="note"
-                className="rounded border border-[var(--theme-separator)] bg-base-200/70 px-3 py-2 text-xs theme-text-muted"
+                className="news-clipping text-xs theme-text-muted"
               >
                 Viewing an offline JSON snapshot. Exports, Discord Dispatch, and Local Payouts are fully interactive; connect with your Torn API key to re-fetch raw rows for live scoring rule recalculation.
               </div>
             )}
 
-            {/* 6-Metric Front-Page Broadsheet Ledger Grid */}
+            {/* Front-Page Newspaper Box-Score Ledger Band */}
             <dl
               aria-label="Front-page war summary figures"
-              className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3"
+              className="news-box-score"
             >
-              <div className="rounded border border-[var(--theme-separator)] bg-base-200/60 p-3 space-y-1">
-                <dt className="text-xs font-medium theme-text-muted">War Wins</dt>
-                <dd className="text-xl sm:text-2xl font-bold text-primary ledger-num">
+              <div className="news-box-score-cell space-y-1">
+                <dt className="news-byline">War Wins</dt>
+                <dd className="text-2xl sm:text-3xl font-bold text-primary ledger-num">
                   {kpis.warWins.toLocaleString()}
                 </dd>
                 <dd className="text-xs theme-text-muted ledger-num">
@@ -1751,9 +1751,9 @@ export function WarLedgerApp({
                 </dd>
               </div>
 
-              <div className="rounded border border-[var(--theme-separator)] bg-base-200/60 p-3 space-y-1">
-                <dt className="text-xs font-medium theme-text-muted">Verified Assists</dt>
-                <dd className="text-xl sm:text-2xl font-bold text-secondary ledger-num">
+              <div className="news-box-score-cell space-y-1">
+                <dt className="news-byline">Verified Assists</dt>
+                <dd className="text-2xl sm:text-3xl font-bold text-secondary ledger-num">
                   {kpis.verifiedAssists.toLocaleString()}
                 </dd>
                 <dd className="text-xs theme-text-muted ledger-num">
@@ -1761,9 +1761,9 @@ export function WarLedgerApp({
                 </dd>
               </div>
 
-              <div className="rounded border border-[var(--theme-separator)] bg-base-200/60 p-3 space-y-1">
-                <dt className="text-xs font-medium theme-text-muted">War Losses</dt>
-                <dd className="text-xl sm:text-2xl font-bold text-error ledger-num">
+              <div className="news-box-score-cell space-y-1">
+                <dt className="news-byline">War Losses</dt>
+                <dd className="text-2xl sm:text-3xl font-bold text-error ledger-num">
                   {kpis.warLosses.toLocaleString()}
                 </dd>
                 <dd className="text-xs theme-text-muted ledger-num">
@@ -1771,9 +1771,9 @@ export function WarLedgerApp({
                 </dd>
               </div>
 
-              <div className="rounded border border-[var(--theme-separator)] bg-base-200/60 p-3 space-y-1">
-                <dt className="text-xs font-medium theme-text-muted">Valid Outside Hits</dt>
-                <dd className="text-xl sm:text-2xl font-bold text-base-content ledger-num">
+              <div className="news-box-score-cell space-y-1">
+                <dt className="news-byline">Valid Outside Hits</dt>
+                <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
                   {kpis.validOutside.toLocaleString()}
                 </dd>
                 <dd className="text-xs theme-text-muted ledger-num">
@@ -1781,17 +1781,17 @@ export function WarLedgerApp({
                 </dd>
               </div>
 
-              <div className="rounded border border-[var(--theme-separator)] bg-base-200/60 p-3 space-y-1">
-                <dt className="text-xs font-medium theme-text-muted">Friendly / Enemy Revives</dt>
-                <dd className="text-xl sm:text-2xl font-bold text-success ledger-num">
+              <div className="news-box-score-cell space-y-1">
+                <dt className="news-byline">Friendly / Enemy Revives</dt>
+                <dd className="text-2xl sm:text-3xl font-bold text-success ledger-num">
                   {kpis.friendlyRevives.toLocaleString()} / {kpis.enemyRevives.toLocaleString()}
                 </dd>
                 <dd className="text-xs theme-text-muted">Successful revives</dd>
               </div>
 
-              <div className="rounded border border-[var(--theme-separator)] bg-base-200/60 p-3 space-y-1">
-                <dt className="text-xs font-medium theme-text-muted">Effective Shares</dt>
-                <dd className="text-xl sm:text-2xl font-bold text-primary ledger-num">
+              <div className="news-box-score-cell space-y-1">
+                <dt className="news-byline">Effective Shares</dt>
+                <dd className="text-2xl sm:text-3xl font-bold text-primary ledger-num">
                   {kpis.totalEffectiveShares.toFixed(2)}
                 </dd>
                 <dd className="text-xs theme-text-muted ledger-num">
@@ -1803,12 +1803,12 @@ export function WarLedgerApp({
             {/* Support & Mean Score Summary + Score Explainer */}
             <KpiTile meta={activeReport.meta} />
 
-            {/* One-Click Export Toolbar */}
-            <div className="pt-4 border-t border-[var(--theme-separator)] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold text-base-content">Dispatch &amp; Exports</h2>
+            {/* Wire Room Export Desk */}
+            <div className="pt-5 border-t border-[var(--theme-separator)] space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <h2 className="text-lg font-bold text-base-content">Dispatch &amp; Exports</h2>
                 {discordDispatch && (
-                  <span className="text-xs theme-text-muted ledger-num">
+                  <span className="news-byline">
                     Discord dispatch: {discordDispatch.chunks.length === 1
                       ? `${discordDispatch.chunks[0].length.toLocaleString()} / 2,000 chars`
                       : `${discordDispatch.chunks.length} parts (each ≤ 2,000 chars)`}
@@ -1898,9 +1898,9 @@ export function WarLedgerApp({
                   {discordDispatch.chunks.map((chunk, idx) => (
                     <div
                       key={idx}
-                      className="rounded border border-[var(--theme-separator)] bg-base-200 p-3 space-y-2"
+                      className="news-clipping space-y-2"
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs theme-text-muted ledger-num">
+                      <div className="flex items-center justify-between gap-2 news-byline">
                         <span>
                           Part {idx + 1} of {discordDispatch.chunks.length} ({chunk.length.toLocaleString()} chars)
                         </span>
@@ -1921,16 +1921,16 @@ export function WarLedgerApp({
               )}
             </div>
 
-            {/* Accolades Strip */}
+            {/* Front-Page Honors & Editorial Briefs */}
             {accolades.length > 0 && (
-              <div className="pt-4 border-t border-[var(--theme-separator)] space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-semibold text-base-content">
+              <div className="pt-5 border-t border-[var(--theme-separator)] space-y-3">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <h2 className="text-lg font-bold text-base-content">
                       Front-Page Accolades ({effectiveAccoladeOutcome === 'victory' ? 'Victory' : 'Defeat'})
                     </h2>
-                    <p className="text-xs theme-text-muted">
-                      Top individual honors calculated from war hits, assists, revives, and combat modifiers.
+                    <p className="news-deck text-sm">
+                      Notable field citations compiled from war hits, assists, revives, and combat modifiers.
                     </p>
                   </div>
 
@@ -1960,31 +1960,31 @@ export function WarLedgerApp({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="news-briefs-grid">
                   {displayedAccolades.map(member => {
                     const topAward = member.assigned[0] ?? member.applicable[0];
                     if (!topAward) return null;
                     return (
                       <div
                         key={member.memberId}
-                        className="rounded border border-[var(--theme-separator)] bg-base-200/60 p-3 space-y-1.5"
+                        className="news-brief space-y-1.5"
                       >
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="font-semibold text-sm text-primary">
+                          <h3 className="text-base font-bold text-primary leading-snug">
                             {topAward.title}
-                          </span>
-                          <span className="text-xs font-medium text-base-content">
+                          </h3>
+                          <span className="news-byline shrink-0">
                             {member.memberName}
                           </span>
                         </div>
-                        <p className="text-xs theme-text-muted">{topAward.metric}</p>
-                        <p className="text-xs text-base-content/90 leading-relaxed">
+                        <p className="text-xs ledger-num theme-text-muted">{topAward.metric}</p>
+                        <p className="theme-prose text-sm text-base-content/95 leading-snug">
                           {topAward.description}
                         </p>
                         {member.assigned.length > 1 && (
                           <div className="flex flex-wrap gap-1 pt-1">
                             {member.assigned.slice(1).map(extra => (
-                              <span key={extra.id} className="badge badge-ghost badge-xs">
+                              <span key={extra.id} className="badge badge-outline badge-xs">
                                 +{extra.title}
                               </span>
                             ))}
@@ -2010,12 +2010,12 @@ export function WarLedgerApp({
             )}
           </section>
 
-          {/* Sticky Broadsheet Section Navigation */}
+          {/* Sticky Broadsheet Section Index Bar */}
           <nav
             aria-label="Report sections"
-            className="war-report-nav theme-panel"
+            className="war-report-nav"
           >
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 w-full">
+            <div className="grid grid-cols-2 sm:grid-cols-5 w-full">
               {REPORT_SECTIONS.map(section => (
                 <button
                   key={section.id}
@@ -2029,24 +2029,29 @@ export function WarLedgerApp({
             </div>
           </nav>
 
-          {/* Section 1: Overview & Charts */}
+          {/* News Entry: Overview & Charts */}
           <section
             id="section-overview"
             tabIndex={-1}
-            className="war-section-target theme-panel theme-panel-body space-y-4"
+            className="war-section-target news-entry space-y-5"
           >
-            <h2 className="theme-section-title flex items-center gap-2">
-              <Icon name="chart" />
-              <span>Overview &amp; Charts</span>
-            </h2>
+            <div className="news-entry-header">
+              <div className="space-y-1">
+                <h2 className="theme-section-title flex items-center gap-2">
+                  <Icon name="chart" />
+                  <span>Overview &amp; Charts</span>
+                </h2>
+                <p className="news-byline">Statistical Supplement · Deviation &amp; Casualty Figures</p>
+              </div>
+            </div>
             <ReportCharts members={activeReport.attacks.members} meta={activeReport.meta} />
           </section>
 
-          {/* Section 2: Attacks & Assists */}
+          {/* News Entry: Attacks & Assists Ledger */}
           <section
             id="section-attacks"
             tabIndex={-1}
-            className="war-section-target theme-panel theme-panel-body"
+            className="war-section-target news-entry"
           >
             <AttacksTable
               members={activeReport.attacks.members}
@@ -2055,11 +2060,11 @@ export function WarLedgerApp({
             />
           </section>
 
-          {/* Section 3: Revives */}
+          {/* News Entry: Medical / Revives Dispatch */}
           <section
             id="section-revives"
             tabIndex={-1}
-            className="war-section-target theme-panel theme-panel-body"
+            className="war-section-target news-entry"
           >
             <RevivesTable
               members={activeReport.revives.members}
@@ -2067,14 +2072,14 @@ export function WarLedgerApp({
             />
           </section>
 
-          {/* Section 4: Scoring Rules */}
+          {/* News Entry: Editorial Scoring Rate Sheet */}
           <section
             id="section-scoring"
             tabIndex={-1}
-            className="war-section-target theme-panel theme-panel-body space-y-4"
+            className="war-section-target news-entry space-y-4"
           >
             {isSnapshotSource && (
-              <p className="text-xs theme-text-muted">
+              <p className="news-clipping text-xs theme-text-muted">
                 Snapshot mode: rule changes here are saved with future exports, while live score recalculation requires raw war rows fetched from Torn API v2.
               </p>
             )}
@@ -2086,11 +2091,11 @@ export function WarLedgerApp({
             />
           </section>
 
-          {/* Section 5: Local Payouts */}
+          {/* News Entry: Treasury & Local Payouts Ledger */}
           <section
             id="section-payouts"
             tabIndex={-1}
-            className="war-section-target theme-panel theme-panel-body"
+            className="war-section-target news-entry"
           >
             <LocalPayoutSection
               key={payoutContextKey}

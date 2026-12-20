@@ -4,8 +4,8 @@ import { warControlsUrl, parseWarControlsUTC, validateWarControlsRange, formatWa
 
 test('internal route normalizes root and production subpath slashes', () => {
   for (const base of ['', '/', '///']) assert.equal(warControlsUrl(base, '/war/accolades?reportName=A%2FB'), '/war/accolades?reportName=A%2FB');
-  for (const base of ['/rosharan-palanaeum', '/rosharan-palanaeum/', 'rosharan-palanaeum//'])
-    assert.equal(warControlsUrl(base, '//war/accolades'), '/rosharan-palanaeum/war/accolades');
+  for (const base of ['/torn-war-report', '/torn-war-report/', 'torn-war-report//'])
+    assert.equal(warControlsUrl(base, '//war/accolades'), '/torn-war-report/war/accolades');
 });
 
 test('UTC parser rejects malformed and normalized calendar dates and accepts native minute precision', () => {

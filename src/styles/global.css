@@ -1,5 +1,5 @@
 /* ── The Torn Pages editorial fonts: blackletter masthead + newspaper headline serif + tabular ledger mono ── */
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,600&family=UnifrakturMaguntia&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400;1,6..72,600&family=UnifrakturMaguntia&display=swap');
 @import "tailwindcss";
 
 @plugin "daisyui" {
@@ -11,43 +11,43 @@
   default: true;
   color-scheme: dark;
 
-  /* Ink-black canvas, charcoal newsprint panels, raised press surfaces. */
-  --color-base-100: #17171B;
-  --color-base-200: #0E0E10;
-  --color-base-300: #222228;
-  --color-base-content: #EFECE4;
+  /* Midnight Pressroom: warm lampblack desk, charcoal broadsheet sheet, dark lead-type clippings. */
+  --color-base-100: #151412;
+  --color-base-200: #0B0A09;
+  --color-base-300: #201E1B;
+  --color-base-content: #F2EDE3;
 
-  --color-neutral: #17171B;
-  --color-neutral-content: #EFECE4;
+  --color-neutral: #151412;
+  --color-neutral-content: #F2EDE3;
 
-  /* Editorial brass primary actions and active navigation. */
-  --color-primary: #C9A45C;
-  --color-primary-content: #0E0E10;
+  /* Pressroom Crimson: sole dramatic editorial spot-red for primary actions and front-page rules. */
+  --color-primary: #E6544C;
+  --color-primary-content: #0B0A09;
 
-  /* Steel-teal secondary series and informational highlights. */
-  --color-secondary: #6EB5B8;
-  --color-secondary-content: #0E0E10;
+  /* Police-Blotter Blue: wire-service slate blue for secondary data series and highlights. */
+  --color-secondary: #8BA9DE;
+  --color-secondary-content: #0B0A09;
 
-  /* Crimson dispatch stamp accent. */
-  --color-accent: #E0524D;
-  --color-accent-content: #0E0E10;
+  /* Stop-Press Stamp Red: dispatch rubber-stamp accent. */
+  --color-accent: #F0645A;
+  --color-accent-content: #0B0A09;
 
-  --color-info: #6EB5B8;
-  --color-info-content: #0E0E10;
+  --color-info: #8BA9DE;
+  --color-info-content: #0B0A09;
 
-  --color-success: #5EB37A;
-  --color-success-content: #0E0E10;
+  --color-success: #66B87E;
+  --color-success-content: #0B0A09;
 
-  --color-warning: #E5A93B;
-  --color-warning-content: #0E0E10;
+  --color-warning: #E59A4B;
+  --color-warning-content: #0B0A09;
 
-  --color-error: #E8645E;
-  --color-error-content: #0E0E10;
+  --color-error: #F0645A;
+  --color-error-content: #0B0A09;
 
-  /* Crisp broadsheet framing: sharp press corners, zero glossy depth. */
-  --radius-box: 0.25rem;
-  --radius-field: 0.25rem;
-  --radius-selector: 0.25rem;
+  /* Sharp letterpress framing: square paper corners, crisp 2px press-cut controls, zero glossy depth. */
+  --radius-box: 0px;
+  --radius-field: 2px;
+  --radius-selector: 2px;
   --size-field: 0.25rem;
   --size-selector: 0.25rem;
   --border: 1px;
@@ -60,42 +60,42 @@
   default: false;
   color-scheme: light;
 
-  /* Warm aged paper canvas, rag-paper panels, pressed linen surfaces. */
-  --color-base-100: #FAF6EE;
-  --color-base-200: #F4EFE6;
-  --color-base-300: #EAE2D3;
-  --color-base-content: #141311;
+  /* Classic Rag Broadsheet: folded newsprint desk, cream printed sheet, tinted classifieds tray. */
+  --color-base-100: #F7F2E7;
+  --color-base-200: #E4DCCB;
+  --color-base-300: #EBE3D3;
+  --color-base-content: #141210;
 
-  --color-neutral: #EAE2D3;
-  --color-neutral-content: #141311;
+  --color-neutral: #EBE3D3;
+  --color-neutral-content: #141210;
 
-  /* Ink-brass primary actions and active navigation. */
-  --color-primary: #8C6214;
-  --color-primary-content: #FAF6EE;
+  /* Pressroom Crimson: classic broadsheet red ink. */
+  --color-primary: #9E1B1B;
+  --color-primary-content: #F7F2E7;
 
-  /* Slate-teal secondary series and informational highlights. */
-  --color-secondary: #21666B;
-  --color-secondary-content: #FAF6EE;
+  /* Police-Blotter Navy: wire-service ink blue. */
+  --color-secondary: #21446E;
+  --color-secondary-content: #F7F2E7;
 
-  /* Crimson rubber stamp accent. */
-  --color-accent: #A61C1C;
-  --color-accent-content: #FAF6EE;
+  /* Rubber-Stamp Crimson accent. */
+  --color-accent: #AD1E1E;
+  --color-accent-content: #F7F2E7;
 
-  --color-info: #21666B;
-  --color-info-content: #FAF6EE;
+  --color-info: #21446E;
+  --color-info-content: #F7F2E7;
 
-  --color-success: #236B3E;
-  --color-success-content: #FAF6EE;
+  --color-success: #1F6137;
+  --color-success-content: #F7F2E7;
 
-  --color-warning: #8A5205;
-  --color-warning-content: #FAF6EE;
+  --color-warning: #8A4406;
+  --color-warning-content: #F7F2E7;
 
   --color-error: #A61C1C;
-  --color-error-content: #FAF6EE;
+  --color-error-content: #F7F2E7;
 
-  --radius-box: 0.25rem;
-  --radius-field: 0.25rem;
-  --radius-selector: 0.25rem;
+  --radius-box: 0px;
+  --radius-field: 2px;
+  --radius-selector: 2px;
   --size-field: 0.25rem;
   --size-selector: 0.25rem;
   --border: 1px;
@@ -109,32 +109,33 @@
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* Shared semantic tokens: panels, tables, stamps, and Recharts consume these live. */
+/* Shared semantic tokens: broadsheet sheets, news entries, tables, stamps, and Recharts consume these live. */
 :root, [data-theme="torn-noir"] {
   --theme-surface-canvas: var(--color-base-200);
   --theme-surface-panel: var(--color-base-100);
   --theme-surface-raised: var(--color-base-300);
   --theme-text-body: var(--color-base-content);
-  --theme-text-muted: #A8A399;
-  --theme-separator: #3A3A42;
-  --theme-border: #5C5953;
-  --theme-focus: #E2C278;
-  --theme-selection-bg: #C9A45C;
-  --theme-selection-text: #0E0E10;
+  --theme-text-muted: #ACA599;
+  --theme-separator: #36322D;
+  --theme-border: #665E54;
+  --theme-focus: #F2EDE3;
+  --theme-selection-bg: #E6544C;
+  --theme-selection-text: #0B0A09;
   --theme-font-masthead: 'UnifrakturMaguntia', 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --theme-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --theme-font-prose: 'Newsreader', Georgia, 'Times New Roman', serif;
-  --theme-shadow-panel: 0 1px 2px rgb(0 0 0 / 0.32);
-  --theme-shadow-raised: 0 8px 24px rgb(0 0 0 / 0.45);
+  --theme-shadow-panel: none;
+  --theme-shadow-raised: 0 8px 24px rgb(0 0 0 / 0.5);
   --theme-chart-surface: var(--theme-surface-raised);
   --theme-chart-text: var(--theme-text-body);
   --theme-chart-muted: var(--theme-text-muted);
   --theme-chart-grid: var(--theme-separator);
-  --theme-chart-gold: var(--color-primary);
-  --theme-chart-teal: var(--color-secondary);
+  --theme-chart-primary: var(--color-primary);
+  --theme-chart-secondary: var(--color-secondary);
   --theme-chart-accent: var(--color-accent);
+  --theme-chart-warning: var(--color-warning);
   --theme-chart-error: var(--color-error);
   --theme-chart-success: var(--color-success);
   --theme-safe-top: env(safe-area-inset-top, 0px);
@@ -148,26 +149,27 @@
   --theme-surface-panel: var(--color-base-100);
   --theme-surface-raised: var(--color-base-300);
   --theme-text-body: var(--color-base-content);
-  --theme-text-muted: #575148;
-  --theme-separator: #C8BFA8;
-  --theme-border: #8E8575;
-  --theme-focus: #1F5F64;
-  --theme-selection-bg: #8C6214;
-  --theme-selection-text: #FAF6EE;
+  --theme-text-muted: #524B42;
+  --theme-separator: #C2B7A3;
+  --theme-border: #2B2722;
+  --theme-focus: #21446E;
+  --theme-selection-bg: #9E1B1B;
+  --theme-selection-text: #F7F2E7;
   --theme-font-masthead: 'UnifrakturMaguntia', 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --theme-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --theme-font-prose: 'Newsreader', Georgia, 'Times New Roman', serif;
-  --theme-shadow-panel: 0 1px 2px rgb(20 19 17 / 0.06);
-  --theme-shadow-raised: 0 8px 20px rgb(20 19 17 / 0.12);
-  --theme-chart-surface: var(--theme-surface-raised);
+  --theme-shadow-panel: none;
+  --theme-shadow-raised: 0 8px 20px rgb(20 18 16 / 0.14);
+  --theme-chart-surface: var(--theme-surface-panel);
   --theme-chart-text: var(--theme-text-body);
   --theme-chart-muted: var(--theme-text-muted);
   --theme-chart-grid: var(--theme-separator);
-  --theme-chart-gold: var(--color-primary);
-  --theme-chart-teal: var(--color-secondary);
+  --theme-chart-primary: var(--color-primary);
+  --theme-chart-secondary: var(--color-secondary);
   --theme-chart-accent: var(--color-accent);
+  --theme-chart-warning: var(--color-warning);
   --theme-chart-error: var(--color-error);
   --theme-chart-success: var(--color-success);
   --theme-safe-top: env(safe-area-inset-top, 0px);
@@ -200,7 +202,7 @@
     font-optical-sizing: auto;
     font-weight: 800;
     letter-spacing: -0.02em;
-    line-height: 1.12;
+    line-height: 1.08;
     text-wrap: balance;
   }
 
@@ -209,7 +211,7 @@
     font-optical-sizing: auto;
     font-weight: 700;
     letter-spacing: -0.015em;
-    line-height: 1.22;
+    line-height: 1.2;
     text-wrap: balance;
   }
 
@@ -223,9 +225,176 @@
   }
 }
 
-/* Opt-in component defaults yield to caller utilities and scoped styles.
-   Panel chrome intentionally has no inset: table wrappers stay edge-to-edge. */
+/* ── Broadsheet sheet & news-entry components ── */
 @layer components {
+  /* Full printed newspaper sheet resting on the outer desk canvas. */
+  .broadsheet-sheet {
+    min-width: 0;
+    background: var(--theme-surface-panel);
+    border-inline: 1px solid var(--theme-separator);
+    border-bottom: 4px double var(--theme-border);
+  }
+
+  /* Printed newspaper article / bureau section separated by double press rules. */
+  .news-entry {
+    min-width: 0;
+    padding-block: 1.5rem;
+    padding-inline: 1rem;
+    border-top: 3px double var(--theme-border);
+    overflow-wrap: anywhere;
+  }
+  .news-entry:first-child {
+    border-top: 0;
+    padding-top: 1.25rem;
+  }
+  @media (min-width: 40rem) {
+    .news-entry {
+      padding-block: 1.75rem;
+      padding-inline: 1.75rem;
+    }
+    .news-entry:first-child {
+      padding-top: 1.5rem;
+    }
+  }
+
+  /* Compact editorial dateline / folio bar inside the broadsheet page. */
+  .news-folio-bar {
+    padding-block: 0.75rem;
+    padding-inline: 1rem;
+    border-bottom: 1px solid var(--theme-separator);
+    background: color-mix(in srgb, var(--theme-surface-raised) 55%, var(--theme-surface-panel));
+  }
+  @media (min-width: 40rem) {
+    .news-folio-bar {
+      padding-inline: 1.75rem;
+    }
+  }
+
+  /* Article header: Newsreader headline with editorial byline/deck directly beneath. */
+  .news-entry-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.75rem 1.25rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--theme-separator);
+  }
+
+  .news-byline {
+    font-family: var(--theme-font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--theme-text-muted);
+  }
+
+  .news-deck {
+    font-family: var(--theme-font-prose);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    color: var(--theme-text-muted);
+    max-width: 68ch;
+  }
+
+  /* Shaded classifieds / telegraph clipping inset box (0px corners, single hairline ink frame). */
+  .news-clipping {
+    min-width: 0;
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--theme-border);
+    background: var(--theme-surface-raised);
+    overflow-wrap: anywhere;
+  }
+
+  /* Classic newspaper sports/financial box-score ledger band with vertical column hairlines. */
+  .news-box-score {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 2px solid var(--theme-border);
+    border-bottom: 2px solid var(--theme-border);
+    background: color-mix(in srgb, var(--theme-surface-raised) 40%, var(--theme-surface-panel));
+  }
+  @media (min-width: 48rem) {
+    .news-box-score {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 64rem) {
+    .news-box-score {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+
+  .news-box-score-cell {
+    min-width: 0;
+    padding: 0.875rem 0.75rem;
+    border-bottom: 1px solid var(--theme-separator);
+    border-right: 1px solid var(--theme-separator);
+  }
+  .news-box-score-cell:nth-child(2n) {
+    border-right: 0;
+  }
+  @media (min-width: 48rem) {
+    .news-box-score-cell:nth-child(2n) {
+      border-right: 1px solid var(--theme-separator);
+    }
+    .news-box-score-cell:nth-child(3n) {
+      border-right: 0;
+    }
+  }
+  @media (min-width: 64rem) {
+    .news-box-score-cell {
+      border-bottom: 0;
+      border-right: 1px solid var(--theme-separator);
+    }
+    .news-box-score-cell:nth-child(3n) {
+      border-right: 1px solid var(--theme-separator);
+    }
+    .news-box-score-cell:last-child {
+      border-right: 0;
+    }
+  }
+
+  /* Newspaper column brief (for honors, accolades, and short wire notes). */
+  .news-briefs-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    border-top: 1px solid var(--theme-border);
+    border-bottom: 1px solid var(--theme-border);
+  }
+  @media (min-width: 48rem) {
+    .news-briefs-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 64rem) {
+    .news-briefs-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .news-brief {
+    min-width: 0;
+    padding: 0.875rem 1rem;
+    border-bottom: 1px solid var(--theme-separator);
+  }
+  @media (min-width: 48rem) {
+    .news-brief {
+      border-right: 1px solid var(--theme-separator);
+    }
+    .news-brief:nth-child(2n) {
+      border-right: 0;
+    }
+  }
+  @media (min-width: 64rem) {
+    .news-brief:nth-child(2n) {
+      border-right: 1px solid var(--theme-separator);
+    }
+    .news-brief:nth-child(3n) {
+      border-right: 0;
+    }
+  }
+
+  /* Sharp broadsheet panel defaults: legacy callers get authentic print framing automatically. */
   .theme-panel, .theme-panel-raised {
     min-width: 0;
     border: 1px solid var(--theme-separator);
@@ -234,10 +403,10 @@
   }
   .theme-panel {
     background: var(--theme-surface-panel);
-    box-shadow: var(--theme-shadow-panel);
   }
   .theme-panel-raised {
     background: var(--theme-surface-raised);
+    border-color: var(--theme-border);
   }
   .theme-panel-body { padding: 1rem; }
   @media (min-width: 40rem) {
@@ -246,9 +415,9 @@
   .theme-section-title {
     font-family: var(--theme-font-display);
     font-optical-sizing: auto;
-    font-size: 1.25rem;
+    font-size: 1.375rem;
     font-weight: 700;
-    line-height: 1.25;
+    line-height: 1.2;
     letter-spacing: -0.015em;
     color: var(--theme-text-body);
   }
@@ -268,10 +437,10 @@
     font-variant-numeric: tabular-nums lining-nums;
   }
 
-  /* ── The Torn Pages broadsheet primitives ── */
+  /* ── The Torn Pages broadsheet masthead & rules ── */
   .broadsheet-masthead {
     background: var(--theme-surface-panel);
-    border-top: 3px solid var(--color-primary);
+    border-top: 4px solid var(--color-primary);
     border-bottom: 4px double var(--theme-border);
   }
 
@@ -282,6 +451,15 @@
     margin: 0;
     border: 0;
     border-top: 4px double var(--theme-border);
+  }
+
+  .broadsheet-hairline {
+    display: block;
+    width: 100%;
+    height: 0;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--theme-separator);
   }
 
   .dispatch-stamp {
@@ -370,6 +548,16 @@
     letter-spacing: normal;
   }
 
+  /* Newspaper ledger table framing: bold top/bottom ink header rules, crisp hairline rows. */
+  .table thead tr {
+    border-top: 2px solid var(--theme-border);
+    border-bottom: 2px solid var(--theme-border);
+  }
+
+  .table tbody tr {
+    border-bottom: 1px solid var(--theme-separator);
+  }
+
   .table th, .btn, .input, .select, .textarea, .badge {
     text-transform: none;
   }
@@ -456,7 +644,7 @@ body { min-width: 0; }
 .app-profile { max-width: 100%; }
 .app-profile > *, .app-profile astro-island > * { flex-wrap: wrap; max-width: 100%; overflow-wrap: anywhere; }
 .mobile-dock { display: flex; align-items: stretch; min-height: calc(var(--theme-dock-height) + var(--theme-safe-bottom)); padding: .25rem max(.25rem, var(--theme-safe-right)) calc(.25rem + var(--theme-safe-bottom)) max(.25rem, var(--theme-safe-left)); }
-.mobile-dock > a { display: flex; flex: 1 1 0; min-width: 0; min-height: calc(var(--theme-dock-height) - .5rem - 1px); align-items: center; justify-content: center; flex-direction: column; gap: .125rem; border-radius: .25rem; }
+.mobile-dock > a { display: flex; flex: 1 1 0; min-width: 0; min-height: calc(var(--theme-dock-height) - .5rem - 1px); align-items: center; justify-content: center; flex-direction: column; gap: .125rem; border-radius: .125rem; }
 .mobile-dock > a[aria-current="page"] { background: var(--theme-surface-raised); box-shadow: inset 0 3px var(--color-primary); }
 .mobile-dock .dock-label { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .mobile-dock > .hidden { display: none; }
@@ -496,7 +684,7 @@ body { min-width: 0; }
   .mobile-dock { position: static; width: 100%; flex: none; }
 }
 
-/* War reports use the same single-column disclosures on touch and desktop. */
+/* War reports use broadsheet disclosures and sticky section folio navigation. */
 .war-id-field { max-width: 24rem; }
 .war-source-summary { border-inline-start: 3px solid var(--color-primary); padding-inline-start: .75rem; overflow-wrap: anywhere; }
 .war-disclosure { min-width: 0; }
@@ -508,12 +696,39 @@ body { min-width: 0; }
 .war-disclosure[open] > summary { border-block-end: 1px solid var(--theme-separator); }
 .war-disclosure-body { padding: 1rem; min-width: 0; }
 .war-disclosure-body > :first-child { margin-block-start: 0; }
-.war-report-nav { position: sticky; top: .5rem; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem; box-shadow: var(--theme-shadow-raised); }
-.war-section-links { order: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; flex: 1 1 22rem; min-width: 0; }
-.war-section-link { display: flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem .25rem; border-radius: var(--radius-field); font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; text-align: center; color: var(--theme-text-body); }
+.war-report-nav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--theme-surface-panel);
+  border-top: 2px solid var(--theme-border);
+  border-bottom: 2px solid var(--theme-border);
+}
+.war-section-links { order: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; flex: 1 1 22rem; min-width: 0; }
+.war-section-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: .5rem .5rem;
+  font-family: var(--theme-font-mono);
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  text-align: center;
+  color: var(--theme-text-body);
+  border-right: 1px solid var(--theme-separator);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.war-section-link:last-child { border-right: 0; }
 .war-section-link:hover { background: var(--theme-surface-raised); color: var(--color-primary); }
 .war-accolades-action { order: 2; flex: 1 1 10rem; }
-.war-section-target { scroll-margin-block-start: 8.5rem; }
+.war-section-target { scroll-margin-block-start: 6.5rem; }
 .war-section-target:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 4px; }
 
 /* Sticky table headers and lead columns stay opaque across both editions. */
@@ -538,5 +753,5 @@ body { min-width: 0; }
 .archive-payout-panel .checkbox { width: 1.25rem; height: 1.25rem; min-width: 1.25rem; min-height: 1.25rem; flex: none; }
 @media (min-width: 640px) {
   .war-disclosure > summary, .war-disclosure-body { padding: 1.25rem; }
-  .war-section-target { scroll-margin-block-start: 5.5rem; }
+  .war-section-target { scroll-margin-block-start: 4.5rem; }
 }

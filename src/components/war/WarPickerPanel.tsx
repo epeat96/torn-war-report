@@ -193,7 +193,7 @@ export function WarPickerPanel({
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-base-200 px-3.5 py-2.5 text-sm"
+            className="news-clipping flex flex-wrap items-center justify-between gap-3 border-primary text-sm"
           >
             <div className="flex min-w-0 flex-col gap-0.5">
               <div className="flex flex-wrap items-center gap-2 font-semibold">
@@ -223,9 +223,9 @@ export function WarPickerPanel({
 
         {mode === 'ranked' ? (
           wars.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-base-300 bg-base-200/50 p-5 text-center text-sm">
+            <div className="news-clipping border-dashed p-5 text-center text-sm">
               <p className="font-medium">No ranked wars found for this faction.</p>
-              <p className="mt-1 text-xs text-base-content/70">
+              <p className="mt-1 text-xs theme-text-muted">
                 Switch to Custom UTC range to load any attack and revive window manually.
               </p>
               <button
@@ -237,7 +237,7 @@ export function WarPickerPanel({
               </button>
             </div>
           ) : (
-            <ul className="flex flex-col gap-2.5" aria-label="Ranked wars list">
+            <ul className="divide-y divide-[var(--theme-separator)] border-y-2 border-[var(--theme-border)]" aria-label="Ranked wars list">
               {wars.map((war) => {
                 const outcome = getWarOutcomeLabel(war);
                 const isSelected = selectedWarId === war.warId;
@@ -247,20 +247,20 @@ export function WarPickerPanel({
                 return (
                   <li
                     key={war.warId}
-                    className={`rounded-lg border p-3.5 transition-colors ${
+                    className={`p-3.5 transition-colors ${
                       isSelected
-                        ? 'border-primary bg-base-200/80'
-                        : 'border-base-300 bg-base-100 hover:bg-base-200/40'
+                        ? 'bg-base-300/80'
+                        : 'bg-base-100 hover:bg-base-300/35'
                     }`}
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className={outcomeBadgeClass(outcome)}>{outcome}</span>
-                          <span className="font-semibold text-base-content">
+                          <span className="font-[var(--theme-font-display)] text-base font-bold text-base-content">
                             vs {war.opposingFactionName}
                           </span>
-                          <span className="font-mono text-xs text-base-content/65">
+                          <span className="news-byline">
                             War #{war.warId}
                           </span>
                           {isCached && (

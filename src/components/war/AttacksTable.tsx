@@ -158,7 +158,7 @@ export default function AttacksTable({
       <details
         open={detailsOpen}
         onToggle={(e) => setDetailsOpen(e.currentTarget.open)}
-        className="bg-base-100 rounded border border-base-content/10 mb-3"
+        className="bg-base-100 border border-[var(--theme-separator)] mb-3"
       >
         <summary className={`cursor-pointer text-sm p-3 min-h-11 ${tableControlFocus}`}>Choose columns</summary>
         <fieldset className="flex gap-2 text-xs flex-wrap p-3 pt-0">
@@ -193,7 +193,7 @@ export default function AttacksTable({
           : 'Report order.'}
         {' '}{members.length} members.
       </p>
-      <details className="mb-3 rounded border border-base-content/10 bg-base-100">
+      <details className="mb-3 border border-[var(--theme-separator)] bg-base-100">
         <summary className={`cursor-pointer min-h-11 p-3 text-sm ${tableControlFocus}`}>How scores work</summary>
         <div className="p-3 pt-0 text-sm space-y-2">
           <p>
@@ -364,7 +364,7 @@ export default function AttacksTable({
             <div key={m.attackerId} className="theme-panel p-3">
               {visibleCols.has('member') && (
                 <div className="flex items-center justify-between pb-2 border-b border-base-content/10 mb-2">
-                  <span className="font-['Cinzel',serif] font-bold text-sm text-primary">
+                  <span className="font-[var(--theme-font-display)] font-bold text-base text-primary">
                     {m.member}
                   </span>
                   {visibleCols.has('effectiveShares') && (

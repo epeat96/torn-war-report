@@ -188,9 +188,12 @@ describe('broadsheet assets and chart theme', () => {
     assert.match(css, /\[data-theme="torn-noir"\]/);
     assert.match(css, /\[data-theme="torn-newsprint"\]/);
     assert.match(css, /\.broadsheet-masthead/);
+    assert.match(css, /\.broadsheet-sheet/);
+    assert.match(css, /\.news-entry/);
     assert.match(css, /\.broadsheet-rule/);
     assert.match(css, /\.dispatch-stamp/);
     assert.match(css, /\.ledger-num/);
+    assert.doesNotMatch(css, /#C9A45C|#6EB5B8|#D6B16B|#63b9b3/i);
   });
 
   test('BaseLayout.astro uses torn-noir, The Torn Pages branding, edition toggle, and zero rosharan leftovers', () => {
@@ -204,10 +207,10 @@ describe('broadsheet assets and chart theme', () => {
     assert.match(layout, /<script\s+is:inline>/);
   });
 
-  test('chart-theme.ts consumes semantic --theme-chart-* variables without EB Garamond fallback', () => {
+  test('chart-theme.ts consumes semantic --theme-chart-* variables without EB Garamond or gold/teal leftovers', () => {
     assert.match(chartColors.text, /--theme-chart-text/);
-    assert.match(chartColors.gold, /--theme-chart-gold/);
-    assert.match(chartColors.teal, /--theme-chart-teal/);
+    assert.match(chartColors.primary, /--theme-chart-primary/);
+    assert.match(chartColors.secondary, /--theme-chart-secondary/);
     assert.match(chartColors.success, /--theme-chart-success/);
     assert.match(chartColors.error, /--theme-chart-error/);
     assert.match(chartGridColor, /--theme-chart-grid/);

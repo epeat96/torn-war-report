@@ -11,11 +11,11 @@ interface DeviationChartProps {
 }
 
 const components = [
-  { key: 'inside', label: 'War hits', color: chartColors.gold },
-  { key: 'validOutside', label: 'Outside hits', color: chartColors.teal },
+  { key: 'inside', label: 'War hits', color: chartColors.primary },
+  { key: 'validOutside', label: 'Outside hits', color: chartColors.secondary },
   { key: 'defensiveRevives', label: 'Our faction revives', color: chartColors.success },
-  { key: 'offensiveRevives', label: 'Other faction revives', color: 'var(--color-secondary)' },
-  { key: 'defensiveHosps', label: 'Hospitalized teammates', color: 'var(--color-warning)' },
+  { key: 'offensiveRevives', label: 'Other faction revives', color: chartColors.accent },
+  { key: 'defensiveHosps', label: 'Hospitalized teammates', color: chartColors.warning },
 ] as const;
 
 export const DeviationChart: React.FC<DeviationChartProps> = ({ members, meta }) => {
@@ -29,8 +29,8 @@ export const DeviationChart: React.FC<DeviationChartProps> = ({ members, meta })
 
   if (data.length === 0) {
     return (
-      <div className="theme-panel-raised p-6 text-center text-base-content/60">
-        <h3 className="font-['Cinzel',serif] text-base md:text-lg font-bold text-primary uppercase tracking-wider mb-2">
+      <div className="news-clipping p-6 text-center text-base-content/60">
+        <h3 className="text-lg font-bold text-primary mb-2 flex items-center justify-center gap-2">
           <Icon name="chart" /> Scores above or below average
         </h3>
         No scores yet.
@@ -40,8 +40,8 @@ export const DeviationChart: React.FC<DeviationChartProps> = ({ members, meta })
 
   const height = Math.max(350, data.length * 36 + 100);
   return (
-    <div className="theme-panel-raised p-3 sm:p-4">
-      <h3 className="font-['Cinzel',serif] text-base md:text-lg font-bold text-primary uppercase tracking-wider mb-2"><Icon name="chart" /> Scores above or below average</h3>
+    <div className="news-clipping p-4 sm:p-5">
+      <h3 className="text-lg font-bold text-primary mb-1 flex items-center gap-2"><Icon name="chart" /> Scores above or below average</h3>
       <p className="text-sm text-base-content/80 mb-4">
         Average score: {mean.toFixed(1)}. Bars show how far each member’s score is above or below this average. Everyone in the report counts, even members with zero points.
       </p>

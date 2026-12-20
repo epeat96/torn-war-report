@@ -3,10 +3,11 @@ import type { CSSProperties } from 'react';
 export const chartColors = {
   text: 'var(--theme-chart-text, var(--color-base-content))',
   muted: 'var(--theme-chart-muted, var(--theme-text-muted))',
-  gold: 'var(--theme-chart-gold, var(--color-primary))',
-  teal: 'var(--theme-chart-teal, var(--color-secondary))',
+  primary: 'var(--theme-chart-primary, var(--color-primary))',
+  secondary: 'var(--theme-chart-secondary, var(--color-secondary))',
   accent: 'var(--theme-chart-accent, var(--color-accent))',
   success: 'var(--theme-chart-success, var(--color-success))',
+  warning: 'var(--theme-chart-warning, var(--color-warning))',
   error: 'var(--theme-chart-error, var(--color-error))',
 };
 
@@ -16,7 +17,7 @@ export const chartTooltipStyle: CSSProperties = {
   color: chartColors.text,
   fontFamily: 'var(--theme-font-ui, system-ui, sans-serif)',
   fontVariantNumeric: 'tabular-nums lining-nums',
-  borderRadius: 'var(--radius-box, 0.25rem)',
+  borderRadius: '0px',
   boxShadow: 'var(--theme-shadow-raised)',
 };
 

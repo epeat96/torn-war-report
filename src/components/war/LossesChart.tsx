@@ -20,8 +20,8 @@ export function LossesChart({ members }: LossesChartProps) {
 
   if (filteredMembers.length === 0) {
     return (
-      <div className="theme-panel-raised p-6 text-center text-success">
-        <h3 className="font-['Cinzel',serif] text-base md:text-lg font-bold text-error uppercase tracking-wider mb-4">
+      <div className="news-clipping p-6 text-center text-success">
+        <h3 className="text-lg font-bold text-error mb-2 flex items-center justify-center gap-2">
           <Icon name="shield" /> Hits taken
         </h3>
         No enemy hits taken.
@@ -32,8 +32,8 @@ export function LossesChart({ members }: LossesChartProps) {
   const height = Math.max(200, filteredMembers.length * 36);
 
   return (
-    <div className="theme-panel-raised p-3 sm:p-4">
-      <h3 className="font-['Cinzel',serif] text-base md:text-lg font-bold text-error uppercase tracking-wider mb-4">
+    <div className="news-clipping p-4 sm:p-5">
+      <h3 className="text-lg font-bold text-error mb-1 flex items-center gap-2">
         <Icon name="shield" /> Hits taken
       </h3>
       <p className="text-sm text-base-content/80 mb-3">Enemy war hits taken by each member, highest first.</p>

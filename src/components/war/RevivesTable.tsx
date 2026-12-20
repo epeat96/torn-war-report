@@ -60,7 +60,7 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
         {sortConfig ? `Sorted by ${COLUMNS.find(col => col.key === sortConfig.key)?.label}, ${sortConfig.direction === 'asc' ? 'ascending' : 'descending'}.` : 'Report order.'}
         {' '}{members.length} members.
       </p>
-      <details className="mb-3 rounded border border-base-content/10 bg-base-100">
+      <details className="mb-3 border border-[var(--theme-separator)] bg-base-100">
         <summary className={`cursor-pointer min-h-11 p-3 text-sm ${tableControlFocus}`}>About these counts</summary>
         <p className="p-3 pt-0 text-sm">Total counts all tries. Our faction and Other factions count successful revives. Average chance is the reported chance of success across all tries.</p>
       </details>
@@ -115,11 +115,11 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
       <div className="md:hidden flex flex-col gap-3">
         {sortedMembers.map((m) => (
           <div key={m.reviverId} className="theme-panel-raised p-3">
-            <div className="flex items-center justify-between pb-2 border-b border-base-content/10 mb-2">
-              <span className="font-['Cinzel',serif] font-bold text-sm text-primary">
+            <div className="flex items-center justify-between pb-2 border-b border-[var(--theme-separator)] mb-2">
+              <span className="font-[var(--theme-font-display)] font-bold text-base text-primary">
                 {m.member}
               </span>
-              <span className="badge badge-sm badge-outline badge-primary font-['Cinzel',serif]">
+              <span className="badge badge-sm badge-outline badge-primary ledger-num">
                 {m.total} Total
               </span>
             </div>
