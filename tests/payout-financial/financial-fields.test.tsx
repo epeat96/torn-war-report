@@ -4,25 +4,55 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 const ui: any = await import('../../src/components/war/PayoutFinancialFields.tsx').catch(() => ({}));
-const props = { idPrefix: 'fixture', values: { gross: '1000', raPercent: '0', factionPercent: '0', expenses: '0' }, onChange() {}, factionId: 53765 };
+const props = {
+  idPrefix: 'fixture',
+  values: {
+    gross: '1000',
+    expenses: '0',
+    factionPercent: '0',
+    customCutPercent: '0',
+    customCutLabel: '',
+    preferredFactionBase: 'after-expenses',
+  },
+  onChange() {},
+  factionId: 53765,
+};
 const render = (changes = {}) => {
   assert.equal(typeof ui.PayoutFinancialFields, 'function');
   return renderToStaticMarkup(createElement(ui.PayoutFinancialFields, { ...props, ...changes }));
 };
 
-test('financial fields expose labeled cash and percentages and hide RA only for authoritative RA identity', () => {
-  const other = render();
-  for (const label of ['Cache sales', 'RA cut (%)', 'Faction cut (%)', 'War costs']) assert.ok(other.includes(label));
-  const own = render({ factionId: 55523 });
-  assert.equal(own.includes('RA cut (%)'), false);
-  assert.ok(own.includes('Faction cut (%)'));
+test('financial fields expose generic controls for every faction including former hardcoded id 55523', () => {
+  for (const factionId of [53765, 55523, 12345]) {
+    const html = render({ factionId });
+    for (const label of [
+      'Cache sales ($)',
+      'War costs ($)',
+      'Faction cut (%)',
+      'Faction cut base',
+      'After expenses',
+      'Gross',
+      'Custom / Alliance cut',
+    ]) {
+      assert.ok(html.includes(label), `Missing "${label}" for faction ${factionId}`);
+    }
+    assert.equal(html.includes('RA cut'), false);
+  }
 });
 
-test('invalid numeric drafts remain visible and all financial controls honor frozen state', () => {
-  const invalid = render({ values: { ...props.values, gross: '-1' } });
+test('custom cut label input updates the percentage field label when provided', () => {
+  const html = render({ values: { ...props.values, customCutLabel: 'Coalition tax', customCutPercent: '5' } });
+  assert.ok(html.includes('value="Coalition tax"'));
+  assert.ok(html.includes('Coalition tax (%)'));
+});
+
+test('invalid numeric drafts remain visible and all financial controls honor disabled state', () => {
+  const invalid = render({ values: { ...props.values, gross: '-1', customCutPercent: '120' } });
   assert.ok(invalid.includes('value="-1"'));
-  assert.ok(invalid.includes('aria-invalid="true"'));
-  assert.equal((render({ disabled: true }).match(/<input[^>]*disabled=""/g) ?? []).length, 4);
+  assert.ok(invalid.includes('value="120"'));
+  assert.equal((invalid.match(/aria-invalid="true"/g) ?? []).length, 2);
+  const disabledHtml = render({ disabled: true });
+  assert.equal((disabledHtml.match(/<(?:input|select)[^>]*disabled=""/g) ?? []).length, 6);
 });
 
 test('cash fields group thousands in drafts and frozen values without rounding large dollars', () => {
