@@ -11,38 +11,41 @@
   default: true;
   color-scheme: dark;
 
-  /* Midnight Pressroom: warm lampblack desk, charcoal broadsheet sheet, dark lead-type clippings. */
-  --color-base-100: #151412;
-  --color-base-200: #0B0A09;
-  --color-base-300: #201E1B;
-  --color-base-content: #F2EDE3;
+  /* Midnight Pressroom: deep press-desk black, lifted warm-charcoal broadsheet, dark lead-type clippings. */
+  --color-base-100: #181615;
+  --color-base-200: #0D0C0C;
+  --color-base-300: #24211F;
+  --color-base-content: #F4EFE6;
 
-  --color-neutral: #151412;
-  --color-neutral-content: #F2EDE3;
+  --color-neutral: #181615;
+  --color-neutral-content: #F4EFE6;
 
-  /* Pressroom Crimson: sole dramatic editorial spot-red for primary actions and front-page rules. */
-  --color-primary: #E6544C;
-  --color-primary-content: #0B0A09;
+  /* Pressroom Crimson: primary front-page action & editorial stamp ink. */
+  --color-primary: #EC6256;
+  --color-primary-content: #0D0C0C;
 
-  /* Police-Blotter Blue: wire-service slate blue for secondary data series and highlights. */
-  --color-secondary: #8BA9DE;
-  --color-secondary-content: #0B0A09;
+  /* Telegraph Cobalt: secondary wire actions, assists & archive controls. */
+  --color-secondary: #7AAEF8;
+  --color-secondary-content: #0D0C0C;
 
-  /* Stop-Press Stamp Red: dispatch rubber-stamp accent. */
-  --color-accent: #F0645A;
-  --color-accent-content: #0B0A09;
+  /* Archival Plum: editorial accent & enemy-revive data series. */
+  --color-accent: #CF8EE0;
+  --color-accent-content: #0D0C0C;
 
-  --color-info: #8BA9DE;
-  --color-info-content: #0B0A09;
+  --color-info: #7AAEF8;
+  --color-info-content: #0D0C0C;
 
-  --color-success: #66B87E;
-  --color-success-content: #0B0A09;
+  /* Torn Dollar Jade: revives, victory & payout success. */
+  --color-success: #5CC788;
+  --color-success-content: #0D0C0C;
 
-  --color-warning: #E59A4B;
-  --color-warning-content: #0B0A09;
+  /* Burnished Copper: caution & defensive hosp warnings. */
+  --color-warning: #EB9A4C;
+  --color-warning-content: #0D0C0C;
 
-  --color-error: #F0645A;
-  --color-error-content: #0B0A09;
+  /* Stop-Press Scarlet: errors & war losses. */
+  --color-error: #F56D62;
+  --color-error-content: #0D0C0C;
 
   /* Sharp letterpress framing: square paper corners, crisp 2px press-cut controls, zero glossy depth. */
   --radius-box: 0px;
@@ -60,38 +63,41 @@
   default: false;
   color-scheme: light;
 
-  /* Classic Rag Broadsheet: folded newsprint desk, cream printed sheet, tinted classifieds tray. */
-  --color-base-100: #F7F2E7;
-  --color-base-200: #E4DCCB;
-  --color-base-300: #EBE3D3;
-  --color-base-content: #141210;
+  /* Classic Rag Broadsheet: kraft-stack desk, warm cream rag sheet, sun-aged classifieds tray. */
+  --color-base-100: #F8F2E4;
+  --color-base-200: #DDD2BE;
+  --color-base-300: #ECE2CE;
+  --color-base-content: #161412;
 
-  --color-neutral: #EBE3D3;
-  --color-neutral-content: #141210;
+  --color-neutral: #ECE2CE;
+  --color-neutral-content: #161412;
 
-  /* Pressroom Crimson: classic broadsheet red ink. */
-  --color-primary: #9E1B1B;
-  --color-primary-content: #F7F2E7;
+  /* Pressroom Crimson: classic broadsheet spot-red ink. */
+  --color-primary: #A31B1B;
+  --color-primary-content: #F8F2E4;
 
-  /* Police-Blotter Navy: wire-service ink blue. */
-  --color-secondary: #21446E;
-  --color-secondary-content: #F7F2E7;
+  /* Telegraph Cobalt Navy: wire-service blue ink. */
+  --color-secondary: #1D4B8A;
+  --color-secondary-content: #F8F2E4;
 
-  /* Rubber-Stamp Crimson accent. */
-  --color-accent: #AD1E1E;
-  --color-accent-content: #F7F2E7;
+  /* Archival Plum: distinct 4th ink voice. */
+  --color-accent: #6B2D82;
+  --color-accent-content: #F8F2E4;
 
-  --color-info: #21446E;
-  --color-info-content: #F7F2E7;
+  --color-info: #1D4B8A;
+  --color-info-content: #F8F2E4;
 
-  --color-success: #1F6137;
-  --color-success-content: #F7F2E7;
+  /* Torn Dollar Forest: revives & payout success. */
+  --color-success: #1A643B;
+  --color-success-content: #F8F2E4;
 
-  --color-warning: #8A4406;
-  --color-warning-content: #F7F2E7;
+  /* Burnished Copper: caution & warnings. */
+  --color-warning: #8C4206;
+  --color-warning-content: #F8F2E4;
 
-  --color-error: #A61C1C;
-  --color-error-content: #F7F2E7;
+  /* Stop-Press Crimson: errors & war losses. */
+  --color-error: #B01D24;
+  --color-error-content: #F8F2E4;
 
   --radius-box: 0px;
   --radius-field: 2px;
@@ -114,20 +120,24 @@
   --theme-surface-canvas: var(--color-base-200);
   --theme-surface-panel: var(--color-base-100);
   --theme-surface-raised: var(--color-base-300);
+  --theme-masthead-bg: #211515;
+  --theme-folio-bg: #1E1B19;
+  --theme-input-bg: #11100F;
   --theme-text-body: var(--color-base-content);
-  --theme-text-muted: #ACA599;
-  --theme-separator: #36322D;
-  --theme-border: #665E54;
-  --theme-focus: #F2EDE3;
-  --theme-selection-bg: #E6544C;
-  --theme-selection-text: #0B0A09;
+  --theme-text-muted: #B3AAA0;
+  --theme-separator: #3D3732;
+  --theme-border: #6E645B;
+  --theme-focus: #F4EFE6;
+  --theme-selection-bg: #EC6256;
+  --theme-selection-text: #0D0C0C;
   --theme-font-masthead: 'UnifrakturMaguntia', 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --theme-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --theme-font-prose: 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-shadow-panel: none;
-  --theme-shadow-raised: 0 8px 24px rgb(0 0 0 / 0.5);
+  --theme-shadow-sheet: 0 14px 40px rgb(0 0 0 / 0.55);
+  --theme-shadow-raised: 0 8px 24px rgb(0 0 0 / 0.55);
   --theme-chart-surface: var(--theme-surface-raised);
   --theme-chart-text: var(--theme-text-body);
   --theme-chart-muted: var(--theme-text-muted);
@@ -148,20 +158,24 @@
   --theme-surface-canvas: var(--color-base-200);
   --theme-surface-panel: var(--color-base-100);
   --theme-surface-raised: var(--color-base-300);
+  --theme-masthead-bg: #EFE4CE;
+  --theme-folio-bg: #F1E8D6;
+  --theme-input-bg: #FFFDF8;
   --theme-text-body: var(--color-base-content);
-  --theme-text-muted: #524B42;
-  --theme-separator: #C2B7A3;
-  --theme-border: #2B2722;
-  --theme-focus: #21446E;
-  --theme-selection-bg: #9E1B1B;
-  --theme-selection-text: #F7F2E7;
+  --theme-text-muted: #544D44;
+  --theme-separator: #C4B69C;
+  --theme-border: #2C2722;
+  --theme-focus: #1D4B8A;
+  --theme-selection-bg: #A31B1B;
+  --theme-selection-text: #F8F2E4;
   --theme-font-masthead: 'UnifrakturMaguntia', 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-font-display: 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --theme-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --theme-font-prose: 'Newsreader', Georgia, 'Times New Roman', serif;
   --theme-shadow-panel: none;
-  --theme-shadow-raised: 0 8px 20px rgb(20 18 16 / 0.14);
+  --theme-shadow-sheet: 0 10px 30px rgb(22 20 18 / 0.14);
+  --theme-shadow-raised: 0 8px 20px rgb(22 20 18 / 0.16);
   --theme-chart-surface: var(--theme-surface-panel);
   --theme-chart-text: var(--theme-text-body);
   --theme-chart-muted: var(--theme-text-muted);
@@ -231,8 +245,9 @@
   .broadsheet-sheet {
     min-width: 0;
     background: var(--theme-surface-panel);
-    border-inline: 1px solid var(--theme-separator);
+    border-inline: 1px solid var(--theme-border);
     border-bottom: 4px double var(--theme-border);
+    box-shadow: var(--theme-shadow-sheet);
   }
 
   /* Printed newspaper article / bureau section separated by double press rules. */
@@ -261,8 +276,8 @@
   .news-folio-bar {
     padding-block: 0.75rem;
     padding-inline: 1rem;
-    border-bottom: 1px solid var(--theme-separator);
-    background: color-mix(in srgb, var(--theme-surface-raised) 55%, var(--theme-surface-panel));
+    border-bottom: 1px solid var(--theme-border);
+    background: var(--theme-folio-bg);
   }
   @media (min-width: 40rem) {
     .news-folio-bar {
@@ -439,8 +454,8 @@
 
   /* ── The Torn Pages broadsheet masthead & rules ── */
   .broadsheet-masthead {
-    background: var(--theme-surface-panel);
-    border-top: 4px solid var(--color-primary);
+    background: var(--theme-masthead-bg);
+    border-top: 5px solid var(--color-primary);
     border-bottom: 4px double var(--theme-border);
   }
 
@@ -466,11 +481,11 @@
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    padding: 0.2rem 0.55rem;
-    border: 1.5px solid var(--color-accent);
+    padding: 0.2rem 0.6rem;
+    border: 1.5px solid var(--color-primary);
     border-radius: 2px;
-    background: color-mix(in srgb, var(--color-accent) 10%, transparent);
-    color: var(--color-accent);
+    background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+    color: var(--color-primary);
     font-family: var(--theme-font-mono);
     font-size: 0.75rem;
     font-weight: 600;
@@ -481,9 +496,9 @@
   }
 
   .dispatch-stamp-solid {
-    background: var(--color-accent);
-    color: var(--color-accent-content);
-    border-color: var(--color-accent);
+    background: var(--color-primary);
+    color: var(--color-primary-content);
+    border-color: var(--color-primary);
   }
 
   .ledger-num {
@@ -600,6 +615,12 @@
     border-color: var(--theme-border);
   }
 
+  .btn-primary:disabled, .btn-primary[aria-disabled="true"] {
+    color: var(--color-primary);
+    background-color: color-mix(in srgb, var(--color-primary) 14%, var(--theme-surface-raised));
+    border-color: color-mix(in srgb, var(--color-primary) 55%, var(--theme-border));
+  }
+
   /* Opt-in primitives; the layout owns dock height and matching content space. */
   .theme-safe-inline {
     padding-left: max(var(--theme-safe-spacing, 1rem), var(--theme-safe-left));
@@ -656,7 +677,10 @@ body { min-width: 0; }
   :is(.btn, .input, .select, summary) { min-height: 2.75rem; }
   .btn { height: auto; white-space: normal; padding-block: .5rem; }
   .btn, .input, .select, .textarea { max-width: 100%; }
-  .input, .select, .textarea, .checkbox { border-color: var(--theme-border); }
+  .input, .select, .textarea, .checkbox {
+    border-color: var(--theme-border);
+    background-color: var(--theme-input-bg);
+  }
   .input:disabled, .select:disabled, .textarea:disabled { opacity: 1; color: var(--theme-text-muted); background: var(--theme-surface-raised); border-color: var(--theme-border); }
   label:has(> .checkbox) { min-height: 2.75rem; }
   .checkbox:disabled { opacity: 1; }

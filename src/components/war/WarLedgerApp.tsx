@@ -1386,7 +1386,7 @@ export function WarLedgerApp({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className={`btn btn-sm btn-outline min-h-11 gap-2 ${tableControlFocus}`}
+              className={`btn btn-sm btn-secondary btn-outline min-h-11 gap-2 ${tableControlFocus}`}
               aria-expanded={privacyOpen}
               aria-controls={privacyDrawerId}
               onClick={() => setPrivacyOpen(open => !open)}
@@ -1574,9 +1574,9 @@ export function WarLedgerApp({
             </form>
 
             {/* Column 2: Saved War File Import */}
-            <div className="lg:col-span-5 lg:border-l lg:border-[var(--theme-separator)] lg:pl-6 flex flex-col justify-between gap-4">
+            <div className="lg:col-span-5 news-clipping flex flex-col justify-between gap-4">
               <div className="space-y-2">
-                <h3 className="text-lg font-bold text-base-content">
+                <h3 className="text-lg font-bold text-secondary">
                   Open a Saved War File (Offline)
                 </h3>
                 <p className="news-deck">
@@ -1587,7 +1587,7 @@ export function WarLedgerApp({
               <div className="space-y-2">
                 <button
                   type="button"
-                  className={`btn btn-outline w-full sm:w-auto min-h-11 gap-2 ${tableControlFocus}`}
+                  className={`btn btn-secondary btn-outline w-full sm:w-auto min-h-11 gap-2 ${tableControlFocus}`}
                   onClick={() => offlineFileInputRef.current?.click()}
                 >
                   <Icon name="book" />

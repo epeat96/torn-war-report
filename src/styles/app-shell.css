@@ -14,9 +14,9 @@
 }
 .archive-sidebar nav, .mobile-dock { font-family: var(--theme-font-ui); }
 .app-header {
-  border-top: 4px solid var(--color-primary);
+  border-top: 5px solid var(--color-primary);
   border-bottom: 4px double var(--theme-border);
-  background: var(--theme-surface-panel);
+  background: var(--theme-masthead-bg);
 }
 .app-header .header-title { overflow-wrap: anywhere; }
 .masthead-inner {
