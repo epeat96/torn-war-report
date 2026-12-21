@@ -1,5 +1,11 @@
 // src/lib/warMetrics.ts
 import {
+  MIN_COMPLETED_CHAIN_LENGTH,
+  normalizeIncludedContributions,
+  type IncludedContributionsConfig,
+  type OutsideHitFilter,
+} from './chain-selection';
+import {
   DEFAULT_SCORING_CONFIG,
   normalizeScoringConfig,
   type ScoringConfig,
@@ -63,6 +69,13 @@ export interface MemberAttackMetrics {
   lostWarScore?: number;
   validOutside: number;
   invalidOutside: number;
+  warHits?: number;
+  outsideHits?: number;
+  warRespect?: number;
+  chainBonusRespect?: number;
+  outsideRespect?: number;
+  totalRespect?: number;
+  hospitalizations?: number;
   defensiveHosps: number;
   defensiveRevives: number;
   offensiveRevives: number;
@@ -93,6 +106,18 @@ export interface MemberReviveMetrics {
   avgChancePct: number;
 }
 
+export interface FullWarReferenceTotals {
+  totalAttacks: number;
+  insideAttacks: number;
+  validOutsideAttacks: number;
+  totalRevives: number;
+  totalRespect: number;
+  excludedAfterCutoffAttacks: number;
+  excludedAfterCutoffRevives: number;
+  excludedMemberCount: number;
+  payoutCutoffTs?: number;
+}
+
 export interface WarMetricsResult {
   meta: {
     ourFactionId: number;
@@ -102,6 +127,7 @@ export interface WarMetricsResult {
     totalDefensiveHosps: number;
     totalDefensiveRevives: number;
     totalOffensiveRevives: number;
+    fullWarReference?: FullWarReferenceTotals;
   };
   attacks: {
     total: number;
@@ -110,6 +136,10 @@ export interface WarMetricsResult {
     inside: number;
     validOutside: number;
     invalidOutside: number;
+    warRespect?: number;
+    chainBonusRespect?: number;
+    outsideRespect?: number;
+    totalRespect?: number;
     uniqueAttackers: number;
     members: MemberAttackMetrics[];
     raw: ClassifiedAttack[];
@@ -138,6 +168,8 @@ export type ClassifiedRevive = RawRevive & {
 
 export interface ClassifyOutgoingAttacksOptions {
   opposingFactionId?: number | null;
+  outsideHitFilter?: OutsideHitFilter | null;
+  excludeNonChainOutsideHits?: boolean;
 }
 
 export interface BuildWarMetricsOptions {
@@ -145,6 +177,12 @@ export interface BuildWarMetricsOptions {
   opposingFactionName?: string;
   ourFactionName?: string;
   scoringConfig?: ScoringConfig;
+  /** Optional TCT cutoff timestamp (Unix seconds). Attacks/revives strictly after cutoff are excluded from payout metrics while preserving full-war reference counts. */
+  payoutCutoffTs?: number | null;
+  /** Optional outside-hit / chain picker filter from `chain-selection.ts`. */
+  outsideHitFilter?: OutsideHitFilter | null;
+  /** Optional included contributions toggles and excluded member IDs. */
+  contributions?: Partial<IncludedContributionsConfig> | null;
 }
 
 // ── Core Pure Functions ──────────────────────────────────────────────────────
@@ -164,6 +202,36 @@ function attackTimestamp(attack: RawAttack): number | null {
   return null;
 }
 
+function roundRespect(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function safeRespectGain(respectGain: number | null | undefined): number {
+  return typeof respectGain === 'number' && Number.isFinite(respectGain) && respectGain > 0
+    ? respectGain
+    : 0;
+}
+
+function isWithinWarWindow(
+  ts: number | null,
+  warStart?: number | null,
+  warEnd?: number | null,
+): boolean {
+  const hasStart = typeof warStart === 'number' && Number.isFinite(warStart) && warStart > 0;
+  const hasEnd = typeof warEnd === 'number' && Number.isFinite(warEnd) && warEnd > 0;
+  if (!hasStart && !hasEnd) return true;
+  if (ts === null) return false;
+  if (hasStart && ts < (warStart as number)) return false;
+  if (hasEnd && ts > (warEnd as number)) return false;
+  return true;
+}
+
+function isChainBonusRespectAttack(attack: RawAttack): boolean {
+  const chain = safeChainCount(attack.chain);
+  const isValidResult = !INVALID_OUTSIDE_RESULTS.has(attack.result ?? '') && attack.is_interrupted !== true;
+  return BONUS_COUNTS.has(chain) && isValidResult && safeRespectGain(attack.respect_gain) > 0;
+}
+
 function isWarWinAttack(attack: RawAttack): boolean {
   if (attack.is_interrupted === true) return false;
   const result = attack.result ?? '';
@@ -175,14 +243,24 @@ function isWarWinAttack(attack: RawAttack): boolean {
  * Classifies outgoing attacks (attacker is in our faction).
  * Supports live ranked wars (where non-winning hits against the opposing faction
  * carry is_ranked_war: false and mod_war: 1 until war end), pre-window chains,
- * null chains (Jan 1, 2027 transition), and verified vs. unverified war assists.
+ * null chains (Jan 1, 2027 transition), verified vs. unverified war assists,
+ * and optional outside-hit chain picker filters + war boundary enforcement.
  */
 export function classifyOutgoingAttacks(
   attacks: RawAttack[],
   ourFactionId: number,
   options?: ClassifyOutgoingAttacksOptions,
 ): ClassifiedAttack[] {
-  const outgoing = attacks.filter(a => a.attacker_faction_id === ourFactionId);
+  const outsideFilter = options?.outsideHitFilter ?? null;
+  const excludeNonChainOutsideHits = Boolean(options?.excludeNonChainOutsideHits);
+  const warStart = outsideFilter?.warStart ?? null;
+  const warEnd = outsideFilter?.warEnd ?? null;
+
+  const outgoing = attacks.filter(
+    a =>
+      a.attacker_faction_id === ourFactionId &&
+      isWithinWarWindow(attackTimestamp(a), warStart, warEnd),
+  );
   if (outgoing.length === 0) return [];
 
   // Sort chronologically by started timestamp
@@ -208,6 +286,7 @@ export function classifyOutgoingAttacks(
   let currentGroup = 0;
   let prevPositiveChain = 0;
   const chainGroups: number[] = [];
+  const groupMaxChain = new Map<number, number>();
   for (const attack of sorted) {
     const chain = safeChainCount(attack.chain);
     if (chain > 0) {
@@ -216,12 +295,13 @@ export function classifyOutgoingAttacks(
       }
       prevPositiveChain = chain;
       chainGroups.push(currentGroup);
+      groupMaxChain.set(currentGroup, Math.max(groupMaxChain.get(currentGroup) ?? 0, chain));
     } else {
       chainGroups.push(0);
     }
   }
 
-  // Find chain groups containing a winning war bonus hit
+  // Find chain groups containing a winning war bonus hit (legacy default behavior)
   const groupsWithBonus = new Set<number>();
   for (let i = 0; i < sorted.length; i++) {
     const attack = sorted[i];
@@ -234,6 +314,18 @@ export function classifyOutgoingAttacks(
     }
   }
 
+  const minChainLength = outsideFilter?.minChainLength ?? MIN_COMPLETED_CHAIN_LENGTH;
+  const includedChains = outsideFilter?.includedChains;
+
+  const matchesIncludedChainWindow = (attack: RawAttack): boolean => {
+    if (!includedChains || includedChains.length === 0) return false;
+    const ts = attackTimestamp(attack);
+    if (ts === null) return false;
+    return includedChains.some(
+      chain => chain.length >= minChainLength && ts >= chain.start && ts <= chain.end,
+    );
+  };
+
   // First pass: assign category ('inside' | 'valid_outside' | 'invalid_outside')
   const classified: ClassifiedAttack[] = sorted.map((attack, i) => {
     const isWar =
@@ -243,18 +335,42 @@ export function classifyOutgoingAttacks(
         attack.defender_faction_id === inferredOpposingId &&
         attack.is_raid !== true);
 
-    const isOutside = (attack.mod_war ?? 0) === 1;
+    const isOutside = !isWar && ((attack.mod_war ?? 1) === 1);
     const isValidOutsideResult = !INVALID_OUTSIDE_RESULTS.has(attack.result ?? '') && attack.is_interrupted !== true;
     const inChain = chainGroups[i] > 0;
-    const inBonusGroup = groupsWithBonus.has(chainGroups[i]);
+    const isExplicitlyNonChain = attack.chain === 0 || (attack.chain === null && !includedChains);
 
     let category: 'inside' | 'valid_outside' | 'invalid_outside' = 'invalid_outside';
     if (isWar) {
       category = 'inside';
-    } else if (isOutside && isValidOutsideResult && inChain && inBonusGroup) {
-      category = 'valid_outside';
-    } else {
-      category = 'invalid_outside';
+    } else if (isOutside && isValidOutsideResult) {
+      if (excludeNonChainOutsideHits && (attack.chain === 0 || (!inChain && attack.chain === null))) {
+        category = 'invalid_outside';
+      } else if (!outsideFilter) {
+        // Legacy default behavior when no outsideHitFilter is passed
+        const inBonusGroup = groupsWithBonus.has(chainGroups[i]);
+        category = inChain && inBonusGroup ? 'valid_outside' : 'invalid_outside';
+      } else if (outsideFilter.mode === 'all-outside') {
+        category = excludeNonChainOutsideHits && !inChain ? 'invalid_outside' : 'valid_outside';
+      } else if (outsideFilter.mode === 'selected-chains') {
+        const inSelectedWindow = matchesIncludedChainWindow(attack);
+        category =
+          inSelectedWindow && !(excludeNonChainOutsideHits && isExplicitlyNonChain)
+            ? 'valid_outside'
+            : 'invalid_outside';
+      } else {
+        // 'chains-10-plus' mode: exclude solo hits and failed chain attempts (<10 hits)
+        if (includedChains !== undefined) {
+          const inCompletedWindow = matchesIncludedChainWindow(attack);
+          category =
+            inCompletedWindow && attack.chain !== 0
+              ? 'valid_outside'
+              : 'invalid_outside';
+        } else {
+          const maxLen = groupMaxChain.get(chainGroups[i]) ?? 0;
+          category = inChain && maxLen >= minChainLength ? 'valid_outside' : 'invalid_outside';
+        }
+      }
     }
 
     return { ...attack, category };
@@ -464,15 +580,115 @@ export function buildWarMetrics(
     ? normalizeScoringConfig(options.scoringConfig)
     : DEFAULT_SCORING_CONFIG;
 
-  const classifiedAttacks = classifyOutgoingAttacks(allAttacks, ourFactionId, {
+  const contributions = normalizeIncludedContributions(options.contributions);
+  const excludedMembers = new Set<number>(contributions.excludedMemberIds);
+  const outsideHitFilter = options.outsideHitFilter ?? null;
+  const warStart = outsideHitFilter?.warStart ?? null;
+  const warEnd = outsideHitFilter?.warEnd ?? null;
+  const payoutCutoffTs =
+    typeof options.payoutCutoffTs === 'number' &&
+    Number.isFinite(options.payoutCutoffTs) &&
+    options.payoutCutoffTs > 0
+      ? options.payoutCutoffTs
+      : undefined;
+
+  // Enforce war window boundaries (if provided) so hits outside the war stay excluded from official war totals.
+  const warWindowAttacks = allAttacks.filter(a =>
+    isWithinWarWindow(attackTimestamp(a), warStart, warEnd),
+  );
+  const warWindowRevives = allRevives.filter(r =>
+    isWithinWarWindow(r.timestamp ?? null, warStart, warEnd),
+  );
+
+  // Full-war reference classification (pre-cutoff, pre-member-exclusion)
+  const fullWarClassifiedAttacks = classifyOutgoingAttacks(warWindowAttacks, ourFactionId, {
     opposingFactionId: options.opposingFactionId,
+    outsideHitFilter,
+    excludeNonChainOutsideHits: contributions.excludeNonChainOutsideHits,
   });
-  const lossesMap = computeLosses(allAttacks, ourFactionId);
-  const defensiveHospsMap = computeDefensiveHosps(allAttacks, ourFactionId);
-  const classifiedRevives = classifyRevives(allRevives, ourFactionId);
+  const fullWarClassifiedRevives = classifyRevives(warWindowRevives, ourFactionId);
+
+  const fullWarTotalRespect = roundRespect(
+    fullWarClassifiedAttacks.reduce((sum, a) => {
+      if (a.category === 'inside' || a.category === 'valid_outside') {
+        return sum + safeRespectGain(a.respect_gain);
+      }
+      return sum;
+    }, 0),
+  );
+
+  // Apply optional TCT payout cutoff
+  const cutoffAttacks = payoutCutoffTs !== undefined
+    ? warWindowAttacks.filter(a => {
+        const ts = attackTimestamp(a);
+        return ts !== null && ts <= payoutCutoffTs;
+      })
+    : warWindowAttacks;
+
+  const cutoffRevives = payoutCutoffTs !== undefined
+    ? warWindowRevives.filter(r => {
+        const ts = r.timestamp;
+        return typeof ts === 'number' && Number.isFinite(ts) && ts <= payoutCutoffTs;
+      })
+    : warWindowRevives;
+
+  const excludedAfterCutoffAttacks = payoutCutoffTs !== undefined
+    ? fullWarClassifiedAttacks.filter(a => {
+        const ts = attackTimestamp(a);
+        return ts === null || ts > payoutCutoffTs;
+      }).length
+    : 0;
+
+  const excludedAfterCutoffRevives = payoutCutoffTs !== undefined
+    ? fullWarClassifiedRevives.filter(r => {
+        const ts = r.timestamp;
+        return typeof ts !== 'number' || !Number.isFinite(ts) || ts > payoutCutoffTs;
+      }).length
+    : 0;
+
+  let classifiedAttacks = classifyOutgoingAttacks(cutoffAttacks, ourFactionId, {
+    opposingFactionId: options.opposingFactionId,
+    outsideHitFilter,
+    excludeNonChainOutsideHits: contributions.excludeNonChainOutsideHits,
+  });
+
+  // Apply non-war assist / loss exclusion toggles and member exclusions
+  if (contributions.excludeNonWarAssists || contributions.excludeNonWarLosses || excludedMembers.size > 0) {
+    classifiedAttacks = classifiedAttacks.filter(a => {
+      if (a.attacker_id && excludedMembers.has(a.attacker_id)) return false;
+      if (a.category !== 'inside') {
+        if (contributions.excludeNonWarAssists && a.result === 'Assist') return false;
+        if (
+          contributions.excludeNonWarLosses &&
+          (WAR_LOSS_RESULTS.has(a.result ?? '') || a.is_interrupted === true)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
+  const rawLossesMap = computeLosses(cutoffAttacks, ourFactionId);
+  const lossesMap = new Map<number, number>();
+  for (const [id, count] of rawLossesMap.entries()) {
+    if (!excludedMembers.has(id)) lossesMap.set(id, count);
+  }
+
+  const rawDefensiveHospsMap = computeDefensiveHosps(cutoffAttacks, ourFactionId);
+  const defensiveHospsMap = new Map<number, number>();
+  for (const [id, count] of rawDefensiveHospsMap.entries()) {
+    if (!excludedMembers.has(id)) defensiveHospsMap.set(id, count);
+  }
+
+  const classifiedRevives = classifyRevives(cutoffRevives, ourFactionId).filter(
+    r => !r.reviver_id || !excludedMembers.has(r.reviver_id),
+  );
 
   // Opposing faction name lookup from options or classified war attacks
-  const warAttack = classifiedAttacks.find(a => a.category === 'inside' && a.defender_faction_name);
+  const warAttack =
+    classifiedAttacks.find(a => a.category === 'inside' && a.defender_faction_name) ??
+    fullWarClassifiedAttacks.find(a => a.category === 'inside' && a.defender_faction_name);
   const opposingFactionName =
     options.opposingFactionName || warAttack?.defender_faction_name || 'Opposing Faction';
 
@@ -547,13 +763,13 @@ export function buildWarMetrics(
     })
     .sort((a, b) => b.total - a.total);
 
-  // Collect all member IDs across attacks, revives, losses, hosps, and memberRoles
+  // Collect all included member IDs across attacks, revives, losses, hosps, and memberRoles
   const memberIds = new Set<number>();
-  for (const id of memberRoles.keys()) memberIds.add(id);
-  for (const a of classifiedAttacks) if (a.attacker_id) memberIds.add(a.attacker_id);
-  for (const r of classifiedRevives) if (r.reviver_id) memberIds.add(r.reviver_id);
-  for (const id of lossesMap.keys()) memberIds.add(id);
-  for (const id of defensiveHospsMap.keys()) memberIds.add(id);
+  for (const id of memberRoles.keys()) if (!excludedMembers.has(id)) memberIds.add(id);
+  for (const a of classifiedAttacks) if (a.attacker_id && !excludedMembers.has(a.attacker_id)) memberIds.add(a.attacker_id);
+  for (const r of classifiedRevives) if (r.reviver_id && !excludedMembers.has(r.reviver_id)) memberIds.add(r.reviver_id);
+  for (const id of lossesMap.keys()) if (!excludedMembers.has(id)) memberIds.add(id);
+  for (const id of defensiveHospsMap.keys()) if (!excludedMembers.has(id)) memberIds.add(id);
 
   // Per-member attack metrics preparation
   type MemberAttackBreakdown = {
@@ -565,6 +781,10 @@ export function buildWarMetrics(
     lostWarAttacks: number;
     validOutside: number;
     invalidOutside: number;
+    warRespect: number;
+    chainBonusRespect: number;
+    outsideRespect: number;
+    hospitalizations: number;
     ffSum: number;
     ffCount: number;
     ffSumLosses: number;
@@ -585,6 +805,10 @@ export function buildWarMetrics(
     lostWarAttacks: 0,
     validOutside: 0,
     invalidOutside: 0,
+    warRespect: 0,
+    chainBonusRespect: 0,
+    outsideRespect: 0,
+    hospitalizations: 0,
     ffSum: 0,
     ffCount: 0,
     ffSumLosses: 0,
@@ -607,6 +831,9 @@ export function buildWarMetrics(
       attackBreakdownMap.set(id, entry);
     }
 
+    const respect = safeRespectGain(a.respect_gain);
+    const isBonusHit = isChainBonusRespectAttack(a);
+
     if (a.category === 'inside') {
       entry.inside++;
       if (a.warBucket === 'warWin') entry.warWins++;
@@ -615,13 +842,28 @@ export function buildWarMetrics(
       else entry.warLosses++;
 
       if (a.result === 'Lost') entry.lostWarAttacks++;
+
+      if (respect > 0) {
+        if (isBonusHit) {
+          entry.chainBonusRespect += respect;
+        } else {
+          entry.warRespect += respect;
+        }
+      }
     } else if (a.category === 'valid_outside') {
       entry.validOutside++;
+      if (respect > 0) {
+        if (isBonusHit) {
+          entry.chainBonusRespect += respect;
+        } else {
+          entry.outsideRespect += respect;
+        }
+      }
     } else {
       entry.invalidOutside++;
     }
 
-    // Accolade Aggregations
+    // Accolade & Result Aggregations
     if (a.mod_fair_fight && a.mod_fair_fight !== 1.0 && a.result !== 'Lost' && a.result !== 'Stalemate') {
       entry.ffSum += a.mod_fair_fight;
       entry.ffCount++;
@@ -630,6 +872,7 @@ export function buildWarMetrics(
     if (a.mod_group && a.mod_group > 1.0) entry.groupAttacks++;
     if (a.mod_overseas && a.mod_overseas > 1.0) entry.overseasAttacks++;
     if (a.mod_chain && a.mod_chain > 1.0) entry.chainBonusHits++;
+    if (a.result === 'Hospitalized') entry.hospitalizations++;
     if (a.result === 'Mugged') entry.mugs++;
     if (a.result === 'Stalemate') entry.stalemates++;
   }
@@ -678,6 +921,15 @@ export function buildWarMetrics(
     const tierMultiplier = tierToMultiplier(shareTier, config);
     const effectiveShares = computeEffectiveShares(tierMultiplier, rank, config);
 
+    const warRespect = roundRespect(breakdown.warRespect);
+    const chainBonusRespect = contributions.excludeChainBonusRespect
+      ? 0
+      : roundRespect(breakdown.chainBonusRespect);
+    const outsideRespect = contributions.excludeOutsideRespect
+      ? 0
+      : roundRespect(breakdown.outsideRespect);
+    const totalRespect = roundRespect(warRespect + chainBonusRespect + outsideRespect);
+
     return {
       attackerId: id,
       member: nameMap.get(id) ?? `Member ${id}`,
@@ -686,6 +938,8 @@ export function buildWarMetrics(
       totalValid: breakdown.inside + breakdown.validOutside,
       totalInvalid: breakdown.invalidOutside,
       inside: breakdown.inside,
+      warHits: breakdown.inside,
+      outsideHits: breakdown.validOutside,
       warWins: breakdown.warWins,
       verifiedAssists: breakdown.verifiedAssists,
       unverifiedAssists: breakdown.unverifiedAssists,
@@ -694,6 +948,11 @@ export function buildWarMetrics(
       lostWarScore: breakdown.lostWarAttacks * config.weights.warLoss,
       validOutside: breakdown.validOutside,
       invalidOutside: breakdown.invalidOutside,
+      warRespect,
+      chainBonusRespect,
+      outsideRespect,
+      totalRespect,
+      hospitalizations: breakdown.hospitalizations,
       defensiveHosps: p.defensiveHosps ?? 0,
       defensiveRevives: p.defensiveRevives ?? 0,
       offensiveRevives: p.offensiveRevives ?? 0,
@@ -722,6 +981,11 @@ export function buildWarMetrics(
   const totalAttacks = classifiedAttacks.length;
   const uniqueAttackers = new Set(classifiedAttacks.map(a => a.attacker_id).filter(Boolean)).size;
 
+  const totalWarRespect = roundRespect(memberAttacks.reduce((sum, m) => sum + (m.warRespect ?? 0), 0));
+  const totalChainBonusRespect = roundRespect(memberAttacks.reduce((sum, m) => sum + (m.chainBonusRespect ?? 0), 0));
+  const totalOutsideRespect = roundRespect(memberAttacks.reduce((sum, m) => sum + (m.outsideRespect ?? 0), 0));
+  const totalRespect = roundRespect(totalWarRespect + totalChainBonusRespect + totalOutsideRespect);
+
   const totalRevives = classifiedRevives.length;
   const totalSuccessfulRevives = memberRevives.reduce((sum, m) => sum + m.successful, 0);
   const totalFailedRevives = memberRevives.reduce((sum, m) => sum + m.failed, 0);
@@ -730,6 +994,18 @@ export function buildWarMetrics(
   const totalDefensiveHosps = Array.from(defensiveHospsMap.values()).reduce((sum, c) => sum + c, 0);
   const totalOffensiveRevives = memberRevives.reduce((sum, m) => sum + m.offensive, 0);
   const totalDefensiveRevives = memberRevives.reduce((sum, m) => sum + m.defensive, 0);
+
+  const fullWarReference: FullWarReferenceTotals = {
+    totalAttacks: fullWarClassifiedAttacks.length,
+    insideAttacks: fullWarClassifiedAttacks.filter(a => a.category === 'inside').length,
+    validOutsideAttacks: fullWarClassifiedAttacks.filter(a => a.category === 'valid_outside').length,
+    totalRevives: fullWarClassifiedRevives.length,
+    totalRespect: fullWarTotalRespect,
+    excludedAfterCutoffAttacks,
+    excludedAfterCutoffRevives,
+    excludedMemberCount: excludedMembers.size,
+    ...(payoutCutoffTs !== undefined ? { payoutCutoffTs } : {}),
+  };
 
   return {
     meta: {
@@ -740,6 +1016,7 @@ export function buildWarMetrics(
       totalDefensiveHosps,
       totalDefensiveRevives,
       totalOffensiveRevives,
+      fullWarReference,
     },
     attacks: {
       total: totalAttacks,
@@ -748,6 +1025,10 @@ export function buildWarMetrics(
       inside: totalInside,
       validOutside: totalValidOutside,
       invalidOutside: totalInvalidOutside,
+      warRespect: totalWarRespect,
+      chainBonusRespect: totalChainBonusRespect,
+      outsideRespect: totalOutsideRespect,
+      totalRespect,
       uniqueAttackers,
       members: memberAttacks,
       raw: classifiedAttacks,
