@@ -112,21 +112,24 @@ test('enlarged sticky navigation uses its measured height and sticky top as clea
   assert.equal(f.target.style.scrollMarginBlockStart, '427px');
 });
 
-test('WAR_REPORT_TABS defines the 5 accessible war report tabs in order with deterministic element IDs', () => {
+test('WAR_REPORT_TABS defines the 6 accessible war report tabs in order with deterministic element IDs', () => {
   assert.equal(DEFAULT_WAR_REPORT_TAB, 'overview');
   assert.deepEqual(
     WAR_REPORT_TABS.map(tab => tab.id),
-    ['overview', 'charts', 'attacks', 'revives', 'payouts'],
+    ['overview', 'charts', 'attacks', 'revives', 'payouts', 'movie'],
   );
   assert.deepEqual(
     WAR_REPORT_TABS.map(tab => tab.label),
-    ['Overview & Awards', 'Charts', 'Attacks & Assists', 'Revives', 'Payouts'],
+    ['Overview & Awards', 'Charts', 'Attacks & Assists', 'Revives', 'Payouts', 'War Movie'],
   );
   assert.equal(isWarReportTabId('overview'), true);
   assert.equal(isWarReportTabId('payouts'), true);
+  assert.equal(isWarReportTabId('movie'), true);
   assert.equal(isWarReportTabId('unknown'), false);
   assert.equal(getWarReportTabElementId('payouts'), 'tab-payouts');
   assert.equal(getWarReportPanelElementId('payouts'), 'panel-payouts');
+  assert.equal(getWarReportTabElementId('movie'), 'tab-movie');
+  assert.equal(getWarReportPanelElementId('movie'), 'panel-movie');
 });
 
 test('parseWarReportTabHash and resolveWarReportTab normalize canonical, uppercase, and legacy section hashes', () => {
@@ -135,6 +138,8 @@ test('parseWarReportTabHash and resolveWarReportTab normalize canonical, upperca
   assert.equal(parseWarReportTabHash('#attacks'), 'attacks');
   assert.equal(parseWarReportTabHash('#revives'), 'revives');
   assert.equal(parseWarReportTabHash('#payouts'), 'payouts');
+  assert.equal(parseWarReportTabHash('#movie'), 'movie');
+  assert.equal(parseWarReportTabHash('#newsreel'), 'movie');
   assert.equal(parseWarReportTabHash('  #PAYOUTS  '), 'payouts');
   assert.equal(parseWarReportTabHash('attacks'), 'attacks');
 
@@ -163,10 +168,12 @@ test('resolveNextWarReportTab handles ArrowRight, ArrowLeft wrap-around, Home, E
   assert.equal(resolveNextWarReportTab('charts', 'ArrowRight'), 'attacks');
   assert.equal(resolveNextWarReportTab('attacks', 'ArrowRight'), 'revives');
   assert.equal(resolveNextWarReportTab('revives', 'ArrowRight'), 'payouts');
-  assert.equal(resolveNextWarReportTab('payouts', 'ArrowRight'), 'overview');
+  assert.equal(resolveNextWarReportTab('payouts', 'ArrowRight'), 'movie');
+  assert.equal(resolveNextWarReportTab('movie', 'ArrowRight'), 'overview');
 
   // ArrowLeft steps backward and wraps from first to last
-  assert.equal(resolveNextWarReportTab('overview', 'ArrowLeft'), 'payouts');
+  assert.equal(resolveNextWarReportTab('overview', 'ArrowLeft'), 'movie');
+  assert.equal(resolveNextWarReportTab('movie', 'ArrowLeft'), 'payouts');
   assert.equal(resolveNextWarReportTab('payouts', 'ArrowLeft'), 'revives');
   assert.equal(resolveNextWarReportTab('revives', 'ArrowLeft'), 'attacks');
   assert.equal(resolveNextWarReportTab('attacks', 'ArrowLeft'), 'charts');
@@ -174,7 +181,7 @@ test('resolveNextWarReportTab handles ArrowRight, ArrowLeft wrap-around, Home, E
 
   // Home and End jump to first and last tabs
   assert.equal(resolveNextWarReportTab('attacks', 'Home'), 'overview');
-  assert.equal(resolveNextWarReportTab('overview', 'End'), 'payouts');
+  assert.equal(resolveNextWarReportTab('overview', 'End'), 'movie');
 
   // Unhandled keys return null
   assert.equal(resolveNextWarReportTab('overview', 'Enter'), null);

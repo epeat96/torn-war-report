@@ -117,6 +117,7 @@ import { RevivesTable } from './RevivesTable';
 import { ScoringRulesPanel } from './ScoringRulesPanel';
 import { SharedSnapshotView } from './SharedSnapshotView';
 import type { MemberAttackMetrics, ReportData } from './types';
+import { WarMoviePlayer } from './WarMoviePlayer';
 import { WarPickerPanel, type CustomWarRangeSelection } from './WarPickerPanel';
 
 // ── Public Data Contracts & Pure Helpers ────────────────────────────────────
@@ -148,6 +149,8 @@ export interface WarLedgerAppProps {
   initialPrivacyOpen?: boolean;
   /** Optional initial active report tab (defaults to 'overview'; client mount syncs URL hash). */
   initialTab?: WarReportTabId;
+  /** Optional base URL prefix for static assets (e.g. `import.meta.env.BASE_URL`). */
+  baseUrl?: string;
 }
 
 export interface ReportKpiSummary {
@@ -427,6 +430,7 @@ export function WarLedgerApp({
   localDb: providedDb,
   initialPrivacyOpen = false,
   initialTab = DEFAULT_WAR_REPORT_TAB,
+  baseUrl = '',
 }: WarLedgerAppProps) {
   const dbRef = useRef<LocalDb | null>(providedDb ?? null);
   const getDb = useCallback((): LocalDb => {
@@ -1966,13 +1970,12 @@ export function WarLedgerApp({
             <div
               role="tablist"
               aria-label="War report sections"
-              className="grid grid-cols-2 sm:grid-cols-5 gap-px bg-[var(--theme-separator)] w-full"
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-[var(--theme-separator)] w-full"
             >
-              {WAR_REPORT_TABS.map((tab, index) => {
+              {WAR_REPORT_TABS.map((tab) => {
                 const isActive = activeTab === tab.id;
                 const tabId = getWarReportTabElementId(tab.id);
                 const panelId = getWarReportPanelElementId(tab.id);
-                const isLast = index === WAR_REPORT_TABS.length - 1;
                 return (
                   <button
                     key={tab.id}
@@ -1986,8 +1989,6 @@ export function WarLedgerApp({
                     aria-controls={panelId}
                     tabIndex={isActive ? 0 : -1}
                     className={`flex items-center justify-center min-h-11 px-2.5 py-2 text-center font-[var(--theme-font-mono)] text-xs tracking-[0.04em] uppercase break-words [overflow-wrap:anywhere] min-w-0 cursor-pointer transition-colors duration-150 border-b-[3px] ${
-                      isLast ? 'col-span-2 sm:col-span-1' : ''
-                    } ${
                       isActive
                         ? 'bg-primary text-primary-content font-bold border-b-accent'
                         : 'bg-base-100 text-base-content font-semibold border-b-transparent hover:bg-base-300'
@@ -2459,6 +2460,38 @@ export function WarLedgerApp({
                   />
                 </div>
               </details>
+            </section>
+          )}
+
+          {/* Tab Panel 6: Silent Sepia War Movie Newsreel */}
+          {activeTab === 'movie' && (
+            <section
+              role="tabpanel"
+              id={getWarReportPanelElementId('movie')}
+              aria-labelledby={getWarReportTabElementId('movie')}
+              tabIndex={0}
+              className="news-entry border-t-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+            >
+              <WarMoviePlayer
+                baseUrl={baseUrl}
+                movieInput={
+                  rawDataset
+                    ? {
+                        attacks: rawDataset.attacks,
+                        ourFactionId: rawDataset.ourFactionId,
+                        ourFactionName: rawDataset.ourFactionName,
+                        opposingFactionId: rawDataset.opposingFactionId,
+                        opposingFactionName: rawDataset.opposingFactionName,
+                        warId: rawDataset.warId,
+                        warStart: rawDataset.from,
+                        warEnd: rawDataset.to,
+                        warTarget: wars.find(w => w.warId === rawDataset.warId)?.target ?? null,
+                        warResult: rawDataset.warResult,
+                        isLive: rawDataset.isLive,
+                      }
+                    : null
+                }
+              />
             </section>
           )}
         </article>

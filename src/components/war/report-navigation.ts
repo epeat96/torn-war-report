@@ -1,4 +1,4 @@
-export type WarReportTabId = 'overview' | 'charts' | 'attacks' | 'revives' | 'payouts';
+export type WarReportTabId = 'overview' | 'charts' | 'attacks' | 'revives' | 'payouts' | 'movie';
 
 export interface WarReportTab {
   readonly id: WarReportTabId;
@@ -13,6 +13,7 @@ export const WAR_REPORT_TABS: readonly WarReportTab[] = [
   { id: 'attacks', label: 'Attacks & Assists' },
   { id: 'revives', label: 'Revives' },
   { id: 'payouts', label: 'Payouts' },
+  { id: 'movie', label: 'War Movie' },
 ] as const;
 
 const TAB_HASH_ALIASES: Readonly<Record<string, WarReportTabId>> = {
@@ -37,6 +38,10 @@ const TAB_HASH_ALIASES: Readonly<Record<string, WarReportTabId>> = {
   'section-payouts': 'payouts',
   scoring: 'payouts',
   'section-scoring': 'payouts',
+  movie: 'movie',
+  'tab-movie': 'movie',
+  'panel-movie': 'movie',
+  newsreel: 'movie',
 };
 
 export function isWarReportTabId(value: string): value is WarReportTabId {
