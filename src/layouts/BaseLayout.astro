@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import '../styles/app-shell.css';
+import { ToastViewport } from '../components/ui/ToastContainer';
 
 interface Props {
   title: string;
@@ -13,10 +14,34 @@ const {
 } = Astro.props;
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+const normalizePath = (pathname: string): string => {
+  const withoutBase =
+    base && pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname;
+  const trimmed = withoutBase.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+};
+
+const currentPath = normalizePath(Astro.url.pathname);
+
+const navItems = [
+  { href: `${base}/`, route: '/', label: 'War Report' },
+  { href: `${base}/armory`, route: '/armory', label: 'Armory' },
+  { href: `${base}/whats-new`, route: '/whats-new', label: "What's New" },
+  { href: `${base}/donate`, route: '/donate', label: 'Support / Donate' },
+] as const;
+
+const isActiveRoute = (route: string): boolean => {
+  if (route === '/') return currentPath === '/';
+  return currentPath === route || currentPath.startsWith(`${route}/`);
+};
+
+const activeNavLabel =
+  navItems.find((item) => isActiveRoute(item.route))?.label ?? 'Sections';
 ---
 
 <!doctype html>
-<html lang="en" data-theme="torn-noir">
+<html lang="en" data-theme="torn-noir" data-theme-preference="noir">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -26,11 +51,23 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     <script is:inline>
       (() => {
         try {
-          const saved = window.localStorage.getItem('torn-pages:theme');
-          if (saved === 'torn-noir' || saved === 'torn-newsprint') {
-            document.documentElement.setAttribute('data-theme', saved);
-            document.documentElement.style.colorScheme = saved === 'torn-newsprint' ? 'light' : 'dark';
-          }
+          const raw = window.localStorage.getItem('torn-pages:theme');
+          const pref =
+            raw === 'newsprint' || raw === 'torn-newsprint'
+              ? 'newsprint'
+              : raw === 'system'
+                ? 'system'
+                : 'noir';
+          const prefersLight =
+            pref === 'system' &&
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-color-scheme: light)').matches;
+          const theme =
+            pref === 'newsprint' || prefersLight ? 'torn-newsprint' : 'torn-noir';
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.setAttribute('data-theme-preference', pref);
+          document.documentElement.style.colorScheme =
+            theme === 'torn-newsprint' ? 'light' : 'dark';
         } catch {
           // Storage unavailable (private mode or blocked); keep default torn-noir.
         }
@@ -57,51 +94,143 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
           </a>
 
           <div class="masthead-controls">
+            <div
+              id="theme-mode-selector"
+              class="theme-mode-group"
+              role="group"
+              aria-label="Appearance mode"
+            >
+              <button
+                type="button"
+                class="theme-mode-btn"
+                data-theme-mode="noir"
+                aria-pressed="true"
+                title="Dark (Noir)"
+              >
+                <svg
+                  class="w-3.5 h-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+                <span>Dark</span>
+              </button>
+              <button
+                type="button"
+                class="theme-mode-btn"
+                data-theme-mode="newsprint"
+                aria-pressed="false"
+                title="Light (Newsprint)"
+              >
+                <svg
+                  class="w-3.5 h-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2" />
+                  <path d="M12 20v2" />
+                  <path d="m4.93 4.93 1.41 1.41" />
+                  <path d="m17.66 17.66 1.41 1.41" />
+                  <path d="M2 12h2" />
+                  <path d="M20 12h2" />
+                  <path d="m6.34 17.66-1.41 1.41" />
+                  <path d="m19.07 4.93-1.41 1.41" />
+                </svg>
+                <span>Light</span>
+              </button>
+              <button
+                type="button"
+                class="theme-mode-btn"
+                data-theme-mode="system"
+                aria-pressed="false"
+                title="Follow system appearance"
+              >
+                <svg
+                  class="w-3.5 h-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="2" y="3" width="20" height="14" rx="1" />
+                  <path d="M8 21h8" />
+                  <path d="M12 17v4" />
+                </svg>
+                <span>System</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <nav class="site-nav" aria-label="Primary navigation">
+          <div class="site-nav-mobile-bar">
+            <span class="site-nav-current">{activeNavLabel}</span>
             <button
               type="button"
-              id="theme-toggle"
-              class="theme-edition-toggle"
-              aria-pressed="false"
-              aria-label="Switch to Newsprint light edition"
+              id="mobile-nav-toggle"
+              class="site-nav-toggle"
+              aria-expanded="false"
+              aria-controls="site-nav-links"
             >
               <svg
-                data-edition-icon="torn-noir"
+                data-nav-icon="open"
                 class="w-4 h-4 shrink-0"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
+                stroke-width="2"
+                stroke-linecap="square"
                 aria-hidden="true"
               >
-                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                <path d="M3 6h18M3 12h18M3 18h18" />
               </svg>
               <svg
-                data-edition-icon="torn-newsprint"
+                data-nav-icon="close"
                 class="w-4 h-4 shrink-0 hidden"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
+                stroke-width="2"
+                stroke-linecap="square"
                 aria-hidden="true"
               >
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2" />
-                <path d="M12 20v2" />
-                <path d="m4.93 4.93 1.41 1.41" />
-                <path d="m17.66 17.66 1.41 1.41" />
-                <path d="M2 12h2" />
-                <path d="M20 12h2" />
-                <path d="m6.34 17.66-1.41 1.41" />
-                <path d="m19.07 4.93-1.41 1.41" />
+                <path d="M6 6l12 12M18 6L6 18" />
               </svg>
-              <span data-edition-label>Noir Edition</span>
+              <span>Menu</span>
             </button>
           </div>
-        </div>
+          <ul id="site-nav-links" class="site-nav-list" data-open="false">
+            {navItems.map((item) => {
+              const active = isActiveRoute(item.route);
+              return (
+                <li class="site-nav-item">
+                  <a
+                    href={item.href}
+                    class="site-nav-link"
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
 
         <div class="masthead-dateline">
           <p class="masthead-subtitle">
@@ -120,67 +249,132 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       </div>
     </main>
 
-    <footer class="footer footer-center p-4 theme-safe-inline bg-base-100 theme-text-muted border-t-2 border-[var(--theme-border)] text-xs ledger-num">
+    <footer class="site-footer theme-safe-inline text-xs ledger-num">
       <p>THE TORN PAGES · Connects straight from your browser to Torn · No outside servers</p>
+      <nav class="site-footer-links" aria-label="Footer navigation">
+        <a href={`${base}/whats-new`} class="site-footer-link">What's New</a>
+        <a href={`${base}/donate`} class="site-footer-link">Support / Donate</a>
+        <a href={`${base}/thank-you`} class="site-footer-link">Thank You</a>
+      </nav>
     </footer>
+
+    <ToastViewport client:load />
 
     <script is:inline>
       (() => {
         const STORAGE_KEY = 'torn-pages:theme';
         const EVENT_NAME = 'torn-pages:theme-change';
-        const button = document.getElementById('theme-toggle');
-        if (!button) return;
+        const LIGHT_MEDIA_QUERY = '(prefers-color-scheme: light)';
 
-        const label = button.querySelector('[data-edition-label]');
-        const noirIcon = button.querySelector('[data-edition-icon="torn-noir"]');
-        const newsprintIcon = button.querySelector('[data-edition-icon="torn-newsprint"]');
-
-        const currentTheme = () =>
-          document.documentElement.getAttribute('data-theme') === 'torn-newsprint'
-            ? 'torn-newsprint'
-            : 'torn-noir';
-
-        const syncButton = (theme) => {
-          const isNewsprint = theme === 'torn-newsprint';
-          button.setAttribute('aria-pressed', String(isNewsprint));
-          button.setAttribute(
-            'aria-label',
-            isNewsprint ? 'Switch to Noir dark edition' : 'Switch to Newsprint light edition',
-          );
-          if (label) {
-            label.textContent = isNewsprint ? 'Newsprint Edition' : 'Noir Edition';
-          }
-          if (noirIcon) noirIcon.classList.toggle('hidden', isNewsprint);
-          if (newsprintIcon) newsprintIcon.classList.toggle('hidden', !isNewsprint);
+        const normalizePref = (value) => {
+          if (value === 'newsprint' || value === 'torn-newsprint') return 'newsprint';
+          if (value === 'system') return 'system';
+          return 'noir';
         };
 
-        const apply = (theme, persist) => {
+        const mediaQuery =
+          typeof window.matchMedia === 'function' ? window.matchMedia(LIGHT_MEDIA_QUERY) : null;
+
+        const resolveTheme = (pref) => {
+          if (pref === 'newsprint') return 'torn-newsprint';
+          if (pref === 'noir') return 'torn-noir';
+          return mediaQuery && mediaQuery.matches ? 'torn-newsprint' : 'torn-noir';
+        };
+
+        const modeButtons = Array.from(document.querySelectorAll('[data-theme-mode]'));
+
+        const syncControls = (pref) => {
+          for (const btn of modeButtons) {
+            const btnMode = btn.getAttribute('data-theme-mode');
+            btn.setAttribute('aria-pressed', String(btnMode === pref));
+          }
+        };
+
+        const currentPref = () =>
+          normalizePref(document.documentElement.getAttribute('data-theme-preference'));
+
+        const applyPreference = (pref, persist) => {
+          const normalized = normalizePref(pref);
+          const theme = resolveTheme(normalized);
           document.documentElement.setAttribute('data-theme', theme);
-          document.documentElement.style.colorScheme = theme === 'torn-newsprint' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme-preference', normalized);
+          document.documentElement.style.colorScheme =
+            theme === 'torn-newsprint' ? 'light' : 'dark';
           if (persist) {
             try {
-              window.localStorage.setItem(STORAGE_KEY, theme);
+              window.localStorage.setItem(STORAGE_KEY, normalized);
             } catch {
               // Storage unavailable; keep in-memory theme switch.
             }
           }
-          syncButton(theme);
-          window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: { theme } }));
+          syncControls(normalized);
+          window.dispatchEvent(
+            new CustomEvent(EVENT_NAME, { detail: { theme, preference: normalized } }),
+          );
         };
 
-        syncButton(currentTheme());
+        syncControls(currentPref());
 
-        button.addEventListener('click', () => {
-          const next = currentTheme() === 'torn-noir' ? 'torn-newsprint' : 'torn-noir';
-          apply(next, true);
+        for (const btn of modeButtons) {
+          btn.addEventListener('click', () => {
+            const nextMode = btn.getAttribute('data-theme-mode');
+            if (nextMode) {
+              applyPreference(nextMode, true);
+            }
+          });
+        }
+
+        const handleSystemChange = () => {
+          if (currentPref() === 'system') {
+            applyPreference('system', false);
+          }
+        };
+
+        if (mediaQuery && typeof mediaQuery.addEventListener === 'function') {
+          mediaQuery.addEventListener('change', handleSystemChange);
+        }
+
+        window.addEventListener('storage', (event) => {
+          if (event.key === STORAGE_KEY) {
+            applyPreference(event.newValue, false);
+          }
         });
 
         window.addEventListener(EVENT_NAME, (event) => {
-          const detailTheme = event && event.detail && event.detail.theme;
-          if (detailTheme === 'torn-noir' || detailTheme === 'torn-newsprint') {
-            syncButton(detailTheme);
+          const detail = event && event.detail;
+          if (!detail) return;
+          if (detail.preference) {
+            syncControls(normalizePref(detail.preference));
+          } else if (detail.theme === 'torn-noir' || detail.theme === 'torn-newsprint') {
+            syncControls(normalizePref(detail.theme));
           }
         });
+
+        const navToggle = document.getElementById('mobile-nav-toggle');
+        const navList = document.getElementById('site-nav-links');
+        if (navToggle && navList) {
+          const openIcon = navToggle.querySelector('[data-nav-icon="open"]');
+          const closeIcon = navToggle.querySelector('[data-nav-icon="close"]');
+
+          const setMenuOpen = (open) => {
+            navToggle.setAttribute('aria-expanded', String(open));
+            navList.setAttribute('data-open', String(open));
+            if (openIcon) openIcon.classList.toggle('hidden', open);
+            if (closeIcon) closeIcon.classList.toggle('hidden', !open);
+          };
+
+          navToggle.addEventListener('click', () => {
+            const isOpen = navToggle.getAttribute('aria-expanded') === 'true';
+            setMenuOpen(!isOpen);
+          });
+
+          document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && navToggle.getAttribute('aria-expanded') === 'true') {
+              setMenuOpen(false);
+              navToggle.focus();
+            }
+          });
+        }
       })();
     </script>
   </body>
