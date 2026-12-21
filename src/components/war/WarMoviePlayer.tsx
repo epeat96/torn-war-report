@@ -87,6 +87,9 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
 
   // Accessibility & refs
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenSupported, setFullscreenSupported] = useState(true);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<WarMovieAudioEngine | null>(null);
   const recorderRef = useRef<WarMovieRecorderHandle | null>(null);
@@ -100,15 +103,39 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
   isPlayingRef.current = isPlaying;
   isRecordingRef.current = isRecording;
 
-  // Detect browser recording capability and reduced motion preference on mount
+  // Detect browser recording capability, fullscreen support, and reduced motion preference on mount
   useEffect(() => {
     setRecordingSupported(isWarMovieRecordingSupported());
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      setReducedMotion(mq.matches);
-      const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-      mq.addEventListener?.('change', onChange);
-      return () => mq.removeEventListener?.('change', onChange);
+    if (typeof document !== 'undefined') {
+      const docEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      setFullscreenSupported(
+        Boolean(docEl.requestFullscreen || docEl.webkitRequestFullscreen),
+      );
+      const syncFullscreen = () => {
+        const doc = document as Document & { webkitFullscreenElement?: Element | null };
+        const activeEl = doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+        setIsFullscreen(Boolean(activeEl && activeEl === stageRef.current));
+      };
+      document.addEventListener('fullscreenchange', syncFullscreen);
+      document.addEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+      syncFullscreen();
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+        setReducedMotion(mq.matches);
+        const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+        mq.addEventListener?.('change', onChange);
+        return () => {
+          document.removeEventListener('fullscreenchange', syncFullscreen);
+          document.removeEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+          mq.removeEventListener?.('change', onChange);
+        };
+      }
+      return () => {
+        document.removeEventListener('fullscreenchange', syncFullscreen);
+        document.removeEventListener('webkitfullscreenchange', syncFullscreen as EventListener);
+      };
     }
     return undefined;
   }, []);
@@ -325,6 +352,34 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
     setRecordingStatus('Recording cancelled.');
   };
 
+  const handleToggleFullscreen = async () => {
+    if (typeof document === 'undefined' || !stageRef.current) return;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const stageEl = stageRef.current as HTMLDivElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+
+    try {
+      const activeEl = doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+      if (activeEl) {
+        if (doc.exitFullscreen) {
+          await doc.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      } else if (stageEl.requestFullscreen) {
+        await stageEl.requestFullscreen();
+      } else if (stageEl.webkitRequestFullscreen) {
+        await stageEl.webkitRequestFullscreen();
+      }
+    } catch {
+      // Browser declined fullscreen request (e.g., restricted iframe); fail silently.
+    }
+  };
+
   const currentFrame: WarMovieFrameState | null = useMemo(
     () => (reel ? sampleWarMovieFrame(reel, currentTimeSec) : null),
     [reel, currentTimeSec],
@@ -440,19 +495,55 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
       </div>
 
       {/* 16:9 Sepia Silent-Cinema Stage */}
-      <div className="relative bg-[#120d08] border-2 border-[var(--theme-border)] overflow-hidden">
+      <div
+        ref={stageRef}
+        className={`relative bg-[#120d08] border-2 border-[var(--theme-border)] overflow-hidden ${
+          isFullscreen ? 'flex items-center justify-center w-screen h-screen border-0' : ''
+        }`}
+      >
         <canvas
           ref={canvasRef}
           width={qualityPreset.width}
           height={qualityPreset.height}
           aria-label={`Silent sepia war movie for ${reel.ourFactionName} versus ${reel.opposingFactionName}`}
-          className="w-full h-auto block aspect-video"
+          className={
+            isFullscreen
+              ? 'max-w-full max-h-full w-auto h-auto aspect-video block'
+              : 'w-full h-auto block aspect-video'
+          }
         />
 
         {isRecording && (
           <div className="absolute top-3 right-3 inline-flex items-center gap-2 px-2.5 py-1 bg-[#120d08]/90 border border-error text-error text-xs ledger-num font-semibold">
             <span className="inline-block w-2 h-2 rounded-full bg-error animate-pulse" aria-hidden="true" />
             <span>REC {Math.round((currentTimeSec / Math.max(0.1, reel.totalDurationSec)) * 100)}%</span>
+          </div>
+        )}
+
+        {isFullscreen && (
+          <div className="absolute bottom-4 right-4 flex items-center gap-2 bg-[#120d08]/85 border border-[#c8a66e]/60 p-1.5">
+            <button
+              type="button"
+              disabled={isRecording}
+              onClick={() => void handleTogglePlay()}
+              className={`btn btn-xs btn-primary min-h-9 ${tableControlFocus}`}
+            >
+              {isPlaying ? '❚❚ Pause' : '▶ Play'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMuted(prev => !prev)}
+              className={`btn btn-xs ${muted ? 'btn-warning' : 'btn-outline'} min-h-9 ${tableControlFocus}`}
+            >
+              {muted ? 'Unmute' : 'Mute'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleToggleFullscreen()}
+              className={`btn btn-xs btn-outline min-h-9 ${tableControlFocus}`}
+            >
+              Exit Fullscreen
+            </button>
           </div>
         )}
 
@@ -597,6 +688,17 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
             >
               {muted ? 'Unmute' : 'Mute'}
             </button>
+
+            {fullscreenSupported && (
+              <button
+                type="button"
+                aria-pressed={isFullscreen}
+                onClick={() => void handleToggleFullscreen()}
+                className={`btn btn-xs btn-outline min-h-9 ${tableControlFocus}`}
+              >
+                {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+              </button>
+            )}
           </div>
         </div>
 

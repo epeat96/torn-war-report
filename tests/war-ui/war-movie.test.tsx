@@ -201,6 +201,7 @@ test('WarMoviePlayer renders 1080p sepia cinema stage, controls, transcript, and
   assert.match(html, /Projector/);
   assert.match(html, /Ragtime Piano/);
   assert.match(html, /Mute/);
+  assert.match(html, /Fullscreen/);
   assert.match(html, /Accessible Reel Transcript/);
   assert.match(html, /Work With Sounds/);
   assert.match(html, /Scott Joplin/);
