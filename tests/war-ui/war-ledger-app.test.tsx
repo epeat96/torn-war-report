@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   WarLedgerApp,
+  WAR_REPORT_TABS,
   buildPayoutRosterFromReport,
   recomputeWarReport,
   summarizeReportKpis,
   toScoringConfig,
   type RawWarDataset,
+  type WarReportTabId,
 } from '../../src/components/war/WarLedgerApp';
 import type { ReportData } from '../../src/components/war/types';
 import {
@@ -235,6 +237,41 @@ function makeSampleRawDataset(): RawWarDataset {
   };
 }
 
+function assertTabSelectionState(html: string, activeTab: WarReportTabId) {
+  assert.match(html, /role="tablist"[^>]*aria-label="War report sections"/);
+
+  for (const tab of WAR_REPORT_TABS) {
+    const isActive = tab.id === activeTab;
+    const tabButtonRegex = new RegExp(
+      `<button[^>]*role="tab"[^>]*id="tab-${tab.id}"[^>]*aria-selected="${isActive}"[^>]*aria-controls="panel-${tab.id}"[^>]*tabindex="${isActive ? '0' : '-1'}"`,
+    );
+    assert.match(
+      html,
+      tabButtonRegex,
+      `Expected tab-${tab.id} to have aria-selected="${isActive}" and tabindex="${isActive ? '0' : '-1'}"`,
+    );
+
+    if (isActive) {
+      assert.match(
+        html,
+        new RegExp(`id="tab-${tab.id}"[^>]*class="[^"]*min-h-11[^"]*bg-primary text-primary-content font-bold`),
+        `Expected active tab-${tab.id} to include high-contrast styling and >= 44px touch target`,
+      );
+      assert.match(
+        html,
+        new RegExp(`role="tabpanel"[^>]*id="panel-${tab.id}"[^>]*aria-labelledby="tab-${tab.id}"[^>]*tabindex="0"`),
+        `Expected active panel-${tab.id} to render with proper WAI-ARIA tabpanel attributes`,
+      );
+    } else {
+      assert.doesNotMatch(
+        html,
+        new RegExp(`id="panel-${tab.id}"`),
+        `Expected inactive panel-${tab.id} to be omitted when ${activeTab} is active`,
+      );
+    }
+  }
+}
+
 test('initial disconnected Wire Desk renders API connect form, remember-key toggle, offline JSON import, and privacy drawer safely in SSR', () => {
   const html = renderToStaticMarkup(<WarLedgerApp initialPrivacyOpen />);
 
@@ -246,18 +283,25 @@ test('initial disconnected Wire Desk renders API connect form, remember-key togg
   assert.match(html, /In-memory/);
   assert.match(html, /Clear all local data/i);
   assert.doesNotMatch(html, /Noir Syndicate vs\. Velvet Ledger/);
+  assert.doesNotMatch(html, /role="tablist"/);
 });
 
-test('rendering WarLedgerApp with an imported JSON snapshot displays KPIs, Discord Dispatch, CSV/JSON exports, all 5 sections, tables, scoring, and local payouts', () => {
+test('default overview tab renders matchup banner above accessible tablist, KPIs, exports, and awards while omitting inactive panels', () => {
   const snapshot = makeSampleSnapshot(2);
   // Exercise snapshot JSON serialization & parsing round-trip before rendering
   const roundTripped = parseReportSnapshot(serializeReportSnapshot(snapshot));
   const html = renderToStaticMarkup(<WarLedgerApp initialSnapshot={roundTripped} />);
 
-  // Headline & status stamps
-  assert.match(html, /Noir Syndicate vs\. Velvet Ledger/);
+  // Compact matchup banner appears above the tablist
+  const headlineIndex = html.indexOf('Noir Syndicate vs. Velvet Ledger');
+  const tablistIndex = html.indexOf('role="tablist"');
+  assert.ok(headlineIndex >= 0 && tablistIndex > headlineIndex, 'Expected matchup headline above tablist');
+
   assert.match(html, /War #44812/);
   assert.match(html, /SNAPSHOT/);
+
+  // Accessible tab semantics: overview active by default, other 4 panels omitted
+  assertTabSelectionState(html, 'overview');
 
   // Front-page 6-tile KPI grid & KpiTile explainer
   assert.match(html, /War Wins/);
@@ -269,28 +313,59 @@ test('rendering WarLedgerApp with an imported JSON snapshot displays KPIs, Disco
   assert.doesNotMatch(html, /Effective Shares/);
   assert.match(html, /How scores work/);
 
-  // Export toolbar
+  // Export toolbar & War Awards
   assert.match(html, /Copy Discord Dispatch/);
   assert.match(html, /Export Attacks CSV/);
   assert.match(html, /Export Revives CSV/);
   assert.match(html, /Export JSON Snapshot/);
+  assert.match(html, /Front-Page War Awards/);
 
-  // Sticky section nav & all 5 target section IDs
-  assert.match(html, /id="section-overview"/);
-  assert.match(html, /id="section-attacks"/);
-  assert.match(html, /id="section-revives"/);
-  assert.match(html, /id="section-scoring"/);
-  assert.match(html, /id="section-payouts"/);
+  // Inactive tab contents are not stacked below overview
+  assert.doesNotMatch(html, /Show charts/);
+  assert.doesNotMatch(html, /Hospital &amp; Revives Report/);
+  assert.doesNotMatch(html, /War Payouts/);
+});
 
-  // Embedded child sections
-  assert.match(html, /Show charts/);
-  assert.match(html, /Vesper/);
-  assert.match(html, /Marlowe/);
-  assert.match(html, /Hospital &amp; Revives Report/);
-  assert.match(html, /Scoring Rules/);
-  assert.match(html, /Warlord/);
-  assert.match(html, /Enforcer/);
-  assert.match(html, /War Payouts/);
+test('switching tabs renders only the corresponding panel (charts, attacks, revives, payouts) while keeping headline banner and hydrated payout state', () => {
+  const snapshot = parseReportSnapshot(serializeReportSnapshot(makeSampleSnapshot(2)));
+
+  // Charts tab
+  const chartsHtml = renderToStaticMarkup(<WarLedgerApp initialSnapshot={snapshot} initialTab="charts" />);
+  assert.match(chartsHtml, /Noir Syndicate vs\. Velvet Ledger/);
+  assertTabSelectionState(chartsHtml, 'charts');
+  assert.match(chartsHtml, /War Charts/);
+  assert.match(chartsHtml, /Show charts/);
+  assert.doesNotMatch(chartsHtml, /Copy Discord Dispatch/);
+  assert.doesNotMatch(chartsHtml, /War Payouts/);
+
+  // Attacks & Assists tab
+  const attacksHtml = renderToStaticMarkup(<WarLedgerApp initialSnapshot={snapshot} initialTab="attacks" />);
+  assert.match(attacksHtml, /Noir Syndicate vs\. Velvet Ledger/);
+  assertTabSelectionState(attacksHtml, 'attacks');
+  assert.match(attacksHtml, /Vesper/);
+  assert.match(attacksHtml, /Marlowe/);
+  assert.doesNotMatch(attacksHtml, /Show charts/);
+  assert.doesNotMatch(attacksHtml, /War Payouts/);
+
+  // Revives tab
+  const revivesHtml = renderToStaticMarkup(<WarLedgerApp initialSnapshot={snapshot} initialTab="revives" />);
+  assert.match(revivesHtml, /Noir Syndicate vs\. Velvet Ledger/);
+  assertTabSelectionState(revivesHtml, 'revives');
+  assert.match(revivesHtml, /Hospital &amp; Revives Report/);
+  assert.doesNotMatch(revivesHtml, /Show charts/);
+  assert.doesNotMatch(revivesHtml, /War Payouts/);
+
+  // Payouts tab (includes LocalPayoutSection hydrated with snapshot payoutState + collapsible Scoring Rules)
+  const payoutsHtml = renderToStaticMarkup(<WarLedgerApp initialSnapshot={snapshot} initialTab="payouts" />);
+  assert.match(payoutsHtml, /Noir Syndicate vs\. Velvet Ledger/);
+  assertTabSelectionState(payoutsHtml, 'payouts');
+  assert.match(payoutsHtml, /War Payouts/);
+  assert.match(payoutsHtml, /value="10,000,000"/);
+  assert.match(payoutsHtml, /1 \/ 2 paid/);
+  assert.match(payoutsHtml, /Scoring Rules/);
+  assert.doesNotMatch(payoutsHtml, /Share Tiers/);
+  assert.doesNotMatch(payoutsHtml, /Show charts/);
+  assert.doesNotMatch(payoutsHtml, /Hospital &amp; Revives Report/);
 });
 
 test('large rosters render numbered Copy Part 1/N buttons for Discord 2,000-char chunking', () => {
@@ -302,16 +377,21 @@ test('large rosters render numbered Copy Part 1/N buttons for Discord 2,000-char
   assert.match(html, /each ≤ 2,000 chars/);
 });
 
-test('live raw war dataset renders LIVE stamp, live assist classification, and Victory/Defeat accolades preview toggle', () => {
+test('live raw war dataset renders LIVE stamp, live assist classification, accolades preview toggle, and payout roster on payouts tab', () => {
   const rawDataset = makeSampleRawDataset();
-  const html = renderToStaticMarkup(<WarLedgerApp initialRawData={rawDataset} />);
+  const overviewHtml = renderToStaticMarkup(<WarLedgerApp initialRawData={rawDataset} />);
 
-  assert.match(html, /Shadow Press vs\. Iron Alibi/);
-  assert.match(html, /dispatch-stamp dispatch-stamp-solid[^>]*>LIVE</);
-  assert.match(html, /Victory Preview/);
-  assert.match(html, /Defeat Preview/);
-  assert.match(html, /Quartermaster/);
-  assert.match(html, /Striker/);
+  assert.match(overviewHtml, /Shadow Press vs\. Iron Alibi/);
+  assert.match(overviewHtml, /dispatch-stamp dispatch-stamp-solid[^>]*>LIVE</);
+  assert.match(overviewHtml, /Victory Preview/);
+  assert.match(overviewHtml, /Defeat Preview/);
+
+  const payoutsHtml = renderToStaticMarkup(<WarLedgerApp initialRawData={rawDataset} initialTab="payouts" />);
+  assertTabSelectionState(payoutsHtml, 'payouts');
+  assert.match(payoutsHtml, /Corvo/);
+  assert.match(payoutsHtml, /Sable/);
+  assert.match(payoutsHtml, /Scoring Rules/);
+  assert.doesNotMatch(payoutsHtml, /Share Tiers|Rank Minimum/);
 });
 
 test('recomputeWarReport recalculates valid scores, KPIs, and payout roster immediately when ScoringConfig changes', () => {
