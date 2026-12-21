@@ -52,6 +52,7 @@ import {
   extractSharePayloadFromHash,
   type ShareablePayoutSnapshot,
 } from '../../lib/share-snapshot';
+import { loadWhereItAllStartedMovie } from '../../lib/easter-egg-where-it-all-started';
 import {
   decodeWarMovieDataPayload,
   extractMovieDataFromHash,
@@ -662,6 +663,29 @@ export function WarLedgerApp({
     let cancelled = false;
     const tryDecodeSpecialHash = (): boolean => {
       const normalizedHash = window.location.hash.trim().toLowerCase();
+      if (
+        normalizedHash === '#where-all-started' ||
+        normalizedHash === '#where-it-all-started'
+      ) {
+        setSharedMovieError(null);
+        setSharedSnapshot(null);
+        void loadWhereItAllStartedMovie()
+          .then(decoded => {
+            if (!cancelled) {
+              setSharedMovie(decoded);
+            }
+          })
+          .catch(err => {
+            if (!cancelled) {
+              setSharedMovie(null);
+              setSharedMovieError(
+                err instanceof Error ? err.message : 'Could not open this archive reel.',
+              );
+            }
+          });
+        return true;
+      }
+
       if (normalizedHash === '#demo=24k' || normalizedHash === '#demo=diamond24k') {
         const mockInput = createDiamond24kMockWarMovieInput();
         setSharedMovieError(null);

@@ -51,6 +51,21 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.7',
+    date: '2026-12-21',
+    headline: 'A Secret Reel in the Pressroom Vault',
+    summary:
+      'Tucked a hidden classic war screening deep in the archive vault for curious readers who know where it all started.',
+    entries: [
+      {
+        category: 'new',
+        title: 'Hidden Archive Screening Reel',
+        summary:
+          'Added a secret silent-cinema archive screening you can watch anytime with no Torn API key—if you know where to look.',
+      },
+    ],
+  },
+  {
     version: '0.3.6',
     date: '2026-12-21',
     headline: 'Smoother War Movie Playback & Clear 1-to-10 Minute Length Presets',

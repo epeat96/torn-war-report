@@ -5,6 +5,10 @@ import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WarMoviePlayer } from '../../src/components/war/WarMoviePlayer';
 import {
+  loadWhereItAllStartedMovie,
+  WHERE_IT_ALL_STARTED_PAYLOAD,
+} from '../../src/lib/easter-egg-where-it-all-started';
+import {
   getMovieExtensionForMime,
   sanitizeMovieFilename,
   WAR_MOVIE_QUALITY_PRESETS,
@@ -568,4 +572,23 @@ test('buildShareableWarMovieLinks fits 1,000-hit wars 100% lossless in a single 
   assert.equal(theaterHighlights.winnerSide, war1000.winnerSide);
   assert.ok(Math.abs(theaterHighlights.finalOurScore - war1000.finalOurScore) < 3);
   assert.ok(Math.abs(theaterHighlights.finalTheirScore - war1000.finalTheirScore) < 3);
+});
+
+test('where-all-started easter egg decodes full Rosharan Alliance vs Unsupervised Adults archive reel', async () => {
+  assert.ok(WHERE_IT_ALL_STARTED_PAYLOAD.startsWith('M3.'));
+  const decoded = await loadWhereItAllStartedMovie();
+  assert.equal(decoded.isHighlightsEdition, false);
+  assert.equal(decoded.includedHitCount, 551);
+  assert.equal(decoded.originalHitCount, 551);
+
+  const reel = buildReelFromDecodedMovie(decoded);
+  assert.equal(reel.ourFactionName, 'Rosharan Alliance');
+  assert.equal(reel.opposingFactionName, 'Unsupervised Adults');
+  assert.equal(reel.warId, 44445);
+  assert.equal(reel.totalWarHits, 551);
+  assert.equal(reel.winnerSide, 'ours');
+  assert.equal(reel.winnerName, 'Rosharan Alliance');
+  assert.equal(reel.finalOurScore, 2447.5);
+  assert.equal(reel.finalTheirScore, 768.6);
+  assert.doesNotMatch(JSON.stringify(decoded.movieInput), /Dark Covenant|Hotel Coalition/i);
 });

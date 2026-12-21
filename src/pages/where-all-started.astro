@@ -1,0 +1,13 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { WhereAllStartedPage } from '../components/war/WhereAllStartedPage';
+
+const baseUrl = import.meta.env.BASE_URL;
+---
+
+<BaseLayout
+  title="Where It All Started"
+  description="Hidden archive screening of Rosharan Alliance vs. Unsupervised Adults on The Torn Pages."
+>
+  <WhereAllStartedPage client:load baseUrl={baseUrl} />
+</BaseLayout>
