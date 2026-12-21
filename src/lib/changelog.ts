@@ -51,6 +51,21 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.11',
+    date: '2026-12-21',
+    headline: 'Donation Item Message Commands for Shout-Outs, Gifts & Anonymity',
+    summary:
+      'Added a clear message command guide on Support / Donate and the Patrons’ Honor Roll so Xanax supporters can add a shout-out, credit a friend, or stay anonymous automatically.',
+    entries: [
+      {
+        category: 'new',
+        title: 'Supported Xanax Item Message Commands',
+        summary:
+          'When sending Xanax directly to Epeat [3633222], you can now include "shoutout <your text>" (up to 60 characters) to print a short faction or personal shout-out, "anon" to stay off the public Honor Roll, or "gift <playerId>" to credit another Torn player.',
+      },
+    ],
+  },
+  {
     version: '0.3.10',
     date: '2026-12-21',
     headline: 'Automatic Patrons’ Honor Roll Refreshes on Every Edition',

@@ -98,9 +98,9 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
               >
                 Patrons&apos; Honor Roll
               </a>{' '}
-              with a link to their Torn profile and cumulative Xanax tally. Prefer to back the
-              paper quietly from the shadows? Simply include the word &ldquo;anonymous&rdquo; in
-              your Torn item message and your name will stay out of print.
+              with a link to their Torn profile and total Xanax count. Send Xanax directly (no
+              trades or parcels—bulk sends are fine) and use the optional message commands below to
+              add a shout-out, gift credit to a friend, or stay anonymous.
             </p>
           </section>
 
@@ -125,6 +125,78 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
             </p>
           </section>
         </div>
+
+        <section class="news-clipping space-y-3" aria-labelledby="message-commands-heading">
+          <div class="space-y-1 border-b border-[var(--theme-border)] pb-2">
+            <h2
+              id="message-commands-heading"
+              class="text-lg font-bold text-[var(--theme-text-body)]"
+            >
+              How to Send &amp; Optional Item Message Commands
+            </h2>
+            <p class="text-xs theme-text-muted">
+              Send <strong>Xanax</strong> directly to{' '}
+              <strong>{CREATOR_NAME} [{CREATOR_TORN_ID}]</strong> (bulk sends allowed; please
+              don&apos;t use trades or parcels). Leave the message blank to list yourself normally,
+              or type one of these exact commands in the Torn item message box:
+            </p>
+          </div>
+
+          <dl class="divide-y divide-dotted divide-[var(--theme-separator)] text-sm">
+            <div class="py-2.5 space-y-1">
+              <dt class="flex flex-wrap items-center gap-2">
+                <code class="ledger-num font-bold px-1.5 py-0.5 bg-base-200 border border-[var(--theme-border)] text-xs text-[var(--theme-text-body)]">
+                  shoutout &lt;your text&gt;
+                </code>
+                <span class="news-byline">Add a faction or personal shout-out</span>
+              </dt>
+              <dd class="text-xs theme-text-muted leading-relaxed">
+                Prints a short message (up to 60 characters, no web links) right under your name on
+                the Honor Roll. Sending a new shout-out later updates it.
+                <span class="block mt-1 text-[var(--theme-text-body)]">
+                  Example:{' '}
+                  <code class="ledger-num font-semibold">shoutout Go Rosharan Alliance!</code>
+                </span>
+              </dd>
+            </div>
+
+            <div class="py-2.5 space-y-1">
+              <dt class="flex flex-wrap items-center gap-2">
+                <code class="ledger-num font-bold px-1.5 py-0.5 bg-base-200 border border-[var(--theme-border)] text-xs text-[var(--theme-text-body)]">
+                  anon
+                </code>
+                <span class="news-byline">Stay off the Honor Roll</span>
+              </dt>
+              <dd class="text-xs theme-text-muted leading-relaxed">
+                Keeps this donation completely private so your name is not printed on the Honor Roll
+                (Torn&apos;s built-in Anonymous checkbox also works).
+                <span class="block mt-1 text-[var(--theme-text-body)]">
+                  Example: <code class="ledger-num font-semibold">anon</code>
+                </span>
+              </dd>
+            </div>
+
+            <div class="py-2.5 space-y-1">
+              <dt class="flex flex-wrap items-center gap-2">
+                <code class="ledger-num font-bold px-1.5 py-0.5 bg-base-200 border border-[var(--theme-border)] text-xs text-[var(--theme-text-body)]">
+                  gift &lt;playerId&gt;
+                </code>
+                <span class="news-byline">Credit another player</span>
+              </dt>
+              <dd class="text-xs theme-text-muted leading-relaxed">
+                Credits the Xanax tally on the Honor Roll to another Torn player ID instead of you.
+                You can also add <code class="ledger-num font-semibold">shoutout</code> right after
+                the player ID.
+                <span class="block mt-1 text-[var(--theme-text-body)]">
+                  Example:{' '}
+                  <code class="ledger-num font-semibold">
+                    gift 3416165 shoutout Best war caller!
+                  </code>
+                </span>
+              </dd>
+            </div>
+          </dl>
+        </section>
 
         <p class="news-endmark" aria-hidden="true">30</p>
       </div>

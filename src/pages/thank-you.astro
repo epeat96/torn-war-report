@@ -155,15 +155,37 @@ const topPatron = rankedDonators[0] ?? null;
 
         {/* Right 4 columns: Editorial Rules & Support Box */}
         <aside class="lg:col-span-4 news-column-rule-left space-y-5 min-w-0">
-          <section class="space-y-2">
+          <section class="space-y-2.5">
             <h2 class="text-lg font-bold pb-1.5 border-b border-[var(--theme-border)] text-[var(--theme-text-body)]">
               How the Roll Is Kept
             </h2>
             <p class="theme-prose text-sm text-[var(--theme-text-body)] leading-relaxed">
-              Patrons are ordered by cumulative Xanax sent to {CREATOR_NAME} [{CREATOR_TORN_ID}],
-              with ties broken alphabetically by Torn name. Want a short faction shout-out or prefer
-              to remain anonymous? Mention it in your Torn item message.
+              Patrons are ordered by total Xanax sent directly to {CREATOR_NAME} [{CREATOR_TORN_ID}]
+              (no trades or parcels), with ties broken alphabetically. Use these optional commands in
+              your Torn item message:
             </p>
+            <ul class="space-y-1.5 text-xs theme-text-muted">
+              <li>
+                <code class="ledger-num font-bold text-[var(--theme-text-body)]">
+                  shoutout &lt;text&gt;
+                </code>{' '}
+                — prints a short shout-out (up to 60 chars, no links) under your name.
+              </li>
+              <li>
+                <code class="ledger-num font-bold text-[var(--theme-text-body)]">anon</code> — keeps
+                that send off the public Honor Roll.
+              </li>
+              <li>
+                <code class="ledger-num font-bold text-[var(--theme-text-body)]">
+                  gift &lt;playerId&gt;
+                </code>{' '}
+                — credits another Torn player ID (optionally followed by{' '}
+                <code class="ledger-num font-semibold text-[var(--theme-text-body)]">
+                  shoutout &lt;text&gt;
+                </code>
+                ).
+              </li>
+            </ul>
           </section>
 
           <hr class="broadsheet-rule" />
@@ -219,9 +241,11 @@ const topPatron = rankedDonators[0] ?? null;
 
             <p>
               The earliest backers will be immortalized right here as Founding Patrons of The Torn
-              Pages—complete with a direct link to their Torn profile, their cumulative Xanax tally,
-              and an optional faction shout-out. Readers who prefer anonymity need only include
-              &ldquo;anonymous&rdquo; in their delivery note.
+              Pages—complete with a direct link to their Torn profile, their total Xanax tally, and
+              an optional shout-out using{' '}
+              <code class="ledger-num font-semibold">shoutout &lt;text&gt;</code>,{' '}
+              <code class="ledger-num font-semibold">gift &lt;playerId&gt;</code>, or{' '}
+              <code class="ledger-num font-semibold">anon</code> in the Torn item message.
             </p>
           </div>
 

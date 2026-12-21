@@ -5,11 +5,14 @@ import { join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
 import {
   DEFAULT_OUT_PATH,
+  MAX_SHOUTOUT_LENGTH,
   createEmptyDonatorsData,
   extractXanaxDonationFromLog,
   normalizeLogResponse,
   parseCliArgs,
+  parseDonationMessage,
   runCli,
+  sanitizeShoutoutText,
   syncDonators,
 } from '../../scripts/sync-donators.mjs';
 
@@ -480,6 +483,117 @@ describe('incremental sync, pagination, cache-first names, and API key security'
     assert.equal(result.data.donators.length, 1);
     assert.equal(result.data.donators[0].name, 'FreshPatron');
     assert.equal(result.data.donators[0].xanaxCount, 3);
+  });
+
+  test('parseDonationMessage & sanitizeShoutoutText parse shoutout, anon, and gift commands safely', () => {
+    assert.deepEqual(parseDonationMessage(''), {
+      isAnonymous: false,
+      giftTornId: null,
+      shoutout: null,
+    });
+    assert.deepEqual(parseDonationMessage('anon'), {
+      isAnonymous: true,
+      giftTornId: null,
+      shoutout: null,
+    });
+    assert.deepEqual(parseDonationMessage('Please keep me anonymous'), {
+      isAnonymous: true,
+      giftTornId: null,
+      shoutout: null,
+    });
+    assert.deepEqual(parseDonationMessage('shoutout Go Anonymous Heroes!'), {
+      isAnonymous: false,
+      giftTornId: null,
+      shoutout: 'Go Anonymous Heroes!',
+    });
+    assert.deepEqual(parseDonationMessage('gift 3416165'), {
+      isAnonymous: false,
+      giftTornId: 3416165,
+      shoutout: null,
+    });
+    assert.deepEqual(parseDonationMessage('gift [3416165] shoutout Best war caller!'), {
+      isAnonymous: false,
+      giftTornId: 3416165,
+      shoutout: 'Best war caller!',
+    });
+    assert.deepEqual(parseDonationMessage('gift 3416165 anon'), {
+      isAnonymous: true,
+      giftTornId: 3416165,
+      shoutout: null,
+    });
+
+    // Strips URLs, angle brackets, and clamps to MAX_SHOUTOUT_LENGTH
+    assert.equal(
+      sanitizeShoutoutText('Visit https://evil.example <script>Go Team!</script>'),
+      'Visit script Go Team! /script',
+    );
+    const veryLong = 'A'.repeat(120);
+    assert.equal(sanitizeShoutoutText(veryLong)?.length, MAX_SHOUTOUT_LENGTH);
+  });
+
+  test('syncDonators applies shoutout notes chronologically, credits gift <playerId>, and skips anon messages', async () => {
+    const fetchImpl = asFetch(async (url) => {
+      if (url.includes('/user/log')) {
+        return jsonResponse({
+          log: [
+            // Newer shoutout from 111 (sent in reverse chronological order like Torn API)
+            {
+              id: 'log_new_shout',
+              timestamp: 1797820000,
+              log: 4103,
+              data: { sender: 111, item: 206, qty: 2, message: 'shoutout Second shoutout wins!' },
+            },
+            // Gift from 111 to 222 with shoutout
+            {
+              id: 'log_gift',
+              timestamp: 1797815000,
+              log: 4103,
+              data: { sender: 111, item: 206, qty: 4, message: 'gift 222 shoutout For our leader' },
+            },
+            // Anonymous command from 333 (must be excluded)
+            {
+              id: 'log_anon',
+              timestamp: 1797814000,
+              log: 4103,
+              data: { sender: 333, item: 206, qty: 10, message: 'anon' },
+            },
+            // Earlier shoutout from 111
+            {
+              id: 'log_old_shout',
+              timestamp: 1797812000,
+              log: 4103,
+              data: { sender: 111, item: 206, qty: 1, message: 'shoutout First shoutout' },
+            },
+          ],
+        });
+      }
+      if (url.includes('/user/111/basic')) {
+        return jsonResponse({ profile: { id: 111, name: 'SenderOne' } });
+      }
+      if (url.includes('/user/222/basic')) {
+        return jsonResponse({ profile: { id: 222, name: 'GiftedLeader' } });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const result = await syncDonators({
+      apiKey: 'TEST_KEY',
+      existingData: createEmptyDonatorsData(),
+      nowUnixSeconds: 1797830000,
+      fetchImpl,
+      sleep: NOOP_SLEEP,
+    });
+
+    assert.equal(result.data.donators.length, 2);
+    assert.equal(result.data.donators[0].tornId, 222);
+    assert.equal(result.data.donators[0].name, 'GiftedLeader');
+    assert.equal(result.data.donators[0].xanaxCount, 4);
+    assert.equal(result.data.donators[0].note, 'For our leader');
+
+    assert.equal(result.data.donators[1].tornId, 111);
+    assert.equal(result.data.donators[1].name, 'SenderOne');
+    assert.equal(result.data.donators[1].xanaxCount, 3);
+    assert.equal(result.data.donators[1].note, 'Second shoutout wins!');
   });
 
   test('runCli supports --dry-run (no disk writes), file writes, --limit, and --refresh-names', async () => {

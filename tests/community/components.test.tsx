@@ -41,7 +41,7 @@ describe('community React components', () => {
 });
 
 describe('community Astro pages', () => {
-  test('donate.astro includes Torn profile CTA, CopyPlayerIdButton, and /thank-you callout', () => {
+  test('donate.astro includes Torn profile CTA, CopyPlayerIdButton, message commands, and /thank-you callout', () => {
     const src = readFileSync(resolve(ROOT, 'src/pages/donate.astro'), 'utf8');
     assert.match(src, /CREATOR_TORN_PROFILE_URL/);
     assert.match(src, /target="_blank"/);
@@ -49,6 +49,9 @@ describe('community Astro pages', () => {
     assert.match(src, /CopyPlayerIdButton/);
     assert.match(src, /\/thank-you/);
     assert.match(src, /Xanax/);
+    assert.match(src, /shoutout &lt;your text&gt;/);
+    assert.match(src, /gift &lt;playerId&gt;/);
+    assert.match(src, />anon</);
   });
 
   test('thank-you.astro consumes src/lib/donators.ts and renders empty founding-supporters state cleanly', () => {

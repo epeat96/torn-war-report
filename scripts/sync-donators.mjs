@@ -342,6 +342,84 @@ function parsePositiveId(value) {
   return null;
 }
 
+export const MAX_SHOUTOUT_LENGTH = 60;
+
+/**
+ * Sanitizes a donor's shout-out note: strips URLs, angle brackets, and control chars,
+ * collapses whitespace, and caps length to MAX_SHOUTOUT_LENGTH characters.
+ */
+export function sanitizeShoutoutText(raw) {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+    .replace(/https?:\/\/\S+|www\.\S+/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return null;
+  if (cleaned.length <= MAX_SHOUTOUT_LENGTH) return cleaned;
+  return cleaned.slice(0, MAX_SHOUTOUT_LENGTH).trim();
+}
+
+/**
+ * Parses structured commands from a Torn item-send message:
+ *   - `anon` / `anonymous`                   -> exclude donation from public Honor Roll
+ *   - `shoutout <text>` (or `shout <text>`)  -> attach short shout-out (<= 60 chars)
+ *   - `gift <playerId>`                      -> credit donation to another Torn player ID
+ *   - `gift <playerId> shoutout <text>`      -> credit player ID + attach shout-out
+ */
+export function parseDonationMessage(rawMessage) {
+  const result = {
+    isAnonymous: false,
+    giftTornId: null,
+    shoutout: null,
+  };
+  if (typeof rawMessage !== 'string') return result;
+
+  const trimmed = rawMessage.trim();
+  if (!trimmed) return result;
+
+  // 1. Leading anonymous command (`anon` or `anonymous`)
+  if (/^(?:anon|anonymous)(?:\b|$)/i.test(trimmed)) {
+    result.isAnonymous = true;
+    return result;
+  }
+
+  // 2. Leading `gift <playerId>` with optional trailing `shoutout <text>` or `anon`
+  const giftMatch = trimmed.match(/^gift\s+#?\[?([1-9]\d*)\]?(?:\s+(.*))?$/i);
+  if (giftMatch) {
+    const parsedId = Number(giftMatch[1]);
+    if (Number.isSafeInteger(parsedId) && parsedId > 0) {
+      result.giftTornId = parsedId;
+    }
+    const rest = (giftMatch[2] ?? '').trim();
+    if (rest) {
+      if (/^(?:anon|anonymous)(?:\b|$)/i.test(rest)) {
+        result.isAnonymous = true;
+        return result;
+      }
+      const nestedShout = rest.match(/^(?:shoutout|shout|note)[:\s]+(.+)$/i);
+      if (nestedShout) {
+        result.shoutout = sanitizeShoutoutText(nestedShout[1]);
+      }
+    }
+    return result;
+  }
+
+  // 3. Leading `shoutout <text>` (or `shout <text>` / `note <text>`)
+  const shoutMatch = trimmed.match(/^(?:shoutout|shout|note)[:\s]+(.+)$/i);
+  if (shoutMatch) {
+    result.shoutout = sanitizeShoutoutText(shoutMatch[1]);
+    return result;
+  }
+
+  // 4. Fallback for plain-English anonymous requests (e.g. "keep me anonymous")
+  if (/\b(?:anon|anonymous)\b/i.test(trimmed)) {
+    result.isAnonymous = true;
+  }
+
+  return result;
+}
+
 /**
  * Extracts a Xanax (item ID 206) donation from a normalized Torn log entry.
  * Returns null for non-receive logs, non-Xanax items, anonymous sends, or self sends.
@@ -364,10 +442,26 @@ export function extractXanaxDonationFromLog(entry, recipientId = DEFAULT_RECIPIE
     return null;
   }
 
-  const senderId = parsePositiveId(data.sender);
-  if (senderId === null || senderId === recipientId) {
+  const rawMessage =
+    typeof data.message === 'string'
+      ? data.message
+      : typeof data.note === 'string'
+        ? data.note
+        : '';
+  const parsedMessage = parseDonationMessage(rawMessage);
+  if (parsedMessage.isAnonymous) {
     return null;
   }
+
+  const originalSenderId = parsePositiveId(data.sender);
+  if (originalSenderId === null || originalSenderId === recipientId) {
+    return null;
+  }
+
+  const creditedSenderId =
+    parsedMessage.giftTornId !== null && parsedMessage.giftTornId !== recipientId
+      ? parsedMessage.giftTornId
+      : originalSenderId;
 
   let xanaxQty = 0;
   if (Array.isArray(data.items) && data.items.length > 0) {
@@ -395,9 +489,10 @@ export function extractXanaxDonationFromLog(entry, recipientId = DEFAULT_RECIPIE
 
   return {
     logId,
-    senderId,
+    senderId: creditedSenderId,
     xanaxQty,
     timestamp: Math.floor(timestamp),
+    ...(parsedMessage.shoutout ? { note: parsedMessage.shoutout } : {}),
   };
 }
 
@@ -739,7 +834,10 @@ export async function syncDonators({
   let newXanaxAdded = 0;
   let skippedDuplicateLogs = 0;
 
-  for (const logEntry of logs) {
+  // Process logs chronologically so newer shoutout commands cleanly supersede older ones.
+  const orderedLogs = [...logs].sort((a, b) => Number(a.timestamp ?? 0) - Number(b.timestamp ?? 0));
+
+  for (const logEntry of orderedLogs) {
     const ts = Number(logEntry.timestamp);
     if (Number.isFinite(ts) && ts > 0) {
       const floorTs = Math.floor(ts);
@@ -774,6 +872,9 @@ export async function syncDonators({
         current.lastDonatedAt !== undefined
           ? Math.max(current.lastDonatedAt, donation.timestamp)
           : donation.timestamp;
+      if (donation.note) {
+        current.note = donation.note;
+      }
     } else {
       const preserved = existingMetadata.get(donation.senderId) ?? {};
       donatorMap.set(donation.senderId, {
@@ -783,6 +884,7 @@ export async function syncDonators({
         firstDonatedAt: donation.timestamp,
         lastDonatedAt: donation.timestamp,
         ...preserved,
+        ...(donation.note ? { note: donation.note } : {}),
       });
     }
   }
