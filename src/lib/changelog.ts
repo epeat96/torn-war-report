@@ -51,6 +51,27 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.2',
+    date: '2026-12-21',
+    headline: 'Vintage Cinema Ticket QR Codes & v2 Columnar Binary #data Compression',
+    summary:
+      'Redesigned War Movie QR sharing as a downloadable 1920s Bijou Cinema admission ticket and replaced JSON payload encoding with a deduplicated columnar binary varint codec that shrinks #data links and fits far more hits into every QR code.',
+    entries: [
+      {
+        category: 'updated',
+        title: 'Deduplicated v2 columnar binary varint #data codec (m2.)',
+        summary:
+          'Replaced the JSON-of-arrays payload with a frequency-sorted fighter dictionary, Structure-of-Arrays binary varint columns, 1-byte hit flags, sparse chain milestones, and deflate-raw compression—powering both shareable #data URLs and QR codes with significantly shorter links while keeping full backwards compatibility with v1 links.',
+      },
+      {
+        category: 'new',
+        title: 'Vintage 1920s Cinema Admission Ticket QR display & PNG export',
+        summary:
+          'Styled the War Movie QR panel as a notched sepia admission ticket displaying the matchup title, Ranked War ID, date, final score, hit count, pressed crimson winner stamp, perforated tear-stub, and scannable QR code—with one-click high-resolution Cinema Ticket PNG download.',
+      },
+    ],
+  },
+  {
     version: '0.3.1',
     date: '2026-12-21',
     headline: 'Shareable War Movie #data Links & Scannable QR Tickets',

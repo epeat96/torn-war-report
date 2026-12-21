@@ -18,7 +18,14 @@ import {
   generateMovieQrDataUrl,
   generateMovieQrSvg,
   MAX_QR_URL_CHARS,
+  MOVIE_PAYLOAD_PREFIX_V2,
+  MOVIE_PAYLOAD_PREFIX_V2_RAW,
 } from '../../src/lib/war-movie-share';
+import {
+  generateCinemaTicketPngDataUrl,
+  TICKET_HEIGHT,
+  TICKET_WIDTH,
+} from '../../src/lib/war-movie-ticket';
 import {
   buildWarMovieReel,
   createDemoWarMovieInput,
@@ -224,13 +231,21 @@ test('WarMoviePlayer renders sample demo CTA when loaded without raw attack time
   assert.doesNotMatch(html, /<canvas/);
 });
 
-test('encodeWarMoviePayload & decodeWarMovieDataPayload round-trip compressed #data war movies losslessly', async () => {
+test('encodeWarMoviePayload & decodeWarMovieDataPayload round-trip v2 columnar binary #data war movies', async () => {
   const demoReel = buildWarMovieReel(createDemoWarMovieInput());
-  const { payload, hitCount, sampled } = await encodeWarMoviePayload(demoReel, { seed: 1927 });
+  const { payload, hitCount, sampled, rawBinaryBytes, compressedBytes } =
+    await encodeWarMoviePayload(demoReel, { seed: 1927 });
 
   assert.equal(sampled, false);
   assert.equal(hitCount, demoReel.totalWarHits);
-  assert.ok(payload.startsWith('m1.') || payload.startsWith('m0.'));
+  assert.ok(
+    payload.startsWith(MOVIE_PAYLOAD_PREFIX_V2) || payload.startsWith(MOVIE_PAYLOAD_PREFIX_V2_RAW),
+    `Expected v2 m2./m2r. payload prefix, got ${payload.slice(0, 8)}`,
+  );
+  assert.ok(rawBinaryBytes > 0);
+  assert.ok(compressedBytes > 0 && compressedBytes <= rawBinaryBytes);
+  // Demo reel (~70 hits) should compress well below 600 chars with v2 columnar binary
+  assert.ok(payload.length < 700, `Expected tight v2 payload (<700 chars), got ${payload.length}`);
 
   const hash = `#data=${payload}`;
   assert.equal(extractMovieDataFromHash(hash), payload);
@@ -247,11 +262,48 @@ test('encodeWarMoviePayload & decodeWarMovieDataPayload round-trip compressed #d
   assert.equal(rebuilt.opposingFactionName, demoReel.opposingFactionName);
   assert.equal(rebuilt.totalWarHits, demoReel.totalWarHits);
   assert.equal(rebuilt.winnerSide, demoReel.winnerSide);
-  assert.ok(Math.abs(rebuilt.finalOurScore - demoReel.finalOurScore) < 1);
-  assert.ok(Math.abs(rebuilt.finalTheirScore - demoReel.finalTheirScore) < 1);
+  // Respect is quantized to 0.1 per hit in v2 binary; aggregate total stays tight
+  assert.ok(Math.abs(rebuilt.finalOurScore - demoReel.finalOurScore) < 3);
+  assert.ok(Math.abs(rebuilt.finalTheirScore - demoReel.finalTheirScore) < 3);
 });
 
-test('buildShareableWarMovieLinks fits huge noisy 1,500-hit wars into scannable QR codes and generates valid QR PNG/SVG', async () => {
+test('decodeWarMovieDataPayload stays backwards compatible with legacy v1 m0. JSON links', async () => {
+  const legacyObj = {
+    v: 1,
+    o: 'Midnight Press',
+    e: 'Iron Alibi',
+    w: 4040,
+    s: 1760400000,
+    t: 1760400120,
+    g: 500,
+    r: 1,
+    d: 42,
+    n: 1,
+    p: ['Vesper', 'Rook'],
+    h: [[30, 1 | 2 | (1 << 5), 0, 1, 1250]],
+  };
+  const b64url = Buffer.from(JSON.stringify(legacyObj), 'utf8')
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+  const decoded = await decodeWarMovieDataPayload(`m0.${b64url}`);
+  const rebuilt = buildReelFromDecodedMovie(decoded);
+
+  assert.equal(rebuilt.ourFactionName, 'Midnight Press');
+  assert.equal(rebuilt.opposingFactionName, 'Iron Alibi');
+  assert.equal(rebuilt.totalWarHits, 1);
+  assert.equal(rebuilt.winnerSide, 'ours');
+  assert.equal(rebuilt.finalOurScore, 12.5);
+});
+
+test('cinema ticket PNG exporter defines standard vintage ticket dimensions', () => {
+  assert.equal(TICKET_WIDTH, 1080);
+  assert.equal(TICKET_HEIGHT, 440);
+  assert.equal(typeof generateCinemaTicketPngDataUrl, 'function');
+});
+
+test('buildShareableWarMovieLinks fits huge noisy 2,000-hit wars into scannable QR codes and generates valid QR PNG/SVG', async () => {
   const attacks: RawAttack[] = [];
   let cursorTs = 1760500000;
   let rng = 1234567;
@@ -259,7 +311,7 @@ test('buildShareableWarMovieLinks fits huge noisy 1,500-hit wars into scannable 
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
     return rng;
   };
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0; i < 2000; i++) {
     const r = nextRand();
     cursorTs += 3 + (r % 210);
     const isOurs = (r % 5) !== 0;
@@ -296,18 +348,19 @@ test('buildShareableWarMovieLinks fits huge noisy 1,500-hit wars into scannable 
     'https://epeat96.github.io/torn-war-report/',
   );
 
-  assert.equal(links.totalHitCount, 1500);
+  assert.equal(links.totalHitCount, 2000);
   assert.equal(links.qrIsSampled, true);
+  assert.ok(links.rawBinaryBytes > 0 && links.compressedBytes > 0);
   assert.ok(
     links.qrUrl.length <= MAX_QR_URL_CHARS,
     `Expected QR URL <= ${MAX_QR_URL_CHARS} chars, got ${links.qrUrl.length}`,
   );
-  assert.ok(links.fullUrl.includes('#data='));
-  assert.ok(links.qrUrl.includes('#data='));
+  assert.ok(links.fullUrl.includes('#data=m2.'));
+  assert.ok(links.qrUrl.includes('#data=m2.'));
 
   const decodedQr = await decodeWarMovieDataPayload(links.qrPayload);
   assert.equal(decodedQr.isHighlightsEdition, true);
-  assert.equal(decodedQr.originalHitCount, 1500);
+  assert.equal(decodedQr.originalHitCount, 2000);
   assert.equal(decodedQr.includedHitCount, links.qrHitCount);
 
   const rebuiltQr = buildReelFromDecodedMovie(decodedQr);
