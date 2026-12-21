@@ -61,9 +61,10 @@ export function getHelpText() {
     'Usage:',
     '  node scripts/sync-donators.mjs --api-key <FULL_ACCESS_KEY> [options]',
     '  node scripts/sync-donators.mjs <FULL_ACCESS_KEY> [options]',
+    '  EPEAT_FULL_ACCESS_APIKEY=<FULL_ACCESS_KEY> node scripts/sync-donators.mjs [options]',
     '',
     'Options:',
-    '  --api-key <key>    Torn Full Access API key (sent strictly via Authorization header)',
+    '  --api-key <key>    Torn Full Access API key (or set EPEAT_FULL_ACCESS_APIKEY / TORN_API_KEY)',
     '  --from <unixTs>    Start Unix timestamp in seconds (auto-derived from donators.json if omitted)',
     '  --to <unixTs>      End Unix timestamp in seconds (defaults to current time)',
     '  --out <path>       Output JSON file path (default: src/data/donators.json)',
@@ -99,7 +100,7 @@ function parsePositiveInt(raw, flagName) {
   return value;
 }
 
-export function parseCliArgs(argv) {
+export function parseCliArgs(argv, env = process.env) {
   const options = {
     apiKey: '',
     from: null,
@@ -176,9 +177,16 @@ export function parseCliArgs(argv) {
     throw new Error(`Unexpected positional argument: ${token}`);
   }
 
+  if (!options.help && !options.apiKey && env) {
+    const envKey = String(env.EPEAT_FULL_ACCESS_APIKEY ?? env.TORN_API_KEY ?? '').trim();
+    if (envKey) {
+      options.apiKey = envKey;
+    }
+  }
+
   if (!options.help && !options.apiKey) {
     throw new Error(
-      'Missing Torn Full Access API key. Pass --api-key <FULL_ACCESS_KEY> or run with --help.',
+      'Missing Torn Full Access API key. Pass --api-key <FULL_ACCESS_KEY>, set EPEAT_FULL_ACCESS_APIKEY, or run with --help.',
     );
   }
 
@@ -872,7 +880,7 @@ export function writeDonatorsData(filePath, data) {
 }
 
 export async function runCli(argv = process.argv.slice(2), deps = {}) {
-  const options = parseCliArgs(argv);
+  const options = parseCliArgs(argv, deps.env ?? process.env);
   const stdout = deps.stdout ?? ((msg) => console.log(msg));
 
   if (options.help) {
@@ -915,7 +923,22 @@ const isMainModule =
 
 if (isMainModule) {
   runCli().catch((error) => {
-    const message = error instanceof Error ? error.message : String(error);
+    let message = error instanceof Error ? error.message : String(error);
+    const secretsToScrub = [
+      process.env.EPEAT_FULL_ACCESS_APIKEY,
+      process.env.TORN_API_KEY,
+    ];
+    try {
+      const parsed = parseCliArgs(process.argv.slice(2));
+      if (parsed.apiKey) secretsToScrub.push(parsed.apiKey);
+    } catch {
+      // Ignore parse failures when building scrub list.
+    }
+    for (const secret of secretsToScrub) {
+      if (secret && secret.trim()) {
+        message = sanitizeSecret(message, secret.trim());
+      }
+    }
     console.error(`Error: ${message}`);
     process.exitCode = 1;
   });

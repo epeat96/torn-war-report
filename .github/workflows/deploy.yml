@@ -42,7 +42,7 @@ jobs:
 
           cp src/data/donators.json /tmp/donators-before.json
 
-          if ! node scripts/sync-donators.mjs --api-key "$EPEAT_FULL_ACCESS_APIKEY"; then
+          if ! node scripts/sync-donators.mjs; then
             echo "::warning::Donators sync failed (Torn API may be temporarily unavailable); continuing deploy with existing src/data/donators.json."
             cp /tmp/donators-before.json src/data/donators.json
             exit 0

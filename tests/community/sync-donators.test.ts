@@ -71,8 +71,21 @@ describe('sync-donators CLI argument parsing', () => {
     assert.equal(help.apiKey, '');
   });
 
+  test('reads EPEAT_FULL_ACCESS_APIKEY or TORN_API_KEY from env without CLI args, with CLI taking precedence', () => {
+    const fromEnv = parseCliArgs([], { EPEAT_FULL_ACCESS_APIKEY: 'ENV_SECRET_KEY' });
+    assert.equal(fromEnv.apiKey, 'ENV_SECRET_KEY');
+
+    const fromFallbackEnv = parseCliArgs([], { TORN_API_KEY: 'FALLBACK_ENV_KEY' });
+    assert.equal(fromFallbackEnv.apiKey, 'FALLBACK_ENV_KEY');
+
+    const cliWins = parseCliArgs(['--api-key', 'CLI_KEY'], {
+      EPEAT_FULL_ACCESS_APIKEY: 'ENV_SECRET_KEY',
+    });
+    assert.equal(cliWins.apiKey, 'CLI_KEY');
+  });
+
   test('throws descriptive errors on missing key, unknown flags, or invalid ranges', () => {
-    assert.throws(() => parseCliArgs([]), /Missing Torn Full Access API key/);
+    assert.throws(() => parseCliArgs([], {}), /Missing Torn Full Access API key/);
     assert.throws(() => parseCliArgs(['--bogus', 'KEY']), /Unknown option/);
     assert.throws(() => parseCliArgs(['KEY', '--from', '200', '--to', '100']), /--from timestamp/);
     assert.throws(() => parseCliArgs(['KEY', '--limit', '0']), /Invalid value for --limit/);
