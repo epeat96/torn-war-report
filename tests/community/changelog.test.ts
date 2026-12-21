@@ -97,10 +97,10 @@ describe('once-per-version release notification helpers', () => {
     assert.equal(shouldShowReleaseNotice(APP_VERSION, storage), false);
 
     // When a new version ships, returning visitor sees the toast once again
-    assert.equal(shouldShowReleaseNotice('0.3.0', storage), true);
-    assert.equal(markReleaseNoticeDismissed('0.3.0', storage), true);
-    assert.equal(getLastSeenVersion(storage), '0.3.0');
-    assert.equal(shouldShowReleaseNotice('0.3.0', storage), false);
+    assert.equal(shouldShowReleaseNotice('9.9.9', storage), true);
+    assert.equal(markReleaseNoticeDismissed('9.9.9', storage), true);
+    assert.equal(getLastSeenVersion(storage), '9.9.9');
+    assert.equal(shouldShowReleaseNotice('9.9.9', storage), false);
   });
 
   test('fails closed when storage is null or throws errors', () => {

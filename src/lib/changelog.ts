@@ -51,6 +51,51 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.0',
+    date: '2026-12-21',
+    headline: 'Silent Sepia War Movie, Dual-Mode Payouts & Faction Armory',
+    summary:
+      'Turns any Ranked War into a playable 1920s silent sepia newsreel with 1080p MP4 export, launches the Faction Armory Manager, overhauls payouts with Percentage & Flat Rate modes, and introduces tabbed war navigation.',
+    entries: [
+      {
+        category: 'new',
+        title: 'War Movie — Silent Sepia Newsreel with Tug-of-War & 1080p MP4 Export',
+        summary:
+          'Added a new War Movie tab that replays every Ranked War hit chronologically in vintage sepia cinema style with animated attacker/defender icons, a live Tug-of-War score rope, randomized silent-film intertitle cards, open-license Super-8 projector & 1916 Scott Joplin ragtime audio, fullscreen theater mode, and client-only 1080p HD .mp4/.webm recording.',
+      },
+      {
+        category: 'new',
+        title: 'Faction Armory Manager (/armory) and categorized Excel (.xlsx) export',
+        summary:
+          'Added /armory to inspect categorized faction armory inventory, loan status, total armory worth, and faction/member balances, with one-click multi-sheet .xlsx workbook exports.',
+      },
+      {
+        category: 'new',
+        title: 'Dual-mode Payout Calculator (Percentage & Flat Rate), Vault links & snapshot sharing',
+        summary:
+          'Replaced the legacy share-tier payout flow with a Gross − Expenses = Net engine supporting Percentage Weights and Flat Rates, decimal-threshold bonus/penalty rules, named presets, sticky allocation bar, 8 per-war achievements, Torn Faction Vault single/bulk links, 5-sheet .xlsx exports, and client-only #share= read-only snapshots.',
+      },
+      {
+        category: 'new',
+        title: 'Tabbed War Report navigation, direct War ID lookup, Chain Picker & TCT payout cutoff',
+        summary:
+          'Replaced the long vertical war report scroll with 6 accessible WAI-ARIA tabs, added direct Ranked War ID (rankID) lookup, progressive chain report loading with per-chain retry, outside-hit chain selection, DD/MM/YYYY TCT payout cutoff, and consolidated Included Contributions filters.',
+      },
+      {
+        category: 'updated',
+        title: 'Authentic newspaper spreads, WCAG AA control contrast & 3-mode theme',
+        summary:
+          'Redesigned What\'s New, Support the Press, and Thank You as multi-column broadsheet newspaper spreads with drop caps and tear-out coupons, fixed checkbox/button contrast across Noir and Newsprint themes, and added Dark / Light / System appearance switching.',
+      },
+      {
+        category: 'fixed',
+        title: 'Armory API v1 selection routing and single-faction cleanup',
+        summary:
+          'Routed faction armory item selections through Torn API v1 header authentication to prevent error 22 responses, and stripped remaining multi-faction family, alliance-cut, shares, and role-threshold fields.',
+      },
+    ],
+  },
+  {
     version: '0.2.0',
     date: '2026-12-20',
     headline: 'Community Patronage, Release Notes & Pressroom Polish',
