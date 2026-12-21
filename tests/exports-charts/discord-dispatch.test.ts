@@ -29,7 +29,6 @@ test('buildDiscordDispatch renders single-message header, KPI totals, and aligne
       defensiveRevives: 3,
       offensiveRevives: 1,
       validScore: 28.5,
-      effectiveShares: 1.5,
     }),
     member({
       attackerId: 102,
@@ -45,7 +44,6 @@ test('buildDiscordDispatch renders single-message header, KPI totals, and aligne
       defensiveRevives: 2,
       offensiveRevives: 2,
       validScore: 15.0,
-      effectiveShares: 1.0,
     }),
   ];
 
@@ -81,26 +79,25 @@ test('buildDiscordDispatch renders single-message header, KPI totals, and aligne
   assert.ok(result.fullText.includes('Def. Hosps: 2'));
   assert.ok(result.fullText.includes('Friendly Revives: 5'));
   assert.ok(result.fullText.includes('Enemy Revives: 3'));
-  assert.ok(result.fullText.includes('Total Shares: 2.50'));
+  assert.ok(!result.fullText.includes('Total Shares'));
 
   // Table header & rows inside code block
   const codeBlockMatch = result.fullText.match(/```\n([\s\S]*?)\n```/);
   assert.ok(codeBlockMatch, 'expected a fenced monospace table');
   const lines = codeBlockMatch[1].split('\n');
   assert.equal(lines.length, 4); // header + separator + 2 members
-  for (const col of ['Member', 'Win', 'Ast', 'UAs', 'WLs', 'Out', 'Rec', 'Hsp', 'FRv', 'ERv', 'Pts', 'Shr']) {
+  for (const col of ['Member', 'Win', 'Ast', 'UAs', 'WLs', 'Out', 'Rec', 'Hsp', 'FRv', 'ERv', 'Pts']) {
     assert.ok(lines[0].includes(col), `expected column header ${col}`);
   }
+  assert.ok(!lines[0].includes('Shr'), 'should not include Shr column');
   // All lines in the monospace table share the same aligned width
   assert.equal(lines[0].length, lines[1].length);
   assert.equal(lines[0].length, lines[2].length);
   assert.equal(lines[0].length, lines[3].length);
   assert.ok(lines[2].includes('Kaladin'));
   assert.ok(lines[2].includes('28.5'));
-  assert.ok(lines[2].includes('1.50'));
   assert.ok(lines[3].includes('Adolin'));
   assert.ok(lines[3].includes('15.0'));
-  assert.ok(lines[3].includes('1.00'));
 });
 
 test('buildDiscordDispatch renders [LIVE] stamp, custom title, and provenance fallbacks', () => {
@@ -138,7 +135,6 @@ test('buildDiscordDispatch falls back cleanly on legacy snapshots without war br
       inside: 10,
       validOutside: 2,
       validScore: 11,
-      effectiveShares: 1.0,
     }),
     member({
       attackerId: 2,
@@ -147,7 +143,6 @@ test('buildDiscordDispatch falls back cleanly on legacy snapshots without war br
       lostWarAttacks: 3,
       validOutside: 1,
       validScore: 8.5,
-      effectiveShares: 0.75,
     }),
   ];
 
@@ -176,7 +171,6 @@ test('buildDiscordDispatch sanitizes triple backticks and newlines in member, fa
       unverifiedAssists: 0,
       warLosses: 0,
       validScore: 5.5,
-      effectiveShares: 1.0,
     }),
   ];
 
@@ -213,7 +207,6 @@ test('buildDiscordDispatch splits 100-member roster into balanced <=2000-char ch
       defensiveRevives: 2,
       offensiveRevives: 1,
       validScore: 100 - i * 0.5,
-      effectiveShares: 1.25,
     }),
   );
 
@@ -246,7 +239,8 @@ test('buildDiscordDispatch splits 100-member roster into balanced <=2000-char ch
     const codeBlock = chunk.match(/```\n([\s\S]*?)\n```/)?.[1] ?? '';
     const lines = codeBlock.split('\n');
     assert.ok(lines.length >= 3, 'each chunk must have header, separator, and at least one member row');
-    assert.ok(lines[0].includes('Member') && lines[0].includes('Win') && lines[0].includes('Shr'));
+    assert.ok(lines[0].includes('Member') && lines[0].includes('Win') && lines[0].includes('Pts'));
+    assert.ok(!lines[0].includes('Shr'));
 
     for (const row of lines.slice(2)) {
       const m = row.match(/Operative_\d{3}/);
@@ -277,7 +271,6 @@ test('buildDiscordDispatch honors custom maxChunkLength and handles empty roster
       unverifiedAssists: 0,
       warLosses: 0,
       validScore: 10 + i,
-      effectiveShares: 1.0,
     }),
   );
 
@@ -304,7 +297,7 @@ test('buildDiscordDispatch handles live war end=0 without 1970 timestamp and sca
   const huge = report();
   huge.meta.ourFactionName = 'Grand Coalition';
   huge.meta.opposingFactionName = 'Shadow Syndicate';
-  huge.attacks.members = Array.from({ length: 280 }, (_, i) =>
+  huge.attacks.members = Array.from({ length: 320 }, (_, i) =>
     member({
       attackerId: 2000 + i,
       member: `Member_${String(i + 1).padStart(3, '0')}`,
@@ -315,7 +308,6 @@ test('buildDiscordDispatch handles live war end=0 without 1970 timestamp and sca
       validOutside: 3,
       losses: 2,
       validScore: 15,
-      effectiveShares: 1.0,
     }),
   );
 

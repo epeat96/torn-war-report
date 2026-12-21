@@ -60,10 +60,10 @@ export const ACCOLADES: AccoladeDefinition[] = [
     evaluateAttack: m => m.validScore, threshold: 0.1
   },
   {
-    id: 'teachers_pet', titles: ["Teacher's Pet", 'Curve Wrecker', 'The Overachiever'], category: 'Victory', prestige: 95, metric: 'Highest Target Share Deviation',
+    id: 'teachers_pet', titles: ["Teacher's Pet", 'Curve Wrecker', 'The Overachiever'], category: 'Victory', prestige: 95, metric: 'Highest Score Above Faction Average',
     descriptions: [
       'Stop making the rest of us look lazy.',
-      'You blasted past your assigned target tier by a mile. We get it, you\'re better than us.'
+      'You blew past the faction average by a mile. We get it, you\'re better than us.'
     ],
     evaluateAttack: m => m.deviationPct, threshold: 1
   },

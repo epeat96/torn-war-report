@@ -40,8 +40,6 @@ export interface LocalPayoutInitialState {
     gross: string | number;
     expenses: string | number;
     factionPercent: string | number;
-    customCutPercent: string | number;
-    customCutLabel: string;
     preferredFactionBase: PreferredFactionBase;
   }>;
   overrides?: Record<string, string | number | null>;
@@ -108,8 +106,6 @@ export function normalizeLocalPayoutState(
     gross: toDraftString(rawFinancial?.gross, DEFAULT_FINANCIAL_FIELD_VALUES.gross),
     expenses: toDraftString(rawFinancial?.expenses, DEFAULT_FINANCIAL_FIELD_VALUES.expenses),
     factionPercent: toDraftString(rawFinancial?.factionPercent, DEFAULT_FINANCIAL_FIELD_VALUES.factionPercent),
-    customCutPercent: toDraftString(rawFinancial?.customCutPercent, DEFAULT_FINANCIAL_FIELD_VALUES.customCutPercent),
-    customCutLabel: typeof rawFinancial?.customCutLabel === 'string' ? rawFinancial.customCutLabel : '',
     preferredFactionBase: rawFinancial?.preferredFactionBase === 'gross' ? 'gross' : 'after-expenses',
   };
 
@@ -173,7 +169,6 @@ export function evaluateLocalPayout(
     const grossCash = parseCashInput(state.financial.gross);
     const expensesCash = parseCashInput(state.financial.expenses);
     const factionBasisPoints = parsePercentInput(state.financial.factionPercent);
-    const customCutBasisPoints = parsePercentInput(state.financial.customCutPercent);
 
     const recipients: FinancialRecipientInput[] = roster.map(member => {
       const idKey = String(member.attackerId);
@@ -186,7 +181,7 @@ export function evaluateLocalPayout(
       const baseAmountOverrideCash = hasOverride ? parseCashInput(overrideRaw) : undefined;
       return {
         memberId: member.attackerId,
-        shares: member.effectiveShares,
+        weight: member.validScore,
         enabled,
         receivesBonus,
         bonusCash,
@@ -201,8 +196,6 @@ export function evaluateLocalPayout(
         version: 1,
         grossCash,
         expensesCash,
-        customCutBasisPoints,
-        customCutLabel: state.financial.customCutLabel,
         factionBasisPoints,
       },
       recipients,
@@ -309,7 +302,7 @@ export function LocalPayoutSection({
         <div className="space-y-1">
           <h3 className="theme-section-title">War Payouts</h3>
           <p className="news-deck text-sm">
-            Calculate whole-dollar member payouts right in your browser as shares or money amounts change.
+            Calculate whole-dollar member payouts right in your browser as war scores or money amounts change.
           </p>
         </div>
         <button
@@ -350,9 +343,9 @@ export function LocalPayoutSection({
           </dd>
         </div>
         <div className="news-ledger-cell space-y-1">
-          <dt className="news-byline">Per-Share</dt>
+          <dt className="news-byline">Per Score Pt</dt>
           <dd className="text-xl font-bold text-base-content ledger-num">
-            {evaluation.breakdown ? payoutRateText(evaluation.breakdown.perShareCash) : '—'}
+            {evaluation.breakdown ? payoutRateText(evaluation.breakdown.perUnitCash) : '—'}
           </dd>
         </div>
         <div className="news-ledger-cell space-y-1">
@@ -378,7 +371,7 @@ export function LocalPayoutSection({
             <tr>
               <th scope="col" className="payout-include-column text-center">Include</th>
               <th scope="col" className="payout-member-column text-left">Member</th>
-              <th scope="col" className="payout-shares-column text-right">Shares</th>
+              <th scope="col" className="text-right">Score</th>
               <th scope="col" className="text-right">Base override ($)</th>
               <th scope="col" className="text-left">Bonus</th>
               <th scope="col" className="payout-actions-column text-right">Final total</th>
@@ -435,7 +428,7 @@ export function LocalPayoutSection({
                     </a>
                   </th>
                   <td className="text-right tabular-nums">
-                    {member.effectiveShares.toFixed(2)}
+                    {member.validScore.toFixed(1)}
                   </td>
                   <td>
                     <div className="payout-base-field">

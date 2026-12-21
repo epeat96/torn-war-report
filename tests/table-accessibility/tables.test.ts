@@ -10,7 +10,7 @@ import { createDefaultScoringConfig } from '../../src/lib/warConfig';
 import { member } from '../exports-charts/fixtures';
 
 for (const [name, render, count] of [
-  ['attacks', () => React.createElement(AttacksTable, { members: [], onExportCsv() {} }), 13],
+  ['attacks', () => React.createElement(AttacksTable, { members: [], onExportCsv() {} }), 12],
   ['revives', () => React.createElement(RevivesTable, { members: [], onExportCsv() {} }), 7],
 ] as const) {
   test(`${name} exposes named tables and native scoped sort buttons`, () => {
@@ -58,6 +58,8 @@ test('attack table exposes War Wins, Verified Assists, Unverified Assists, and W
   assert.match(html, /title="2 verified war assists \(matched teammate winning group hit within ±10s\)"[^>]*>2</);
   assert.match(html, /title="1 unverified or interrupted war assists"[^>]*>1</);
   assert.match(html, /title="3 non-winning outgoing war attempts"[^>]*>3</);
+  assert.doesNotMatch(html, /Earned Shares/);
+  assert.doesNotMatch(html, /minimum shares/i);
 
   const legacy = renderToStaticMarkup(React.createElement(AttacksTable, {
     members: [member()],
@@ -73,11 +75,10 @@ test('attack columns keep member identity available and disclosure named on desk
   assert.match(html, /<fieldset[^>]*>[\s\S]*?<legend[^>]*>Visible columns<\/legend>/);
 });
 
-test('ScoringRulesPanel renders editable weights, tiers, dynamic rank floors, and no hardcoded Rosharan ranks', () => {
-  const config = createDefaultScoringConfig(['Leader', 'Enforcer', 'Rookie']);
+test('ScoringRulesPanel renders editable score weights without share tiers or role floors', () => {
+  const config = createDefaultScoringConfig();
   const html = renderToStaticMarkup(React.createElement(ScoringRulesPanel, {
     config,
-    rosterPositions: ['Leader', 'Enforcer', 'Rookie'],
     onChange() {},
     onReset() {},
   }));
@@ -89,11 +90,9 @@ test('ScoringRulesPanel renders editable weights, tiers, dynamic rank floors, an
   assert.match(html, /War Losses/);
   assert.match(html, /Friendly Revives/);
   assert.match(html, /Enemy Revives/);
-  assert.match(html, /Max Share Multiplier/);
-  assert.match(html, /Enforcer/);
-  assert.match(html, /Rookie/);
-  assert.doesNotMatch(html, /Lord Commander/);
-  assert.doesNotMatch(html, /Squire/);
+  assert.doesNotMatch(html, /Share Tiers/i);
+  assert.doesNotMatch(html, /Max Share Multiplier/i);
+  assert.doesNotMatch(html, /Rank Minimum Share Floors/i);
 });
 
 test('KPI values have semantic labels and understandable visible definitions', () => {
@@ -104,8 +103,10 @@ test('KPI values have semantic labels and understandable visible definitions', (
   assert.equal((html.match(/<dt\b/g) ?? []).length, 4);
   assert.equal((html.match(/<dd\b/g) ?? []).length, 4);
   assert.match(html, /all faction members in the report, even those with zero points/);
+  assert.doesNotMatch(html, /score tier/i);
   assert.match(html, /own faction/);
   assert.match(html, /successful revives/i);
   const scoreHelp = renderToStaticMarkup(React.createElement(AttacksTable, { members: [], onExportCsv() {} }));
   assert.match(scoreHelp, /other revives × 3/);
+  assert.doesNotMatch(scoreHelp, /Earned Shares/i);
 });

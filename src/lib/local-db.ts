@@ -46,18 +46,9 @@ export interface StoredScoringWeights {
   defensiveHosp?: number;
 }
 
-export interface StoredShareTierRule {
-  label: string;
-  multiplier?: number;
-  minDeviation: number;
-}
-
 export interface StoredScoringConfig {
   version?: number;
   weights: StoredScoringWeights;
-  tiers?: ReadonlyArray<StoredShareTierRule>;
-  maxMultiplier?: number;
-  rankFloors?: Record<string, number>;
 }
 
 export interface CachedWarData {
@@ -96,10 +87,7 @@ export interface SavedPayoutFinancial {
   gross?: string | number;
   expenses?: string | number;
   factionPercent?: string | number;
-  customCutPercent?: string | number;
-  customCutLabel?: string;
   preferredFactionBase?: 'after-expenses' | 'gross';
-  raPercent?: string | number;
 }
 
 export interface SavedPayoutState {

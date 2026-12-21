@@ -29,9 +29,6 @@ test('serializeReportSnapshot produces versioned pretty-printed JSON and strips 
     scoringConfig: {
       version: 1,
       weights: { warWin: 1, verifiedAssist: 1, unverifiedAssist: 0, warLoss: 0, validOutside: 1, defensiveRevive: 1, offensiveRevive: 3, defensiveHosp: 1 },
-      tiers: [{ label: '1.0x', multiplier: 1, minDeviation: -0.25 }],
-      maxMultiplier: 2,
-      rankFloors: { Knight: 0.5 },
       api_key: 'SCORING_SECRET',
     },
     payoutState: {
@@ -79,7 +76,7 @@ test('serializeReportSnapshot produces versioned pretty-printed JSON and strips 
   assert.equal(parsed.report.meta.ourFactionId, 42);
   assert.equal(parsed.report.attacks.members.length, 1);
   assert.equal(parsed.report.revives.members.length, 1);
-  assert.equal(parsed.scoringConfig?.maxMultiplier, 2);
+  assert.equal(parsed.scoringConfig?.weights.warWin, 1);
   assert.deepEqual(parsed.payoutState?.paidByMemberId, { '1': true });
 });
 
@@ -167,26 +164,53 @@ test('createSnapshotBlob builds a UTF-8 JSON Blob and sanitized torn-pages-snaps
   assert.equal(parsed.report.meta.opposingFactionName, 'Kholin #50%');
 });
 
-test('createSnapshotBlob falls back cleanly when hint is omitted or symbols-only and handles -Infinity tier bounds', async () => {
+test('createSnapshotBlob falls back cleanly when hint is omitted or symbols-only and parseReportSnapshot safely loads legacy snapshots with deprecated fields', async () => {
   const fixture = makeFixtureReport();
   const { blob, filename } = createSnapshotBlob({
     report: fixture,
     exportedAt: '2026-12-20T09:00:00.000Z',
     scoringConfig: {
       version: 1,
-      weights: { warWin: 1 },
-      tiers: [
-        { label: '1.0x', multiplier: 1, minDeviation: -0.25 },
-        { label: '0.0x', multiplier: 0, minDeviation: -Infinity },
-      ],
-      maxMultiplier: 2,
-      rankFloors: {},
+      weights: { warWin: 2 },
     },
   });
 
   assert.equal(filename, 'torn-pages-snapshot-kholin-50-2026-12-20.json');
   const parsed = parseReportSnapshot(await blob.text());
-  assert.equal(parsed.scoringConfig?.tiers?.length, 2);
+  assert.equal(parsed.scoringConfig?.weights.warWin, 2);
+
+  // Older saved snapshot containing deprecated share-tier/rank-floor/alliance-cut fields still parses cleanly
+  const legacyJson = JSON.stringify({
+    version: 1,
+    app: 'the-torn-pages',
+    exportedAt: '2026-12-20T09:00:00.000Z',
+    report: {
+      ...fixture,
+      attacks: {
+        ...fixture.attacks,
+        members: fixture.attacks.members.map(m => ({ ...m, legacyTag: '1.0x', oldMultiplier: 1.0 })),
+      },
+    },
+    scoringConfig: {
+      version: 1,
+      weights: { warWin: 2 },
+      legacyTiers: [{ label: '1.0x', multiplier: 1, minDeviation: -0.25 }],
+      legacyMax: 2,
+    },
+    payoutState: {
+      factionId: 42,
+      warId: 9001,
+      financial: { gross: '1000', expenses: '100', factionPercent: '10', deprecatedCut: '5', deprecatedLabel: 'Old' },
+      overrides: {},
+      bonuses: {},
+      enabledByMemberId: {},
+      paidByMemberId: {},
+      updatedAt: 1700000000000,
+    },
+  });
+  const legacyParsed = parseReportSnapshot(legacyJson);
+  assert.equal(legacyParsed.report.meta.ourFactionId, 42);
+  assert.equal(legacyParsed.scoringConfig?.weights.warWin, 2);
 
   const fallback = createSnapshotBlob(
     { report: fixture, exportedAt: '2026-12-20T09:00:00.000Z' },

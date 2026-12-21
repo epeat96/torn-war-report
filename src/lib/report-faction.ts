@@ -9,7 +9,7 @@ export function isFactionName(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= 200;
 }
 
-export function familyFactionLabel(identity: ReportFactionIdentity): string {
+export function ourFactionLabel(identity: ReportFactionIdentity): string {
   const id = identity.ourFactionId;
   if (!Number.isSafeInteger(id) || !id || id < 1) return 'Unknown faction';
   return isFactionName(identity.ourFactionName)

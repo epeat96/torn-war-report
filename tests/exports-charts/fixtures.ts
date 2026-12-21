@@ -5,7 +5,7 @@ export function member(overrides: Partial<MemberAttackMetrics> = {}): MemberAtta
     attackerId: 1, member: 'Kaladin', rank: 'Knight', total: 0, totalValid: 0,
     totalInvalid: 0, inside: 0, validOutside: 0, invalidOutside: 0,
     defensiveHosps: 0, defensiveRevives: 0, offensiveRevives: 0, validScore: 0,
-    shareTier: '1.0x', deviationPct: 0, effectiveShares: 1, losses: 0, ...overrides,
+    deviationPct: 0, losses: 0, ...overrides,
   };
 }
 

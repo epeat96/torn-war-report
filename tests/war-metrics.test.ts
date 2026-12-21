@@ -9,13 +9,10 @@ import {
 import {
   buildWarMetrics,
   classifyOutgoingAttacks,
-  computeEffectiveShares,
-  computeShareTier,
   computeValidScore,
-  tierToMultiplier,
   type RawAttack,
 } from '../src/lib/warMetrics';
-import { assignAccolades } from '../src/lib/accolades';
+import { ACCOLADES, assignAccolades } from '../src/lib/accolades';
 import { flattenAttackToDrizzle, flattenReviveToDrizzle } from '../src/lib/import-mappers';
 
 const attack = (
@@ -51,7 +48,7 @@ const attack = (
   ...overrides,
 });
 
-test('DEFAULT_SCORING_CONFIG has universal defaults with zero hardcoded faction ranks', () => {
+test('DEFAULT_SCORING_CONFIG has universal weight defaults and ignores legacy share/rank fields on normalize', () => {
   assert.equal(DEFAULT_SCORING_CONFIG.version, 1);
   assert.deepEqual(DEFAULT_SCORING_CONFIG.weights, {
     warWin: 1,
@@ -63,19 +60,30 @@ test('DEFAULT_SCORING_CONFIG has universal defaults with zero hardcoded faction 
     offensiveRevive: 3,
     defensiveHosp: 1,
   });
-  assert.equal(DEFAULT_SCORING_CONFIG.maxMultiplier, 2.0);
-  assert.deepEqual(DEFAULT_SCORING_CONFIG.rankFloors, {});
-  assert.equal(DEFAULT_SCORING_CONFIG.tiers.length, 8);
-  assert.equal(DEFAULT_SCORING_CONFIG.tiers[0].multiplier, 2.0);
-  assert.equal(DEFAULT_SCORING_CONFIG.tiers[7].minDeviation, -Infinity);
+  assert.equal('tiers' in DEFAULT_SCORING_CONFIG, false);
+  assert.equal('maxMultiplier' in DEFAULT_SCORING_CONFIG, false);
+  assert.equal('rankFloors' in DEFAULT_SCORING_CONFIG, false);
 
-  const dynamicConfig = createDefaultScoringConfig(['Leader', 'Officer', 'Member', 'Leader', '  ', '']);
-  assert.deepEqual(dynamicConfig.rankFloors, { Leader: 0, Officer: 0, Member: 0 });
-  assert.notEqual(dynamicConfig.weights, DEFAULT_SCORING_CONFIG.weights);
+  const fresh = createDefaultScoringConfig();
+  assert.notEqual(fresh.weights, DEFAULT_SCORING_CONFIG.weights);
+  assert.deepEqual(fresh, DEFAULT_SCORING_CONFIG);
 
-  const roundTripped = normalizeScoringConfig(JSON.parse(JSON.stringify(dynamicConfig)));
-  assert.equal(roundTripped.tiers[roundTripped.tiers.length - 1].minDeviation, -Infinity);
-  assert.deepEqual(roundTripped.rankFloors, { Leader: 0, Officer: 0, Member: 0 });
+  // Backwards-compatible parsing safely ignores deprecated tier/rank fields from older saved records
+  const legacyJson = JSON.stringify({
+    version: 1,
+    weights: { warWin: 2 },
+    tiers: [{ label: '2.0x', multiplier: 2, minDeviation: 0.75 }],
+    maxMultiplier: 2,
+    rankFloors: { Leader: 1 },
+  });
+  const roundTripped = normalizeScoringConfig(JSON.parse(legacyJson));
+  assert.deepEqual(roundTripped, {
+    version: 1,
+    weights: {
+      ...DEFAULT_SCORING_CONFIG.weights,
+      warWin: 2,
+    },
+  });
 });
 
 test('outgoing war attempts partition into wins, verified assists, unverified assists, and losses', () => {
@@ -314,7 +322,7 @@ test('assist verification distinguishes verified group assists, interrupted assi
   assert.equal(byId.get(7)!.invalidOutside, 1);
 });
 
-test('custom ScoringConfig parameterizes weights, tiers, maxMultiplier, and dynamic rank floors', () => {
+test('custom ScoringConfig parameterizes activity weights cleanly without share fields', () => {
   const customConfig: ScoringConfig = {
     version: 1,
     weights: {
@@ -326,18 +334,6 @@ test('custom ScoringConfig parameterizes weights, tiers, maxMultiplier, and dyna
       defensiveRevive: 2,
       offensiveRevive: 4,
       defensiveHosp: 0.5,
-    },
-    tiers: [
-      { label: '1.5x', multiplier: 1.5, minDeviation: 0.2 },
-      { label: '1.0x', multiplier: 1.0, minDeviation: -0.2 },
-      { label: '0.5x', multiplier: 0.5, minDeviation: -1 },
-      { label: '0.0x', multiplier: 0.0, minDeviation: -Infinity },
-    ],
-    maxMultiplier: 1.5,
-    rankFloors: {
-      'New Recruit': 0.75,
-      'Captain': 0.25,
-      'Boss': 0,
     },
   };
 
@@ -361,18 +357,6 @@ test('custom ScoringConfig parameterizes weights, tiers, maxMultiplier, and dyna
   // Legacy partial metric without warWins falls back to inside * warWin
   assert.equal(computeValidScore({ inside: 3, validOutside: 1 }, customConfig), 7);
 
-  // Dynamic rank floors via ScoringConfig (and default config has 0 floor for all ranks)
-  assert.equal(computeEffectiveShares(0, 'New Recruit', customConfig), 0.75);
-  assert.equal(computeEffectiveShares(0, 'Captain', customConfig), 0.25);
-  assert.equal(computeEffectiveShares(0, 'Boss', customConfig), 0);
-  assert.equal(computeEffectiveShares(0, 'New Recruit'), 0);
-  assert.equal(computeEffectiveShares(2.0, 'Boss', customConfig), 1.5, 'respects maxMultiplier');
-
-  assert.equal(computeShareTier(0.25, customConfig), '1.5x');
-  assert.equal(computeShareTier(0.0, customConfig), '1.0x');
-  assert.equal(computeShareTier(-0.5, customConfig), '0.5x');
-  assert.equal(computeShareTier(-1, customConfig), '0.0x');
-
   const rows = [
     attack(1, 0, 2, 'Hospitalized', 1, { defender_faction_id: 43 }),
     attack(2, 0, 1, 'Lost', 1, { defender_faction_id: 43, is_ranked_war: false }),
@@ -389,81 +373,45 @@ test('custom ScoringConfig parameterizes weights, tiers, maxMultiplier, and dyna
   const recruit = report.attacks.members.find(m => m.attackerId === 2)!;
   assert.equal(boss.validScore, 2.25);
   assert.equal(boss.lostWarScore, 0.25);
-  assert.equal(boss.effectiveShares, 1.5);
   assert.equal(recruit.validScore, 0);
-  assert.equal(recruit.shareTier, '0.0x');
-  assert.equal(recruit.effectiveShares, 0.75);
+  assert.equal('shareTier' in boss, false);
+  assert.equal('effectiveShares' in boss, false);
 });
 
-test('performance tiers use the exact score-to-mean boundaries, including zero', () => {
-  for (const [ratio, above, below] of [
-    [1.75, '2.0x', '1.75x'],
-    [1.5, '1.75x', '1.5x'],
-    [1.25, '1.5x', '1.0x'],
-    [0.75, '1.0x', '0.75x'],
-    [0.5, '0.75x', '0.5x'],
-    [0.25, '0.5x', '0.25x'],
-  ] as const) {
-    assert.equal(computeShareTier(ratio - 1), above);
-    assert.equal(computeShareTier(ratio - 1 - 1e-8), below);
-  }
-  assert.equal(computeShareTier(1e-8 - 1), '0.25x');
-  assert.equal(computeShareTier(-1), '0.0x');
-  assert.equal(computeShareTier(9), '2.0x');
-});
-
-test('full-report mean includes zero scorers and drives all eight share brackets', () => {
-  const scores = [0, 1, 24, 25, 49, 50, 74, 75, 124, 125, 149, 150, 174, 175, 305];
-  const expected = [0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1, 1, 1.5, 1.5, 1.75, 1.75, 2, 2];
+test('full-report mean includes zero scorers and computes deviationPct accurately', () => {
+  const scores = [0, 50, 100, 150, 200];
   let nextAttack = 0;
   const rows = scores.flatMap((score, index) =>
     Array.from({ length: score }, () => attack(++nextAttack, 0, 2, 'Hospitalized', index + 1)),
   );
-  const report = buildWarMetrics(rows, [], 42, new Map(scores.map((_, i) => [i + 1, 'Leader'])));
+  const report = buildWarMetrics(rows, [], 42, new Map(scores.map((_, i) => [i + 1, 'Member'])));
   assert.equal(report.meta.factionMeanValidScore, 100);
-  for (const [index, shares] of expected.entries()) {
+  const expectedDeviations = [-100, -50, 0, 50, 100];
+  for (const [index, expectedDev] of expectedDeviations.entries()) {
     const member = report.attacks.members.find(m => m.attackerId === index + 1)!;
     assert.equal(member.validScore, scores[index]);
-    assert.equal(tierToMultiplier(member.shareTier), shares, `performance shares for score ${scores[index]}`);
-    assert.equal(member.effectiveShares, shares);
+    assert.equal(member.deviationPct, expectedDev);
   }
 });
 
-test('an all-zero war awards only configured rank floors with no performance fallback', () => {
-  const config: ScoringConfig = {
-    ...DEFAULT_SCORING_CONFIG,
-    rankFloors: {
-      Rookie: 1,
-      Veteran: 0.5,
-      Officer: 0.25,
-      Leader: 0,
-    },
-  };
+test('an all-zero war records zero valid scores and zero deviation for every roster member', () => {
   const ranks = ['Rookie', 'Veteran', 'Officer', 'Leader', 'Unlisted'];
-  const expected = [1, 0.5, 0.25, 0, 0];
-  const report = buildWarMetrics([], [], 42, new Map(ranks.map((rank, i) => [i + 1, rank])), new Map(), {
-    scoringConfig: config,
-  });
+  const report = buildWarMetrics([], [], 42, new Map(ranks.map((rank, i) => [i + 1, rank])));
   assert.equal(report.meta.factionMeanValidScore, 0);
   assert.equal(report.attacks.members.length, 5);
   for (const member of report.attacks.members) {
     assert.equal(member.validScore, 0);
-    assert.equal(member.shareTier, '0.0x');
-    assert.equal(member.effectiveShares, expected[member.attackerId - 1]);
     assert.equal(member.deviationPct, 0);
   }
 });
 
-test('exact share thresholds remain inclusive when the faction mean is fractional', () => {
-  const report = buildWarMetrics(
-    [1, 2, 3, 4].map(id => attack(id, 0, 2, 'Hospitalized', id)),
-    [],
-    42,
-    new Map([1, 2, 3, 4, 5].map(id => [id, 'Leader'])),
-  );
-  assert.equal(report.meta.factionMeanValidScore, 0.8);
-  for (const member of report.attacks.members) {
-    assert.equal(member.effectiveShares, member.validScore === 0 ? 0 : 1.5);
+test('teachers_pet accolade references faction average rather than share tier', () => {
+  const teachersPet = ACCOLADES.find(a => a.id === 'teachers_pet');
+  assert.ok(teachersPet);
+  assert.doesNotMatch(teachersPet.metric, /share|tier/i);
+  assert.match(teachersPet.metric, /average/i);
+  for (const desc of teachersPet.descriptions) {
+    assert.doesNotMatch(desc, /tier|share/i);
   }
 });
 

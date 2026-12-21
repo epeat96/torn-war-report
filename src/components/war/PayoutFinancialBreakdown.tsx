@@ -2,7 +2,7 @@ import type { PayoutFinancialBreakdown as FinancialBreakdown } from '../../lib/p
 
 export const payoutCashText = (cash: number) => `$${cash.toLocaleString('en-US')}`;
 export const payoutRateText = (rate: string | null) => {
-  if (rate === null) return 'No shares';
+  if (rate === null) return '—';
   const [whole, fraction] = rate.split('.');
   return `$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction}`;
 };
@@ -21,17 +21,17 @@ export function PayoutFinancialBreakdown({ breakdown }: { breakdown: FinancialBr
       <dl className="space-y-2">
         {line('Cache sales', payoutCashText(breakdown.grossCash))}
         {breakdown.expensesCash > 0 && line('War costs', payoutCashText(breakdown.expensesCash))}
-        {breakdown.customCutCash > 0 && line(`${breakdown.customCutLabel} (${breakdown.customCutBasisPoints / 100}%)`, payoutCashText(breakdown.customCutCash))}
+        {breakdown.expensesCash > 0 && line('Net after costs', payoutCashText(breakdown.afterExpensesCash))}
         {breakdown.factionCutCash > 0 && line(`Faction cut (${breakdown.factionBasisPoints / 100}%)`, payoutCashText(breakdown.factionCutCash))}
         {breakdown.totalBonusCash > 0 && line('Bonuses', payoutCashText(breakdown.totalBonusCash))}
-        {breakdown.sharePoolCash !== breakdown.grossCash && line('Cash for shares', payoutCashText(breakdown.sharePoolCash))}
-        {line('Each share', payoutRateText(breakdown.perShareCash))}
+        {breakdown.memberPoolCash !== breakdown.grossCash && line('Member payout pool', payoutCashText(breakdown.memberPoolCash))}
+        {line('Per score point', payoutRateText(breakdown.perUnitCash))}
         {line('Total payouts', payoutCashText(breakdown.totalDistributedCash), true)}
         {breakdown.remainderCash > 0 && line('Left in the faction', payoutCashText(breakdown.remainderCash))}
       </dl>
-      {breakdown.factionBaseUsed === 'after-custom-cut' && (
+      {breakdown.preferredFactionBase === 'gross' && breakdown.factionBaseUsed === 'after-expenses' && (
         <p className="mt-3 text-xs theme-text-muted">
-          The faction cut uses the money left after {breakdown.customCutLabel} so there is enough left to pay members.
+          The faction cut uses the money left after expenses so there is enough left to pay members.
         </p>
       )}
     </div>

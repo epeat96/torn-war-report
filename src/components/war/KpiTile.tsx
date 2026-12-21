@@ -25,7 +25,7 @@ export function KpiTile({ meta }: { meta: ReportMeta }) {
       <details className="border border-[var(--theme-separator)] bg-base-100">
         <summary className={`cursor-pointer min-h-11 p-3 text-sm font-medium ${tableControlFocus}`}>How scores work</summary>
         <div className="p-3 pt-0 text-sm theme-prose space-y-2">
-          <p>Average score includes all faction members in the report, even those with zero points. It sets each member’s score tier.</p>
+          <p>Average score includes all faction members in the report, even those with zero points.</p>
           <p>Hospitalized teammates counts hits that put our own faction members in hospital. Revive counts include only successful revives.</p>
         </div>
       </details>

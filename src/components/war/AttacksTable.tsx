@@ -10,18 +10,6 @@ interface AttacksTableProps {
   scoringConfig?: ScoringConfig;
 }
 
-const TIER_COLORS: Record<string, string> = {
-  '2.0x': 'text-success',
-  '1.75x': 'text-success',
-  '1.5x': 'text-success',
-  '1.25x': 'text-info',
-  '1.0x': 'text-base-content',
-  '0.75x': 'text-warning',
-  '0.5x': 'text-error',
-  '0.25x': 'text-error',
-  '0.0x': 'text-error',
-};
-
 interface AttackColumnDef {
   key: keyof MemberAttackMetrics;
   label: string;
@@ -31,7 +19,7 @@ interface AttackColumnDef {
 
 const ALL_COLUMNS: readonly AttackColumnDef[] = [
   { key: 'member', label: 'Member', defaultVisible: true },
-  { key: 'rank', label: 'Rank (minimum shares)', defaultVisible: true },
+  { key: 'rank', label: 'Rank', defaultVisible: true },
   {
     key: 'warWins',
     label: 'War Wins',
@@ -74,7 +62,6 @@ const ALL_COLUMNS: readonly AttackColumnDef[] = [
   { key: 'defensiveRevives', label: 'Our faction revives', defaultVisible: true },
   { key: 'offensiveRevives', label: 'Other faction revives', defaultVisible: true },
   { key: 'validScore', label: 'Score', defaultVisible: true },
-  { key: 'effectiveShares', label: 'Earned Shares', defaultVisible: true },
   { key: 'losses', label: 'Hits taken', defaultVisible: true },
 ] as const;
 
@@ -142,7 +129,7 @@ export default function AttacksTable({
       <div className="news-entry-header mb-4">
         <div className="space-y-1">
           <h3 className="theme-section-title">Front-Page Attack Report</h3>
-          <p className="news-byline">War Wins · Assists · Losses · Outside Hits · Payout Shares</p>
+          <p className="news-byline">War Wins · Assists · Losses · Outside Hits · Score</p>
         </div>
         <button
           type="button"
@@ -208,7 +195,7 @@ export default function AttacksTable({
             Hospitalized teammates counts hits that put our own members in hospital. Our faction revives and Other faction revives count successful revives. Hits taken counts enemy war attacks against a member.
           </p>
           <p>
-            Score adds war wins × {weights.warWin}, verified assists × {weights.verifiedAssist}, unverified assists × {weights.unverifiedAssist}, war losses × {weights.warLoss}, outside hits × {weights.validOutside}, our revives × {weights.defensiveRevive}, other revives × {weights.offensiveRevive}, and hospitalized teammates × {weights.defensiveHosp}. Earned Shares uses the higher of your score tier and your rank’s minimum shares.
+            Score adds war wins × {weights.warWin}, verified assists × {weights.verifiedAssist}, unverified assists × {weights.unverifiedAssist}, war losses × {weights.warLoss}, outside hits × {weights.validOutside}, our revives × {weights.defensiveRevive}, other revives × {weights.offensiveRevive}, and hospitalized teammates × {weights.defensiveHosp}.
           </p>
         </div>
       </details>
@@ -242,17 +229,14 @@ export default function AttacksTable({
             </tr>
           </thead>
           <tbody>
-            {sortedMembers.map((m) => {
-              const rankFloor = scoringConfig.rankFloors[m.rank];
-              const floorDisplay = rankFloor !== undefined ? `(${rankFloor})` : '(0)';
-              return (
+            {sortedMembers.map((m) => (
                 <tr key={m.attackerId}>
                   {visibleCols.has('member') && (
                     <th scope="row" className="text-left font-medium whitespace-nowrap">{m.member}</th>
                   )}
                   {visibleCols.has('rank') && (
                     <td className="text-right whitespace-nowrap">
-                      {m.rank} <span className="theme-text-muted text-xs">{floorDisplay}</span>
+                      {m.rank}
                     </td>
                   )}
                   {visibleCols.has('warWins') && (
@@ -329,19 +313,13 @@ export default function AttacksTable({
                   {visibleCols.has('validScore') && (
                     <td className="text-right whitespace-nowrap tabular-nums">{m.validScore.toFixed(1)}</td>
                   )}
-                  {visibleCols.has('effectiveShares') && (
-                    <td className={`text-right whitespace-nowrap font-bold tabular-nums ${TIER_COLORS[m.shareTier] || 'text-base-content'}`}>
-                      {m.effectiveShares.toFixed(2)}x
-                    </td>
-                  )}
                   {visibleCols.has('losses') && (
                     <td className="text-right whitespace-nowrap tabular-nums">
                       {m.losses === 0 ? '—' : <span className="text-error font-medium">{m.losses}</span>}
                     </td>
                   )}
                 </tr>
-              );
-            })}
+            ))}
             {sortedMembers.length === 0 && (
               <tr>
                 <td
@@ -358,21 +336,13 @@ export default function AttacksTable({
 
       {/* Mobile view */}
       <div className="md:hidden flex flex-col gap-3 mt-3">
-        {sortedMembers.map((m) => {
-          const rankFloor = scoringConfig.rankFloors[m.rank];
-          const floorDisplay = rankFloor !== undefined ? `(${rankFloor})` : '(0)';
-          return (
+        {sortedMembers.map((m) => (
             <div key={m.attackerId} className="theme-panel p-3">
               {visibleCols.has('member') && (
                 <div className="flex items-center justify-between pb-2 border-b border-base-content/10 mb-2">
                   <span className="font-[var(--theme-font-display)] font-bold text-base text-primary">
                     {m.member}
                   </span>
-                  {visibleCols.has('effectiveShares') && (
-                    <span className={`font-bold text-xs tabular-nums ${TIER_COLORS[m.shareTier] || 'text-base-content'}`}>
-                      {m.effectiveShares.toFixed(2)}x
-                    </span>
-                  )}
                 </div>
               )}
               <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
@@ -380,7 +350,7 @@ export default function AttacksTable({
                   <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
                     <span className="text-base-content/70">Rank:</span>
                     <span className="font-medium">
-                      {m.rank} <span className="theme-text-muted text-xs">{floorDisplay}</span>
+                      {m.rank}
                     </span>
                   </div>
                 )}
@@ -494,14 +464,6 @@ export default function AttacksTable({
                     <span className="font-medium tabular-nums">{m.validScore.toFixed(1)}</span>
                   </div>
                 )}
-                {!visibleCols.has('member') && visibleCols.has('effectiveShares') && (
-                  <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
-                    <span className="text-base-content/70">Earned Shares:</span>
-                    <span className={`font-bold tabular-nums ${TIER_COLORS[m.shareTier] || 'text-base-content'}`}>
-                      {m.effectiveShares.toFixed(2)}x
-                    </span>
-                  </div>
-                )}
                 {visibleCols.has('losses') && (
                   <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
                     <span className="text-base-content/70">Hits taken:</span>
@@ -512,8 +474,7 @@ export default function AttacksTable({
                 )}
               </div>
             </div>
-          );
-        })}
+        ))}
         {sortedMembers.length === 0 && (
           <div className="text-center py-4 text-base-content/60 italic text-xs">
             No attack data available.
