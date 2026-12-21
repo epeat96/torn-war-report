@@ -1,0 +1,180 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Icon from '../components/ui/Icon.astro';
+import { CopyPlayerIdButton } from '../components/community/CopyPlayerIdButton';
+import {
+  CREATOR_NAME,
+  CREATOR_TORN_ID,
+  CREATOR_TORN_PROFILE_URL,
+} from '../lib/donators';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<BaseLayout
+  title="Support the Press"
+  description="The Torn Pages is 100% free, ad-free, open-source, and browser-only. Support ongoing development by sending Xanax in Torn to Epeat [3633222]."
+>
+  <div class="news-folio-bar flex flex-wrap items-center justify-between gap-2 text-xs">
+    <span class="news-byline">Patronage Notice · Support the Press</span>
+    <nav aria-label="Community page navigation" class="flex flex-wrap items-center gap-x-4 gap-y-1 ledger-num">
+      <a href={`${base}/`} class="underline hover:text-primary transition-colors">
+        &larr; War Dispatch
+      </a>
+      <a href={`${base}/thank-you`} class="underline hover:text-primary transition-colors">
+        Top Donators Honor Roll
+      </a>
+      <a href={`${base}/whats-new`} class="underline hover:text-primary transition-colors">
+        What&apos;s New
+      </a>
+    </nav>
+  </div>
+
+  <article class="news-entry space-y-6">
+    <header class="news-entry-header">
+      <div class="space-y-2">
+        <p class="news-byline">Publisher&apos;s Notice · Independent &amp; Reader-Supported</p>
+        <h1 class="text-3xl sm:text-4xl text-[var(--theme-text-body)]">Support the Press</h1>
+        <p class="news-deck">
+          <strong>The Torn Pages</strong> is 100% free, completely ad-free, open-source, and runs
+          strictly inside your browser. There are no subscriptions, no paywalled war stats, and no
+          outside servers touching your faction&apos;s API key.
+        </p>
+      </div>
+      <span class="dispatch-stamp">100% Free Edition</span>
+    </header>
+
+    <section class="news-tearout space-y-5" aria-labelledby="donate-xanax-heading">
+      <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--theme-separator)]">
+        <div class="space-y-1">
+          <p class="news-byline">Official Patronage Slip · Torn City Delivery</p>
+          <h2 id="donate-xanax-heading" class="text-2xl text-[var(--theme-text-body)]">
+            Send Xanax to {CREATOR_NAME} <span class="ledger-num">[{CREATOR_TORN_ID}]</span>
+          </h2>
+        </div>
+        <span class="accolade-mark" aria-hidden="true">
+          <Icon name="coins" weight="bold" class="accolade-mark-glyph" />
+        </span>
+      </div>
+
+      <p class="theme-prose text-base text-[var(--theme-text-body)] max-w-[66ch]">
+        If The Torn Pages saved your faction leadership hours auditing ranked war hits, verifying
+        assists, or settling war payouts, the best way to fuel future updates is to send
+        <strong> Xanax</strong> in Torn directly to <strong>{CREATOR_NAME} [{CREATOR_TORN_ID}]</strong>.
+        Every single pill keeps the ink flowing and the press completely free for every faction in
+        Torn City.
+      </p>
+
+      <div class="theme-actions pt-1">
+        <a
+          href={CREATOR_TORN_PROFILE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-primary inline-flex items-center gap-2 font-semibold"
+        >
+          <span>Send Xanax to {CREATOR_NAME} [{CREATOR_TORN_ID}]</span>
+          <svg
+            aria-hidden="true"
+            focusable="false"
+            class="w-4 h-4 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+            <polyline points="15 3 21 3 21 9" />
+            <line x1="10" x2="21" y1="14" y2="3" />
+          </svg>
+        </a>
+
+        <CopyPlayerIdButton client:load playerId={CREATOR_TORN_ID} playerName={CREATOR_NAME} />
+      </div>
+
+      <dl class="news-ledger-strip mt-4">
+        <div class="news-ledger-cell">
+          <dt class="news-byline">Recipient</dt>
+          <dd class="mt-1 font-semibold text-sm text-[var(--theme-text-body)]">{CREATOR_NAME}</dd>
+        </div>
+        <div class="news-ledger-cell">
+          <dt class="news-byline">Torn Player ID</dt>
+          <dd class="mt-1 ledger-num font-semibold text-sm text-[var(--theme-text-body)]">
+            {CREATOR_TORN_ID}
+          </dd>
+        </div>
+        <div class="news-ledger-cell">
+          <dt class="news-byline">Preferred Tip</dt>
+          <dd class="mt-1 font-semibold text-sm text-[var(--theme-text-body)]">Xanax (In-Game)</dd>
+        </div>
+        <div class="news-ledger-cell">
+          <dt class="news-byline">App License</dt>
+          <dd class="mt-1 font-semibold text-sm text-[var(--theme-text-body)]">
+            Free &amp; Open Source
+          </dd>
+        </div>
+      </dl>
+    </section>
+  </article>
+
+  <section class="news-entry space-y-5" aria-labelledby="honor-roll-callout-heading">
+    <div class="news-rate-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="space-y-1.5 max-w-[60ch]">
+        <p class="news-byline">Patron Recognition · Community Honor Roll</p>
+        <h2 id="honor-roll-callout-heading" class="text-xl sm:text-2xl text-[var(--theme-text-body)]">
+          Top Xanax Supporters Are Featured on the Thank You Page
+        </h2>
+        <p class="theme-prose text-sm text-[var(--theme-text-muted)]">
+          Generous patrons who send Xanax to {CREATOR_NAME} [{CREATOR_TORN_ID}] are immortalized on
+          our broadsheet Honor Roll ranked by total Xanax donated. Prefer to stay under the radar?
+          Just include &ldquo;anonymous&rdquo; in your Torn item message.
+        </p>
+      </div>
+      <div class="shrink-0">
+        <a
+          href={`${base}/thank-you`}
+          class="btn btn-outline border-[var(--theme-border)] text-[var(--theme-text-body)] hover:bg-[var(--color-primary)] hover:text-[var(--color-primary-content)] hover:border-[var(--color-primary)]"
+        >
+          View Top Donators &rarr;
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="news-entry space-y-4" aria-labelledby="pledge-heading">
+    <div class="space-y-1">
+      <p class="news-byline">Editorial Charter</p>
+      <h2 id="pledge-heading" class="theme-section-title">Why We Keep the Press Open</h2>
+    </div>
+
+    <div class="news-briefs-grid">
+      <div class="news-brief space-y-1.5">
+        <p class="news-byline">01 · Always Free</p>
+        <h3 class="text-lg text-[var(--theme-text-body)]">No Paywalls, Ever</h3>
+        <p class="text-sm theme-text-muted leading-relaxed">
+          Every faction—from newly formed shells to Hall of Fame contenders—gets the exact same war
+          reports, scoring rules, and payout tools without subscriptions or gated tiers.
+        </p>
+      </div>
+
+      <div class="news-brief space-y-1.5">
+        <p class="news-byline">02 · Zero Clutter</p>
+        <h3 class="text-lg text-[var(--theme-text-body)]">Ad-Free &amp; Tracker-Free</h3>
+        <p class="text-sm theme-text-muted leading-relaxed">
+          No pop-ups, no banner ads, and no analytics scripts profiling your faction roster. Just
+          fast, legible ink-on-newsprint war reporting.
+        </p>
+      </div>
+
+      <div class="news-brief space-y-1.5">
+        <p class="news-byline">03 · Direct Browser</p>
+        <h3 class="text-lg text-[var(--theme-text-body)]">Client-Only &amp; Open Source</h3>
+        <p class="text-sm theme-text-muted leading-relaxed">
+          Your browser calls Torn API v2 directly and keeps your API key local. Optional Xanax
+          donations simply back continued maintenance and new faction tools.
+        </p>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
