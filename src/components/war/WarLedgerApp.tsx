@@ -38,18 +38,41 @@ import {
   type SnapshotPayoutState,
   type WarReportSnapshot,
 } from '../../lib/report-snapshot';
+import {
+  buildOutsideHitFilter,
+  classifyChainsForWar,
+  createDefaultIncludedContributions,
+  createDefaultOutsideHitSelection,
+  formatPayoutCutoffTct,
+  type IncludedContributionsConfig,
+  type OutsideHitSelectionConfig,
+} from '../../lib/chain-selection';
+import {
+  decodeShareSnapshotPayload,
+  extractSharePayloadFromHash,
+  type ShareablePayoutSnapshot,
+} from '../../lib/share-snapshot';
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
+import {
+  buildTornScopedApiKeyUrl,
+  isMissingPermissionError,
+} from '../../lib/torn-api-helper';
 import {
   computeIncrementalFrom,
   fetchFactionAttacks,
+  fetchFactionChains,
   fetchFactionMembers,
   fetchFactionRevivesFull,
+  fetchRankedWarReport,
   fetchRankedWars,
+  loadChainsProgressively,
   mergeById,
   TornApiError,
   validateApiKey,
+  type FactionChainSummary,
   type FactionRosterMember,
   type FetchProgress,
+  type ProgressiveChainLoadState,
   type RankedWarSummary,
   type TornUserSession,
 } from '../../lib/torn-client';
@@ -68,6 +91,8 @@ import {
   type WarMetricsResult,
 } from '../../lib/warMetrics';
 import AttacksTable from './AttacksTable';
+import { ChainPickerPanel } from './ChainPickerPanel';
+import { IncludedContributionsPanel } from './IncludedContributionsPanel';
 import { KpiTile } from './KpiTile';
 import {
   LocalPayoutSection,
@@ -90,6 +115,7 @@ import {
 } from './report-navigation';
 import { RevivesTable } from './RevivesTable';
 import { ScoringRulesPanel } from './ScoringRulesPanel';
+import { SharedSnapshotView } from './SharedSnapshotView';
 import type { MemberAttackMetrics, ReportData } from './types';
 import { WarPickerPanel, type CustomWarRangeSelection } from './WarPickerPanel';
 
@@ -156,10 +182,27 @@ export function toScoringConfig(
   return normalizeScoringConfig(partial);
 }
 
+export interface RecomputeWarReportFilters {
+  payoutCutoffTs?: number | null;
+  outsideHitSelection?: OutsideHitSelectionConfig;
+  chains?: readonly FactionChainSummary[];
+  contributions?: IncludedContributionsConfig;
+}
+
 export function recomputeWarReport(
   dataset: RawWarDataset,
   scoringConfig: ScoringConfig,
+  filters?: RecomputeWarReportFilters,
 ): ReportData {
+  const outsideHitFilter =
+    filters?.chains && filters.chains.length > 0 && filters.outsideHitSelection
+      ? buildOutsideHitFilter(
+          filters.outsideHitSelection,
+          filters.chains,
+          { start: dataset.from, end: dataset.isLive ? null : dataset.to },
+        )
+      : undefined;
+
   const metrics = buildWarMetrics(
     dataset.attacks,
     dataset.revives,
@@ -171,6 +214,9 @@ export function recomputeWarReport(
       opposingFactionName: dataset.opposingFactionName,
       ourFactionName: dataset.ourFactionName,
       scoringConfig,
+      ...(filters?.payoutCutoffTs ? { payoutCutoffTs: filters.payoutCutoffTs } : {}),
+      ...(outsideHitFilter ? { outsideHitFilter } : {}),
+      ...(filters?.contributions ? { contributions: filters.contributions } : {}),
     },
   );
 
@@ -406,9 +452,24 @@ export function WarLedgerApp({
   const [roster, setRoster] = useState<FactionRosterMember[]>([]);
   const [isConnecting, setIsConnecting] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [connectionNeedsScopedKey, setConnectionNeedsScopedKey] = useState(false);
+  const [warIdLookupError, setWarIdLookupError] = useState<string | null>(null);
+  const [sharedSnapshot, setSharedSnapshot] = useState<ShareablePayoutSnapshot | null>(null);
   const [deskNotice, setDeskNotice] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const offlineFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // ── Chain picker & Included Contributions filter state ──
+  const [warChains, setWarChains] = useState<FactionChainSummary[]>([]);
+  const [chainLoadState, setChainLoadState] = useState<ProgressiveChainLoadState | null>(null);
+  const [outsideHitSelection, setOutsideHitSelection] = useState<OutsideHitSelectionConfig>(
+    () => createDefaultOutsideHitSelection(),
+  );
+  const [contributions, setContributions] = useState<IncludedContributionsConfig>(
+    () => createDefaultIncludedContributions(),
+  );
+  const [payoutCutoffTs, setPayoutCutoffTs] = useState<number | null>(null);
+  const chainAbortControllerRef = useRef<AbortController | null>(null);
 
   // ── Privacy & Opt-In IndexedDB state ──
   const [privacyOpen, setPrivacyOpen] = useState(initialPrivacyOpen);
@@ -475,10 +536,15 @@ export function WarLedgerApp({
   // ── Derived active report (live recalculation with ZERO API calls!) ──
   const activeReport = useMemo<ReportData | null>(() => {
     if (rawDataset) {
-      return recomputeWarReport(rawDataset, scoringConfig);
+      return recomputeWarReport(rawDataset, scoringConfig, {
+        payoutCutoffTs,
+        outsideHitSelection,
+        chains: warChains,
+        contributions,
+      });
     }
     return snapshotReport;
-  }, [rawDataset, scoringConfig, snapshotReport]);
+  }, [rawDataset, scoringConfig, snapshotReport, payoutCutoffTs, outsideHitSelection, warChains, contributions]);
 
   const rosterMaps = useMemo(() => {
     const roles = new Map<number, string>();
@@ -581,11 +647,29 @@ export function WarLedgerApp({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const initialHashTab = parseWarReportTabHash(window.location.hash);
-    if (initialHashTab) {
-      setActiveTab(initialHashTab);
+    let cancelled = false;
+    const tryDecodeShareHash = (): boolean => {
+      const payload = extractSharePayloadFromHash(window.location.hash);
+      if (!payload) return false;
+      void decodeShareSnapshotPayload(payload)
+        .then(decoded => {
+          if (!cancelled) {
+            setSharedSnapshot(decoded);
+          }
+        })
+        .catch(() => {
+          // Invalid or corrupted share hash; keep normal app view.
+        });
+      return true;
+    };
+    if (!tryDecodeShareHash()) {
+      const initialHashTab = parseWarReportTabHash(window.location.hash);
+      if (initialHashTab) {
+        setActiveTab(initialHashTab);
+      }
     }
     const onHashChange = () => {
+      if (tryDecodeShareHash()) return;
       const hashTab = parseWarReportTabHash(window.location.hash);
       if (hashTab) {
         activateTab(hashTab, { syncHash: false });
@@ -593,6 +677,7 @@ export function WarLedgerApp({
     };
     window.addEventListener('hashchange', onHashChange);
     return () => {
+      cancelled = true;
       window.removeEventListener('hashchange', onHashChange);
     };
   }, [activateTab]);
@@ -645,6 +730,7 @@ export function WarLedgerApp({
     return () => {
       active = false;
       abortControllerRef.current?.abort();
+      chainAbortControllerRef.current?.abort();
       if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current);
     };
   }, [getDb, refreshLocalIndex]);
@@ -660,6 +746,7 @@ export function WarLedgerApp({
 
       setIsConnecting(true);
       setConnectionError(null);
+      setConnectionNeedsScopedKey(false);
       setDeskNotice(null);
 
       try {
@@ -690,6 +777,7 @@ export function WarLedgerApp({
         }
       } catch (err) {
         setConnectionError(formatTornErrorGuidance(err));
+        setConnectionNeedsScopedKey(isMissingPermissionError(err));
       } finally {
         setIsConnecting(false);
       }
@@ -1086,16 +1174,102 @@ export function WarLedgerApp({
     });
   };
 
+  // ── Progressive chain report loader (non-blocking after war attacks/revives load) ──
+  const loadWarChainsInBackground = useCallback(
+    async (
+      key: string,
+      fromTs: number,
+      toTs: number,
+      existingState?: ProgressiveChainLoadState | null,
+    ) => {
+      chainAbortControllerRef.current?.abort();
+      const controller = new AbortController();
+      chainAbortControllerRef.current = controller;
+
+      try {
+        const summaries =
+          existingState && existingState.entries.length > 0
+            ? existingState.entries.map(e => e.summary)
+            : await fetchFactionChains(
+                key,
+                { from: Math.max(1, fromTs - 86_400), to: toTs + 3_600 },
+                { signal: controller.signal },
+              );
+        if (controller.signal.aborted) return;
+        setWarChains(summaries);
+
+        await loadChainsProgressively(key, summaries, {
+          signal: controller.signal,
+          previousState: existingState ?? undefined,
+          onUpdate: nextState => {
+            if (!controller.signal.aborted) {
+              setChainLoadState(nextState);
+            }
+          },
+        });
+      } catch (err) {
+        if (err instanceof TornApiError && err.kind === 'aborted') return;
+        // Non-fatal: war report summary & hits remain visible even if chains fail to load.
+      }
+    },
+    [],
+  );
+
+  const handleRetryFailedChains = useCallback(() => {
+    const key = apiKeyInput.trim();
+    if (!key || !rawDataset) return;
+    void loadWarChainsInBackground(key, rawDataset.from, rawDataset.to, chainLoadState);
+  }, [apiKeyInput, rawDataset, chainLoadState, loadWarChainsInBackground]);
+
+  const handleLookupWarId = async (warId: number) => {
+    const key = apiKeyInput.trim();
+    if (!key || !session) {
+      setWarIdLookupError('Connect with your Torn API key before looking up a War ID.');
+      return;
+    }
+    setWarIdLookupError(null);
+    setFetchError(null);
+    try {
+      const report = await fetchRankedWarReport(key, warId);
+      const ours = report.factions.find(f => f.id === session.factionId) ?? report.factions[0];
+      const opp = report.factions.find(f => f.id !== (ours?.id ?? session.factionId)) ?? report.factions[1];
+      const summary: RankedWarSummary = {
+        warId: report.warId,
+        start: report.start,
+        end: report.end,
+        isLive: report.end === 0,
+        target: 0,
+        winnerId: report.winnerId,
+        ourFactionId: ours?.id ?? session.factionId,
+        ourFactionName: ours?.name ?? session.factionName,
+        ourScore: ours?.score ?? 0,
+        opposingFactionId: opp?.id ?? 0,
+        opposingFactionName: opp?.name ?? 'Unknown opponent',
+        opposingScore: opp?.score ?? 0,
+      };
+      setWars(prev => (prev.some(w => w.warId === summary.warId) ? prev : [summary, ...prev]));
+      await handleSelectWar(summary);
+      void loadWarChainsInBackground(key, summary.start, summary.end > 0 ? summary.end : Math.floor(Date.now() / 1000));
+    } catch (err) {
+      setWarIdLookupError(formatTornErrorGuidance(err));
+    }
+  };
+
   const handleRefreshFinalFlags = async (war: RankedWarSummary) => {
     await runWarFetch({ mode: 'full', war });
   };
 
   const handleFetchCustomRange = async (range: CustomWarRangeSelection) => {
     await runWarFetch({ mode: 'full', customRange: range });
+    const key = apiKeyInput.trim();
+    if (key) {
+      void loadWarChainsInBackground(key, range.from, range.to);
+    }
   };
 
   const handleCancelFetch = () => {
     abortControllerRef.current?.abort();
+    chainAbortControllerRef.current?.abort();
   };
 
   // ── Scoring Rules live update & persistence ──
@@ -1343,6 +1517,22 @@ export function WarLedgerApp({
 
   const displayedAccolades = showAllAccolades ? accolades : accolades.slice(0, 6);
 
+  if (sharedSnapshot) {
+    return (
+      <div className="news-entry">
+        <SharedSnapshotView
+          snapshot={sharedSnapshot}
+          onExit={() => {
+            setSharedSnapshot(null);
+            if (typeof window !== 'undefined' && window.history?.replaceState) {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div>
       {/* ── Edition Folio & Dateline Strip ── */}
@@ -1499,6 +1689,7 @@ export function WarLedgerApp({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
             {/* Column 1: API Key Wire Dispatch */}
             <form
+              method="post"
               onSubmit={handleConnectSubmit}
               className="lg:col-span-7 space-y-4"
               aria-label="Connect Torn API v2 key"
@@ -1508,7 +1699,15 @@ export function WarLedgerApp({
                   Connect with Your Torn API Key
                 </label>
                 <p className="news-deck">
-                  Needs a Limited Access key with faction API access to load wars, members, hits, assists, and revives.
+                  Needs a Limited Access key with faction API access to load wars, members, hits, assists, and revives.{' '}
+                  <a
+                    href={buildTornScopedApiKeyUrl()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline font-medium text-base-content hover:text-primary"
+                  >
+                    Create a pre-scoped Torn API key &rarr;
+                  </a>
                 </p>
               </div>
 
@@ -1579,9 +1778,19 @@ export function WarLedgerApp({
               {connectionError && (
                 <div
                   role="alert"
-                  className="news-clipping border-error text-sm text-error"
+                  className="news-clipping border-error text-sm text-error space-y-2"
                 >
-                  {connectionError}
+                  <p>{connectionError}</p>
+                  {connectionNeedsScopedKey && (
+                    <a
+                      href={buildTornScopedApiKeyUrl()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`btn btn-outline btn-xs min-h-9 ${tableControlFocus}`}
+                    >
+                      Create properly scoped key on Torn &rarr;
+                    </a>
+                  )}
                 </div>
               )}
             </form>
@@ -1635,7 +1844,20 @@ export function WarLedgerApp({
             <WarPickerPanel
               wars={wars}
               selectedWarId={selectedWarId}
-              onSelectWar={war => void handleSelectWar(war)}
+              onSelectWar={war => {
+                void handleSelectWar(war).then(() => {
+                  const key = apiKeyInput.trim();
+                  if (key) {
+                    void loadWarChainsInBackground(
+                      key,
+                      war.start,
+                      war.end > 0 ? war.end : Math.floor(Date.now() / 1000),
+                    );
+                  }
+                });
+              }}
+              onLookupWarId={warId => void handleLookupWarId(warId)}
+              warIdError={warIdLookupError}
               onFetchCustomRange={range => void handleFetchCustomRange(range)}
               onIncrementalRefresh={war => void handleIncrementalRefresh(war)}
               onRefreshFinalFlags={war => void handleRefreshFinalFlags(war)}
@@ -2137,10 +2359,81 @@ export function WarLedgerApp({
               tabIndex={0}
               className="news-entry border-t-0 space-y-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
             >
+              {rawDataset && (
+                <div className="space-y-4">
+                  <details className="war-disclosure war-disclosure-inset">
+                    <summary className={tableControlFocus}>
+                      <span className="war-disclosure-title">Outside-Hit Chains &amp; Included Contributions</span>
+                      <span className="war-disclosure-hint">
+                        Select completed chains, set an optional DD/MM/YYYY TCT payout cutoff, or exclude specific respect sources and members.
+                      </span>
+                    </summary>
+                    <div className="war-disclosure-body space-y-5">
+                      <ChainPickerPanel
+                        chains={warChains}
+                        warWindow={{ start: rawDataset.from, end: rawDataset.isLive ? null : rawDataset.to }}
+                        selection={outsideHitSelection}
+                        onChangeSelection={setOutsideHitSelection}
+                        loadState={chainLoadState}
+                        onRetryFailedChains={handleRetryFailedChains}
+                      />
+                      <IncludedContributionsPanel
+                        contributions={contributions}
+                        onChangeContributions={setContributions}
+                        payoutCutoffTs={payoutCutoffTs}
+                        onChangePayoutCutoffTs={setPayoutCutoffTs}
+                        members={activeReport.attacks.members.map(m => ({
+                          id: m.attackerId,
+                          name: m.member,
+                          rank: m.rank,
+                        }))}
+                      />
+                    </div>
+                  </details>
+                </div>
+              )}
+
               <LocalPayoutSection
                 key={payoutContextKey}
                 factionId={activeReport.meta.ourFactionId}
                 roster={payoutRoster}
+                memberMetrics={activeReport.attacks.members}
+                warSummary={{
+                  warId: activeReportMeta.warId,
+                  factionId: activeReport.meta.ourFactionId,
+                  factionName: activeFactionLabel,
+                  opposingFactionName: activeOpponentLabel ?? undefined,
+                  from: activeReportMeta.from,
+                  to: activeReportMeta.to,
+                  isLive: activeReportMeta.isLive,
+                  warResult: activeReport.warResult,
+                }}
+                selectedChains={
+                  rawDataset && warChains.length > 0
+                    ? classifyChainsForWar(
+                        warChains,
+                        { start: rawDataset.from, end: rawDataset.isLive ? null : rawDataset.to },
+                        outsideHitSelection,
+                      )
+                        .filter(c => c.selected)
+                        .map(c => ({
+                          chainId: c.chainId,
+                          length: c.length,
+                          respect: c.respect,
+                          startTct: formatWarControlsUTC(c.start),
+                          endTct: formatWarControlsUTC(c.end),
+                          included: c.selected,
+                        }))
+                    : undefined
+                }
+                payoutCutoffTct={
+                  payoutCutoffTs
+                    ? (() => {
+                        const fmt = formatPayoutCutoffTct(payoutCutoffTs);
+                        return fmt ? `${fmt.date} ${fmt.time} TCT` : null;
+                      })()
+                    : null
+                }
                 initialState={payoutInitialState}
                 onStateChange={handlePayoutStateChange}
                 storageOptedIn={storageOptedIn}

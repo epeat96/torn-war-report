@@ -30,13 +30,49 @@ test('fetchFactionArmoryRaw uses header-only ApiKey auth and never puts key in U
 
   const data = await fetchFactionArmoryRaw('SECRET_ARMORY_KEY', { fetchFn });
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].url, `https://api.torn.com/v2/faction?selections=${ARMORY_SELECTIONS_QUERY}`);
+  assert.equal(seen[0].url, `https://api.torn.com/faction/?selections=${ARMORY_SELECTIONS_QUERY}`);
   assert.equal(seen[0].url.includes('SECRET_ARMORY_KEY'), false);
   assert.equal(seen[0].url.includes('key='), false);
   assert.equal(seen[0].headers.get('Authorization'), 'ApiKey SECRET_ARMORY_KEY');
   assert.equal(seen[0].headers.get('X-Http-Status-Codes'), 'true');
   assert.equal(seen[0].headers.get('Accept'), 'application/json');
   assert.ok(Array.isArray(data.weapons));
+});
+
+test('fetchFactionBalanceRaw and fetchTornItemMarketValues fall back to API v1 on Torn error 22', async () => {
+  const balanceUrls: string[] = [];
+  const balance = await fetchFactionBalanceRaw('V1_FALLBACK_KEY', {
+    fetchFn: async (input) => {
+      const url = String(input);
+      balanceUrls.push(url);
+      if (url.includes('/v2/')) {
+        return jsonResponse({ error: { code: 22, error: 'This selection is only available in API v1' } }, 400);
+      }
+      return jsonResponse({ money: 50_000_000, donations: {} });
+    },
+  });
+  assert.deepEqual(balanceUrls, [
+    'https://api.torn.com/v2/faction/balance',
+    'https://api.torn.com/faction/?selections=currency,donations',
+  ]);
+  assert.equal(balance.money, 50_000_000);
+
+  const itemUrls: string[] = [];
+  const items = await fetchTornItemMarketValues('V1_FALLBACK_KEY', {
+    fetchFn: async (input) => {
+      const url = String(input);
+      itemUrls.push(url);
+      if (url.includes('/v2/')) {
+        return jsonResponse({ error: { code: 22, error: 'This selection is only available in API v1' } }, 400);
+      }
+      return jsonResponse({ items: { '206': { name: 'Xanax', market_value: 835_000 } } });
+    },
+  });
+  assert.deepEqual(itemUrls, [
+    'https://api.torn.com/v2/torn/items',
+    'https://api.torn.com/torn/?selections=items',
+  ]);
+  assert.equal(items.get(206), 835_000);
 });
 
 test('fetchFactionArmoryRaw falls back to /v2/faction/inventory when Torn deprecates legacy selections (error 4)', async () => {
@@ -166,7 +202,7 @@ test('fetchArmorySnapshot orchestrates full pipeline and degrades gracefully whe
         faction: { id: 55001, name: 'Midnight Press' },
       });
     }
-    if (url.includes('/faction?selections=')) {
+    if (url.includes('/faction/?selections=')) {
       return jsonResponse({
         weapons: [{ ID: 399, name: 'Armalite M-15A4', quantity: 2, available: 1, loaned: 1, loaned_to: '2002' }],
         drugs: [{ ID: 206, name: 'Xanax', quantity: 10 }],

@@ -18,6 +18,7 @@ import {
   type TornUserSession,
 } from './torn-client';
 
+export const TORN_API_V1_BASE_URL = 'https://api.torn.com';
 export const ARMORY_SELECTIONS_QUERY = ARMORY_CATEGORIES.join(',');
 
 export type ArmoryFetchPhase =
@@ -266,20 +267,22 @@ function hasAnyArmorySelectionKey(data: Record<string, unknown>): boolean {
 
 /**
  * Fetches faction armory selections (`weapons`, `armor`, `drugs`, `boosters`,
- * `medical`, `temporary`, `caches`, `cesium`). Automatically falls back to
- * `/v2/faction/inventory` if Torn deprecates legacy selections (error code 4 or 19).
+ * `medical`, `temporary`, `caches`, `cesium`). Torn currently serves these
+ * armory item selections on API v1 (`https://api.torn.com/faction/?selections=...`),
+ * which accepts `Authorization: ApiKey <key>` header auth without putting the
+ * key in query parameters. Automatically falls back to `/v2/faction/inventory`
+ * if Torn deprecates the v1 selections (error code 4 or 19).
  */
 export async function fetchFactionArmoryRaw(
   apiKey: string,
   opts: TornArmoryClientOptions = {},
 ): Promise<Record<string, unknown>> {
-  const selectionsUrl = `${TORN_API_BASE_URL}/faction?selections=${ARMORY_SELECTIONS_QUERY}`;
+  const v1SelectionsUrl = `${TORN_API_V1_BASE_URL}/faction/?selections=${ARMORY_SELECTIONS_QUERY}`;
   try {
-    const data = await tornArmoryGetJson(selectionsUrl, apiKey, opts);
+    const data = await tornArmoryGetJson(v1SelectionsUrl, apiKey, opts);
     if (hasAnyArmorySelectionKey(data)) {
       return data;
     }
-    // If Torn returned a valid JSON object without legacy category keys, try unified v2 inventory.
     return await tornArmoryGetJson(`${TORN_API_BASE_URL}/faction/inventory`, apiKey, opts);
   } catch (err) {
     if (err instanceof TornApiError && (err.code === 4 || err.code === 19)) {
@@ -290,26 +293,51 @@ export async function fetchFactionArmoryRaw(
 }
 
 /**
- * Fetches faction vault & member balances via `/v2/faction/balance`.
+ * Fetches faction vault & member balances via `/v2/faction/balance`,
+ * falling back to Torn API v1 (`currency,donations`) if Torn returns error 22.
  */
 export async function fetchFactionBalanceRaw(
   apiKey: string,
   opts: TornArmoryClientOptions = {},
 ): Promise<Record<string, unknown>> {
   const url = `${TORN_API_BASE_URL}/faction/balance`;
-  return tornArmoryGetJson(url, apiKey, opts);
+  try {
+    return await tornArmoryGetJson(url, apiKey, opts);
+  } catch (err) {
+    if (err instanceof TornApiError && err.code === 22) {
+      return await tornArmoryGetJson(
+        `${TORN_API_V1_BASE_URL}/faction/?selections=currency,donations`,
+        apiKey,
+        opts,
+      );
+    }
+    throw err;
+  }
 }
 
 /**
- * Fetches global Torn item market valuations in a single request via `/v2/torn/items`.
+ * Fetches global Torn item market valuations in a single request via `/v2/torn/items`,
+ * falling back to Torn API v1 (`torn/?selections=items`) if Torn returns error 22.
  */
 export async function fetchTornItemMarketValues(
   apiKey: string,
   opts: TornArmoryClientOptions = {},
 ): Promise<Map<number, number>> {
   const url = `${TORN_API_BASE_URL}/torn/items`;
-  const data = await tornArmoryGetJson(url, apiKey, opts);
-  return extractItemMarketValues(data);
+  try {
+    const data = await tornArmoryGetJson(url, apiKey, opts);
+    return extractItemMarketValues(data);
+  } catch (err) {
+    if (err instanceof TornApiError && err.code === 22) {
+      const data = await tornArmoryGetJson(
+        `${TORN_API_V1_BASE_URL}/torn/?selections=items`,
+        apiKey,
+        opts,
+      );
+      return extractItemMarketValues(data);
+    }
+    throw err;
+  }
 }
 
 /**

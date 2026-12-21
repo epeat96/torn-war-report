@@ -2,6 +2,8 @@
 import '../styles/global.css';
 import '../styles/app-shell.css';
 import { ToastViewport } from '../components/ui/ToastContainer';
+import { ReleaseToastBanner } from '../components/community/ReleaseToastBanner';
+import { APP_VERSION } from '../lib/changelog';
 
 interface Props {
   title: string;
@@ -250,7 +252,9 @@ const activeNavLabel =
     </main>
 
     <footer class="site-footer theme-safe-inline text-xs ledger-num">
-      <p>THE TORN PAGES · Connects straight from your browser to Torn · No outside servers</p>
+      <p>
+        THE TORN PAGES · v{APP_VERSION} · Connects straight from your browser to Torn · No outside servers
+      </p>
       <nav class="site-footer-links" aria-label="Footer navigation">
         <a href={`${base}/whats-new`} class="site-footer-link">What's New</a>
         <a href={`${base}/donate`} class="site-footer-link">Support / Donate</a>
@@ -259,6 +263,7 @@ const activeNavLabel =
     </footer>
 
     <ToastViewport client:load />
+    <ReleaseToastBanner client:idle whatsNewHref={`${base}/whats-new`} />
 
     <script is:inline>
       (() => {
