@@ -51,6 +51,21 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.10',
+    date: '2026-12-21',
+    headline: 'Automatic Patrons’ Honor Roll Refreshes on Every Edition',
+    summary:
+      'The Thank You page now automatically refreshes with the latest verified Xanax supporters whenever a new edition of The Torn Pages is published.',
+    entries: [
+      {
+        category: 'updated',
+        title: 'Automatic Thank You Honor Roll Updates',
+        summary:
+          'New Xanax donations are now synced into the published Patrons’ Honor Roll automatically with every update, keeping supporter tallies fresh without manual steps.',
+      },
+    ],
+  },
+  {
     version: '0.3.9',
     date: '2026-12-21',
     headline: 'Privacy-First Anonymous Visit Counts (Cloudflare Web Analytics)',

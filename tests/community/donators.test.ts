@@ -14,12 +14,16 @@ import {
 } from '../../src/lib/donators';
 
 describe('donators module', () => {
-  test('exposes accurate creator patronage constants and empty default list', () => {
+  test('exposes accurate creator patronage constants and valid donators list', () => {
     assert.equal(CREATOR_NAME, 'Epeat');
     assert.equal(CREATOR_TORN_ID, 3633222);
     assert.equal(CREATOR_TORN_PROFILE_URL, 'https://www.torn.com/profiles.php?XID=3633222');
     assert.equal(Array.isArray(TOP_DONATORS), true);
-    assert.equal(TOP_DONATORS.length, 0);
+    for (const entry of TOP_DONATORS) {
+      assert.ok(typeof entry.name === 'string' && entry.name.trim().length > 0);
+      assert.ok(Number.isInteger(entry.tornId) && entry.tornId > 0);
+      assert.ok(Number.isInteger(entry.xanaxCount) && entry.xanaxCount > 0);
+    }
   });
 
   test('formatTornProfileUrl builds valid Torn profile links and rejects invalid IDs', () => {

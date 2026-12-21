@@ -12,6 +12,7 @@
     "preview": "astro preview",
     "astro": "astro",
     "icons": "node scripts/generate-icons.mjs",
+    "sync-donators": "node scripts/sync-donators.mjs",
     "check": "astro check",
     "test": "node scripts/run-tests.mjs",
     "verify": "npm run check && npm test && npm run build"

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -30,6 +30,51 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Sync Xanax donators leaderboard
+        env:
+          EPEAT_FULL_ACCESS_APIKEY: ${{ secrets.EPEAT_FULL_ACCESS_APIKEY }}
+        run: |
+          if [ -z "$EPEAT_FULL_ACCESS_APIKEY" ]; then
+            echo "::notice::EPEAT_FULL_ACCESS_APIKEY secret is not configured; skipping donators sync."
+            exit 0
+          fi
+
+          cp src/data/donators.json /tmp/donators-before.json
+
+          if ! node scripts/sync-donators.mjs --api-key "$EPEAT_FULL_ACCESS_APIKEY"; then
+            echo "::warning::Donators sync failed (Torn API may be temporarily unavailable); continuing deploy with existing src/data/donators.json."
+            cp /tmp/donators-before.json src/data/donators.json
+            exit 0
+          fi
+
+          # Persist updated src/data/donators.json back to main only when meaningful data
+          # (donators, latestLogTimestamp, or seenLogIds) changed so future runs stay incremental
+          # without noisy timestamp-only commits.
+          CHANGED=$(node -e '
+            const fs = require("node:fs");
+            const strip = (p) => {
+              const d = JSON.parse(fs.readFileSync(p, "utf8"));
+              return JSON.stringify({
+                donators: d.donators ?? [],
+                latestLogTimestamp: d.syncState?.latestLogTimestamp ?? null,
+                seenLogIds: d.syncState?.seenLogIds ?? [],
+              });
+            };
+            process.stdout.write(strip("/tmp/donators-before.json") === strip("src/data/donators.json") ? "0" : "1");
+          ')
+
+          if [ "$CHANGED" = "1" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add src/data/donators.json
+            git commit -m "chore: sync Xanax donators leaderboard [skip ci]"
+            if ! git push origin HEAD:main; then
+              git pull --rebase --autostash origin main && git push origin HEAD:main || echo "::warning::Could not push updated src/data/donators.json back to main; deploying synced copy anyway."
+            fi
+          else
+            echo "No new Xanax donations or log watermark changes; skipping commit."
+          fi
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
