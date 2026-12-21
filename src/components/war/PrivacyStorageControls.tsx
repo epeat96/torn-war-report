@@ -284,7 +284,33 @@ export function PrivacyStorageControls({
           </div>
         </div>
 
-        {/* 4. One-click Clear All Local Data with inline confirmation */}
+        {/* 4. Transparent Privacy-Respecting Analytics Disclosure */}
+        <div className="flex flex-col gap-2 border-t border-base-300 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-base-content/75">
+              Anonymous Site Analytics
+            </span>
+            <span className="badge badge-outline badge-sm">No cookies</span>
+          </div>
+          <p className="text-xs text-base-content/75 leading-relaxed">
+            We use{' '}
+            <a
+              href="https://www.cloudflare.com/web-analytics/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-medium text-base-content hover:text-primary"
+            >
+              Cloudflare Web Analytics
+            </a>{' '}
+            to count simple anonymous page visits and page load speed. It sets{' '}
+            <strong>no cookies</strong>, does <strong>not</strong> track you across other websites,
+            and <strong>never</strong> sees your Torn API key, faction info, or war reports. You
+            can block it anytime with your browser or ad blocker and every tool here will keep
+            working normally.
+          </p>
+        </div>
+
+        {/* 5. One-click Clear All Local Data with inline confirmation */}
         <div className="flex flex-col gap-2 border-t border-base-300 pt-4">
           {!confirmingClear ? (
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -394,6 +394,13 @@ describe('CSS contrast regressions & broadsheet shell', () => {
     assert.match(layout, /\/donate/);
     assert.match(layout, /\/thank-you/);
 
+    // Cloudflare Web Analytics snippet & transparent privacy-respecting disclosure
+    assert.match(layout, /https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js/);
+    assert.match(layout, /86f74555ae1e407bab9871bd04554f0c/);
+    assert.match(layout, /Cloudflare Web Analytics/);
+    assert.match(layout, /no cookies/i);
+    assert.match(layout, /never leave your browser/i);
+
     // Global toast viewport
     assert.match(layout, /<ToastViewport\s+client:load\s*\/>/);
   });

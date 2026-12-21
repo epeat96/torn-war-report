@@ -253,17 +253,48 @@ const activeNavLabel =
 
     <footer class="site-footer theme-safe-inline text-xs ledger-num">
       <p>
-        THE TORN PAGES · v{APP_VERSION} · Connects straight from your browser to Torn · No outside servers
+        THE TORN PAGES · v{APP_VERSION} · Connects straight from your browser to Torn · No outside servers for your Torn data
       </p>
       <nav class="site-footer-links" aria-label="Footer navigation">
         <a href={`${base}/whats-new`} class="site-footer-link">What's New</a>
         <a href={`${base}/donate`} class="site-footer-link">Support / Donate</a>
         <a href={`${base}/thank-you`} class="site-footer-link">Thank You</a>
       </nav>
+      <div class="site-footer-analytics" role="note" aria-label="Privacy-respecting analytics disclosure">
+        <p>
+          <strong>Privacy-first analytics:</strong> This site uses{' '}
+          <a
+            href="https://www.cloudflare.com/web-analytics/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="site-footer-link"
+          >
+            Cloudflare Web Analytics
+          </a>{' '}
+          to count anonymous page visits with <strong>no cookies</strong>, <strong>no ads</strong>, and{' '}
+          <strong>no cross-site tracking</strong>. Your Torn API key, faction info, and war reports never leave your browser.
+        </p>
+        <details class="site-footer-analytics-details">
+          <summary>What is and isn&apos;t collected</summary>
+          <div class="site-footer-analytics-body">
+            <p>
+              <strong>Counted anonymously:</strong> Basic page-view totals, page load speed, general region, and browser type so we can see which tools players use most.
+            </p>
+            <p>
+              <strong>Never collected:</strong> No cookies, no tracking across other websites, no personal profiles, and never your Torn API key, player ID, faction roster, armory items, or war reports.
+            </p>
+            <p>
+              <strong>Your choice:</strong> Blocking analytics with any browser privacy setting or ad blocker is completely fine — every feature on The Torn Pages still works the exact same way.
+            </p>
+          </div>
+        </details>
+      </div>
     </footer>
 
     <ToastViewport client:load />
     <ReleaseToastBanner client:idle whatsNewHref={`${base}/whats-new`} />
+
+    <!-- Cloudflare Web Analytics --><script is:inline type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "86f74555ae1e407bab9871bd04554f0c"}'></script><!-- End Cloudflare Web Analytics -->
 
     <script is:inline>
       (() => {

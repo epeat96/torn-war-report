@@ -51,6 +51,21 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.9',
+    date: '2026-12-21',
+    headline: 'Privacy-First Anonymous Visit Counts (Cloudflare Web Analytics)',
+    summary:
+      'Added cookie-free Cloudflare Web Analytics to understand which tools players use most, with a clear, plain-English disclosure in every page footer and privacy panel.',
+    entries: [
+      {
+        category: 'updated',
+        title: 'Transparent Privacy-Respecting Analytics Disclosure',
+        summary:
+          'We now use Cloudflare Web Analytics for simple, anonymous page-visit counts and load speeds. It uses no cookies, no ads, and no cross-site tracking—and never sees your Torn API key, faction info, or war reports. Blocking it in your browser works fine and never affects any feature.',
+      },
+    ],
+  },
+  {
     version: '0.3.8',
     date: '2026-12-21',
     headline: 'Sharper War Movie Theater, Clearer Graph & Keyboard Shortcuts',
