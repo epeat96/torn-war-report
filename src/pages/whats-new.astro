@@ -11,31 +11,31 @@ import {
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
-const CATEGORY_ORDER: readonly ChangelogCategory[] = ['new', 'updated', 'fixed', 'migration'];
+const [latestRelease, ...archiveReleases] = CHANGELOG_RELEASES;
 
-function categoryBadgeClasses(category: ChangelogCategory): string {
+function rubricToneClass(category: ChangelogCategory): string {
   switch (category) {
     case 'new':
-      return 'bg-[var(--color-primary)] text-[var(--color-primary-content)] border-[var(--color-primary)]';
+      return 'text-[var(--theme-text-body)]';
     case 'updated':
-      return 'bg-[var(--theme-surface-raised)] text-[var(--theme-text-body)] border-[var(--theme-border)]';
+      return 'text-[var(--theme-text-muted)]';
     case 'fixed':
-      return 'bg-[var(--theme-surface-panel)] text-[var(--color-success)] border-[var(--color-success)]';
+      return 'text-[var(--color-success)]';
     case 'migration':
-      return 'bg-[var(--theme-surface-panel)] text-[var(--color-warning)] border-[var(--color-warning)]';
+      return 'text-[var(--color-warning)]';
   }
 }
 ---
 
 <BaseLayout
   title="What's New"
-  description="Chronological release changelog for The Torn Pages: new Ranked War tools, scoring updates, bug fixes, and client-only architecture milestones."
+  description="Chronological broadsheet edition chronicle for The Torn Pages: new Ranked War tools, scoring updates, bug fixes, and client-only releases."
 >
   <div class="news-folio-bar flex flex-wrap items-center justify-between gap-2 text-xs">
     <div class="flex flex-wrap items-center gap-2.5">
-      <span class="news-byline">Pressroom Dispatch Log · Release History</span>
+      <span class="news-byline">Pressroom Chronicle · Official Edition Dispatches</span>
       <span class="dispatch-stamp" aria-label={`Current edition version ${APP_VERSION}`}>
-        v{APP_VERSION}
+        Edition v{APP_VERSION}
       </span>
     </div>
     <nav aria-label="Changelog page navigation" class="flex flex-wrap items-center gap-x-4 gap-y-1 ledger-num">
@@ -46,133 +46,184 @@ function categoryBadgeClasses(category: ChangelogCategory): string {
         Support the Press
       </a>
       <a href={`${base}/thank-you`} class="underline hover:text-primary transition-colors">
-        Top Donators
+        Honor Roll
       </a>
     </nav>
   </div>
 
-  <header class="news-entry space-y-5">
-    <div class="news-entry-header">
-      <div class="space-y-2">
-        <p class="news-byline">Official Edition Ledger · Direct Browser Releases</p>
-        <h1 class="text-3xl sm:text-4xl text-[var(--theme-text-body)]">
-          What&apos;s New in The Torn Pages
+  {/* ── Front-Page Lead Edition Story ── */}
+  {latestRelease && (
+    <article
+      id={`v${latestRelease.version}`}
+      class="news-entry space-y-6"
+      aria-labelledby={`release-heading-${latestRelease.version}`}
+    >
+      <header class="news-banner-head">
+        <h1 id={`release-heading-${latestRelease.version}`} class="news-banner-headline">
+          {latestRelease.headline}
         </h1>
-        <p class="news-deck">
-          Every notable feature, scoring refinement, Torn API bug fix, and architecture change
-          shipped to The Torn Pages—organized chronologically so faction leadership can review
-          updates without leaving the app.
+        <p class="news-subdeck">
+          {latestRelease.summary}
         </p>
+      </header>
+
+      <div class="news-byline-strip">
+        <span>Pressroom Wire · Special Release Bulletin</span>
+        <span class="ledger-num">
+          Edition v{latestRelease.version} · {formatReleaseDate(latestRelease.date)}
+        </span>
+        <span>{latestRelease.entries.length} Dispatches Filed</span>
       </div>
-      <div class="flex flex-col items-start sm:items-end gap-1">
-        <span class="news-byline">Latest Release</span>
-        <span class="dispatch-stamp dispatch-stamp-solid">Edition v{APP_VERSION}</span>
-      </div>
-    </div>
 
-    <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1" aria-label="Release entry category legend">
-      {CATEGORY_ORDER.map((category) => {
-        const meta = CHANGELOG_CATEGORY_META[category];
-        return (
-          <div class="news-rate-card space-y-1.5">
-            <dt>
-              <span
-                class={`inline-flex items-center px-2 py-0.5 border text-xs font-semibold uppercase tracking-wider ledger-num ${categoryBadgeClasses(category)}`}
-              >
-                {meta.label}
-              </span>
-            </dt>
-            <dd class="text-xs theme-text-muted leading-relaxed">{meta.description}</dd>
-          </div>
-        );
-      })}
-    </dl>
-  </header>
-
-  <div aria-label="Chronological release feed">
-    {CHANGELOG_RELEASES.map((release, index) => {
-      const isLatest = index === 0;
-      return (
-        <article
-          id={`v${release.version}`}
-          class="news-entry space-y-5"
-          aria-labelledby={`release-heading-${release.version}`}
-        >
-          <header class="flex flex-wrap items-baseline justify-between gap-3 pb-3 border-b-2 border-[var(--theme-border)]">
-            <div class="space-y-1.5">
-              <div class="flex flex-wrap items-center gap-2.5">
-                {isLatest ? (
-                  <span class="dispatch-stamp">v{release.version} · Latest</span>
-                ) : (
-                  <span class="inline-flex items-center px-2 py-0.5 border border-[var(--theme-border)] bg-[var(--theme-surface-raised)] text-[var(--theme-text-body)] text-xs font-semibold uppercase tracking-wider ledger-num">
-                    v{release.version}
-                  </span>
-                )}
-                <time
-                  datetime={release.date}
-                  class="news-byline ledger-num"
-                >
-                  {formatReleaseDate(release.date)}
-                </time>
-              </div>
-              <h2
-                id={`release-heading-${release.version}`}
-                class="text-2xl text-[var(--theme-text-body)]"
-              >
-                {release.headline}
-              </h2>
-            </div>
-          </header>
-
-          <p class="news-deck">{release.summary}</p>
-
-          <ul class="space-y-3" aria-label={`Changes in version ${release.version}`}>
-            {release.entries.map((entry) => {
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+        {/* Main 8-column Broadsheet Story Spread */}
+        <div class="lg:col-span-8 space-y-5 min-w-0">
+          <div class="news-columns-2" aria-label={`Changes in version ${latestRelease.version}`}>
+            {latestRelease.entries.map((entry, idx) => {
               const meta = CHANGELOG_CATEGORY_META[entry.category];
               return (
-                <li class="news-clipping flex flex-col sm:flex-row sm:items-start gap-3">
-                  <div class="sm:w-28 shrink-0 pt-0.5">
-                    <span
-                      class={`inline-flex items-center justify-center px-2 py-0.5 border text-xs font-semibold uppercase tracking-wider ledger-num ${categoryBadgeClasses(entry.category)}`}
-                    >
+                <section class="news-story-item space-y-2">
+                  <h2 class="text-xl font-bold leading-snug text-[var(--theme-text-body)]">
+                    {entry.title}
+                  </h2>
+                  <p class="flex items-center gap-2">
+                    <span class={`news-rubric ${rubricToneClass(entry.category)}`}>
                       {meta.label}
                     </span>
-                  </div>
-                  <div class="min-w-0 space-y-1">
-                    <h3 class="text-base font-bold text-[var(--theme-text-body)]">{entry.title}</h3>
-                    <p class="text-sm theme-text-muted leading-relaxed">{entry.summary}</p>
-                  </div>
-                </li>
+                    <span class="news-byline">Dispatch No. {idx + 1}</span>
+                  </p>
+                  <p class={idx === 0 ? 'news-dropcap' : ''}>
+                    {idx === 0 && (
+                      <span class="news-dateline-lead">Torn City — </span>
+                    )}
+                    {entry.summary}
+                  </p>
+                </section>
               );
             })}
-          </ul>
-        </article>
-      );
-    })}
-  </div>
+          </div>
 
-  <section class="news-entry">
-    <div class="news-rate-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-      <div class="space-y-1">
-        <p class="news-byline">Keep the Press Running</p>
-        <p class="theme-prose text-sm text-[var(--theme-text-body)]">
-          Enjoying these updates? The Torn Pages is 100% free and ad-free—consider tipping a Xanax
-          to support upcoming faction tools.
-        </p>
+          <p class="news-endmark" aria-hidden="true">30</p>
+        </div>
+
+        {/* Right 4-column Newspaper Sidebar: Edition Index & Reader Notice */}
+        <aside class="lg:col-span-4 news-column-rule-left space-y-6 min-w-0">
+          <section aria-labelledby="edition-index-heading" class="space-y-3">
+            <h2
+              id="edition-index-heading"
+              class="text-lg font-bold pb-2 border-b-2 border-[var(--theme-border)] text-[var(--theme-text-body)]"
+            >
+              Index of Printed Editions
+            </h2>
+            <ol class="divide-y divide-[var(--theme-separator)]">
+              {CHANGELOG_RELEASES.map((release, idx) => (
+                <li class="py-2.5 first:pt-0">
+                  <a
+                    href={`#v${release.version}`}
+                    class="group block space-y-0.5 hover:text-primary transition-colors"
+                  >
+                    <div class="flex items-baseline justify-between gap-2 ledger-num text-xs">
+                      <span class="font-semibold text-[var(--theme-text-body)] group-hover:underline">
+                        v{release.version}{idx === 0 ? ' (Latest)' : ''}
+                      </span>
+                      <time datetime={release.date} class="theme-text-muted">
+                        {formatReleaseDate(release.date)}
+                      </time>
+                    </div>
+                    <p class="theme-prose text-sm text-[var(--theme-text-muted)] leading-snug">
+                      {release.headline}
+                    </p>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <hr class="broadsheet-rule" />
+
+          <section aria-labelledby="pressroom-notice-heading" class="space-y-3">
+            <h2 id="pressroom-notice-heading" class="text-lg font-bold text-[var(--theme-text-body)]">
+              Notice to Our Readers
+            </h2>
+            <p class="theme-prose text-sm text-[var(--theme-text-body)] leading-relaxed">
+              The Torn Pages prints without advertisements, subscriptions, or server-side key
+              storage. Every update reaches your desk directly in the browser. If these columns
+              saved your leadership team an hour after war&apos;s end, consider tipping a Xanax to
+              keep the ink wet.
+            </p>
+            <div class="flex flex-wrap items-center gap-3 pt-1 ledger-num text-xs uppercase tracking-wider">
+              <a
+                href={`${base}/donate`}
+                class="font-semibold underline text-[var(--theme-text-body)] hover:text-primary transition-colors"
+              >
+                Read Patronage Appeal &rarr;
+              </a>
+              <a
+                href={`${base}/thank-you`}
+                class="underline theme-text-muted hover:text-[var(--theme-text-body)] transition-colors"
+              >
+                Patrons&apos; Honor Roll
+              </a>
+            </div>
+          </section>
+        </aside>
       </div>
-      <div class="theme-actions shrink-0">
-        <a href={`${base}/donate`} class="btn btn-primary btn-sm">
-          Support the Press
-        </a>
-        <a
-          href={`${base}/thank-you`}
-          class="btn btn-outline btn-sm border-[var(--theme-border)] text-[var(--theme-text-body)] hover:bg-[var(--theme-surface-raised)]"
-        >
-          Honor Roll
-        </a>
+    </article>
+  )}
+
+  {/* ── Inside Pages: Back-Issue Archive Spread ── */}
+  {archiveReleases.length > 0 && (
+    <section class="news-entry space-y-6" aria-labelledby="back-issues-heading">
+      <div class="pb-3 border-b-2 border-[var(--theme-border)] flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="back-issues-heading" class="text-2xl font-bold text-[var(--theme-text-body)]">
+          From the Back-Issue Morgue
+        </h2>
+        <span class="news-byline">Earlier Editions · Chronological Wire Archive</span>
       </div>
-    </div>
-  </section>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-8">
+        {archiveReleases.map((release, archiveIdx) => (
+          <article
+            id={`v${release.version}`}
+            class={`space-y-3 min-w-0 ${archiveIdx % 2 === 1 ? 'md:border-l md:border-[var(--theme-separator)] md:pl-8' : ''}`}
+            aria-labelledby={`release-heading-${release.version}`}
+          >
+            <header class="space-y-1.5 pb-2.5 border-b border-[var(--theme-border)]">
+              <h3
+                id={`release-heading-${release.version}`}
+                class="text-xl font-bold leading-snug text-[var(--theme-text-body)]"
+              >
+                {release.headline}
+              </h3>
+              <div class="flex flex-wrap items-center justify-between gap-2 news-byline ledger-num">
+                <span>Edition v{release.version}</span>
+                <time datetime={release.date}>{formatReleaseDate(release.date)}</time>
+              </div>
+            </header>
+
+            <p class="theme-prose italic text-sm theme-text-muted leading-relaxed">
+              {release.summary}
+            </p>
+
+            <ul class="space-y-2.5 pt-1" aria-label={`Changes in version ${release.version}`}>
+              {release.entries.map((entry) => {
+                const meta = CHANGELOG_CATEGORY_META[entry.category];
+                return (
+                  <li class="theme-prose text-sm leading-relaxed text-[var(--theme-text-body)] pb-2.5 border-b border-dotted border-[var(--theme-separator)] last:border-b-0 last:pb-0">
+                    <span class={`news-rubric mr-2 ${rubricToneClass(entry.category)}`}>
+                      {meta.label}
+                    </span>
+                    <strong class="font-bold">{entry.title} — </strong>
+                    <span>{entry.summary}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </article>
+        ))}
+      </div>
+    </section>
+  )}
 
   <script is:inline define:vars={{ appVersion: APP_VERSION, storageKey: LAST_SEEN_VERSION_STORAGE_KEY }}>
     (() => {
