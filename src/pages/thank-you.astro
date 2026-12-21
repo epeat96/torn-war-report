@@ -1,0 +1,227 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Icon from '../components/ui/Icon.astro';
+import { CopyPlayerIdButton } from '../components/community/CopyPlayerIdButton';
+import {
+  CREATOR_NAME,
+  CREATOR_TORN_ID,
+  CREATOR_TORN_PROFILE_URL,
+  TOP_DONATORS,
+  formatTornProfileUrl,
+  formatXanaxCount,
+  getDonatorTierLabel,
+  getTotalDonatedXanax,
+  sortDonators,
+} from '../lib/donators';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const rankedDonators = sortDonators(TOP_DONATORS);
+const totalXanax = getTotalDonatedXanax(rankedDonators);
+const topPatron = rankedDonators[0] ?? null;
+---
+
+<BaseLayout
+  title="Thank You — Top Donators"
+  description="Broadsheet Patronage & Honor Roll thanking the Torn City players whose Xanax donations keep The Torn Pages 100% free and client-only."
+>
+  <div class="news-folio-bar flex flex-wrap items-center justify-between gap-2 text-xs">
+    <span class="news-byline">Patronage &amp; Honor Roll · Top Xanax Supporters</span>
+    <nav aria-label="Community page navigation" class="flex flex-wrap items-center gap-x-4 gap-y-1 ledger-num">
+      <a href={`${base}/donate`} class="underline hover:text-primary transition-colors">
+        &larr; Support the Press
+      </a>
+      <a href={`${base}/`} class="underline hover:text-primary transition-colors">
+        War Dispatch
+      </a>
+      <a href={`${base}/whats-new`} class="underline hover:text-primary transition-colors">
+        What&apos;s New
+      </a>
+    </nav>
+  </div>
+
+  <article class="news-entry space-y-6">
+    <header class="news-entry-header">
+      <div class="space-y-2">
+        <p class="news-byline">Publisher&apos;s Honor Roll · Community Patrons</p>
+        <h1 class="text-3xl sm:text-4xl text-[var(--theme-text-body)]">
+          Thank You, Patrons of the Press
+        </h1>
+        <p class="news-deck">
+          The Torn Pages stays 100% free, ad-free, and browser-only thanks to the generosity of
+          Torn City players who support development with Xanax sent to{' '}
+          <strong>{CREATOR_NAME} [{CREATOR_TORN_ID}]</strong>.
+        </p>
+      </div>
+      <span class="dispatch-stamp">Honor Roll</span>
+    </header>
+
+    {rankedDonators.length > 0 ? (
+      <div class="space-y-6">
+        <dl class="news-ledger-strip" aria-label="Patronage summary statistics">
+          <div class="news-ledger-cell">
+            <dt class="news-byline">Patrons Honored</dt>
+            <dd class="mt-1 ledger-num text-xl font-semibold text-[var(--theme-text-body)]">
+              {rankedDonators.length.toLocaleString('en-US')}
+            </dd>
+          </div>
+          <div class="news-ledger-cell">
+            <dt class="news-byline">Total Donated</dt>
+            <dd class="mt-1 ledger-num text-xl font-semibold text-[var(--theme-text-body)]">
+              {formatXanaxCount(totalXanax)}
+            </dd>
+          </div>
+          <div class="news-ledger-cell">
+            <dt class="news-byline">Top Patron</dt>
+            <dd class="mt-1 text-base font-semibold text-[var(--theme-text-body)]">
+              {topPatron ? `${topPatron.name} [${topPatron.tornId}]` : '—'}
+            </dd>
+          </div>
+          <div class="news-ledger-cell">
+            <dt class="news-byline">Editorial Pledge</dt>
+            <dd class="mt-1 text-base font-semibold text-[var(--theme-text-body)]">
+              Free for All Factions
+            </dd>
+          </div>
+        </dl>
+
+        <div class="overflow-x-auto">
+          <table class="table w-full" aria-label="Top Xanax donators honor roll">
+            <thead>
+              <tr class="text-xs ledger-num uppercase">
+                <th scope="col" class="w-16">Rank</th>
+                <th scope="col">Patron</th>
+                <th scope="col">Standing</th>
+                <th scope="col" class="text-right">Xanax</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rankedDonators.map((donator) => {
+                const tierLabel = getDonatorTierLabel(donator.tier);
+                return (
+                  <tr>
+                    <td class="ledger-num font-semibold text-[var(--theme-text-body)]">
+                      #{donator.rank}
+                    </td>
+                    <td>
+                      <div class="flex flex-col gap-0.5">
+                        <a
+                          href={formatTornProfileUrl(donator.tornId)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="font-semibold underline hover:text-primary transition-colors text-[var(--theme-text-body)]"
+                        >
+                          {donator.name}{' '}
+                          <span class="ledger-num font-normal theme-text-muted">
+                            [{donator.tornId}]
+                          </span>
+                        </a>
+                        {donator.note ? (
+                          <p class="text-xs theme-prose theme-text-muted">{donator.note}</p>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td>
+                      <div class="flex flex-wrap items-center gap-2">
+                        {tierLabel ? (
+                          <span class="badge badge-outline border-[var(--theme-border)] text-[var(--theme-text-body)] ledger-num">
+                            {tierLabel}
+                          </span>
+                        ) : (
+                          <span class="theme-text-muted text-xs ledger-num">Patron</span>
+                        )}
+                        {donator.since ? (
+                          <span class="text-xs theme-text-muted ledger-num">
+                            Since {donator.since}
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td class="text-right ledger-num font-semibold text-[var(--theme-text-body)]">
+                      {formatXanaxCount(donator.xanaxCount)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ) : (
+      <section class="news-tearout space-y-5" aria-labelledby="founding-supporters-heading">
+        <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--theme-separator)]">
+          <div class="space-y-1">
+            <p class="news-byline">Founding Supporters Edition · First Seats Open</p>
+            <h2 id="founding-supporters-heading" class="text-2xl text-[var(--theme-text-body)]">
+              Claim the First Lines on the Honor Roll
+            </h2>
+          </div>
+          <span class="accolade-mark" aria-hidden="true">
+            <Icon name="shield" weight="bold" class="accolade-mark-glyph" />
+          </span>
+        </div>
+
+        <p class="theme-prose text-base text-[var(--theme-text-body)] max-w-[66ch]">
+          The ink on this edition is still fresh, and we never print placeholder names. The Honor
+          Roll is reserved strictly for real Torn players who help back free, browser-only faction
+          tooling by sending <strong>Xanax</strong> to{' '}
+          <strong>{CREATOR_NAME} [{CREATOR_TORN_ID}]</strong>.
+        </p>
+
+        <p class="text-sm theme-text-muted max-w-[66ch]">
+          The earliest supporters will be immortalized right here as Founding Patrons of The Torn
+          Pages—complete with a direct link to your Torn profile and your total Xanax tally.
+        </p>
+
+        <div class="theme-actions pt-1">
+          <a
+            href={CREATOR_TORN_PROFILE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-primary inline-flex items-center gap-2 font-semibold"
+          >
+            <span>Send Xanax to {CREATOR_NAME} [{CREATOR_TORN_ID}]</span>
+          </a>
+
+          <a
+            href={`${base}/donate`}
+            class="btn btn-outline border-[var(--theme-border)] text-[var(--theme-text-body)] hover:bg-[var(--color-primary)] hover:text-[var(--color-primary-content)] hover:border-[var(--color-primary)]"
+          >
+            Read the Patronage Notice
+          </a>
+
+          <CopyPlayerIdButton client:load playerId={CREATOR_TORN_ID} playerName={CREATOR_NAME} />
+        </div>
+      </section>
+    )}
+  </article>
+
+  <section class="news-entry space-y-4" aria-labelledby="honor-roll-notes-heading">
+    <div class="space-y-1">
+      <p class="news-byline">Ledger Notes</p>
+      <h2 id="honor-roll-notes-heading" class="theme-section-title">How the Honor Roll Works</h2>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="news-clipping space-y-1.5">
+        <h3 class="text-lg text-[var(--theme-text-body)]">Transparent Ranking</h3>
+        <p class="text-sm theme-text-muted leading-relaxed">
+          Supporters are ranked by cumulative Xanax donated to {CREATOR_NAME} [{CREATOR_TORN_ID}],
+          with ties broken alphabetically by Torn name. Updates are published cleanly with static
+          releases—no database or external tracking required.
+        </p>
+      </div>
+
+      <div class="news-clipping space-y-1.5">
+        <h3 class="text-lg text-[var(--theme-text-body)]">Opt-Out &amp; Optional Note</h3>
+        <p class="text-sm theme-text-muted leading-relaxed">
+          Want a short faction shout-out alongside your name, or prefer to remain anonymous? Mention
+          it in your Torn item message when sending Xanax. You can also visit the{' '}
+          <a href={`${base}/donate`} class="underline text-[var(--theme-text-body)] hover:text-primary">
+            Support the Press
+          </a>{' '}
+          page for full details.
+        </p>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
