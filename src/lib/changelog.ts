@@ -51,6 +51,27 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.3',
+    date: '2026-12-21',
+    headline: 'Clickable Cinema Ticket PDFs & Max-Compression M3 QR Alphanumeric Sharing',
+    summary:
+      'Upgraded War Movie sharing to a maximum-compression M3 codec using Base41 QR Alphanumeric mode—quadrupling full-hit QR capacity up to 1,200+ hits in a single Version 40-L QR—and added downloadable clickable Cinema Ticket PDFs with zero size limit.',
+    entries: [
+      {
+        category: 'new',
+        title: 'Clickable Cinema Ticket PDF export with 100% full-reel link embedded',
+        summary:
+          'Added a zero-dependency client-side PDF press that exports a high-resolution (2160×880) vintage Bijou Cinema Ticket PDF with both a razor-sharp scannable QR stub and a full-ticket clickable hyperlink pointing to the complete 100%-hits #data war movie URL—even for enormous multi-thousand-hit wars.',
+      },
+      {
+        category: 'updated',
+        title: 'M3 max-compression codec, Base41 QR Alphanumeric & Highlights Only toggle',
+        summary:
+          'Split fighter dictionaries per faction, added auto-selected Move-To-Front (MTF) coding, milestone-only chain storage, 4-tier adaptive lossless-hit-count precision, and URL-safe Base41 multi-segment QR Alphanumeric encoding (5.5 bits/char) so full wars up to ~1,200 hits fit inside a single QR code—plus an always-available Highlights Only toggle that curates chain milestones, broken chains, lead swings, and big retaliations for fast-scanning QRs and massive Diamond slugfests.',
+      },
+    ],
+  },
+  {
     version: '0.3.2',
     date: '2026-12-21',
     headline: 'Vintage Cinema Ticket QR Codes & v2 Columnar Binary #data Compression',

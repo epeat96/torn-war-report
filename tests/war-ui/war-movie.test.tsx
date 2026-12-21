@@ -10,18 +10,25 @@ import {
   WAR_MOVIE_QUALITY_PRESETS,
 } from '../../src/lib/war-movie-recorder';
 import {
+  base41ToBytes,
+  buildQrSegmentsForMovieUrl,
   buildReelFromDecodedMovie,
   buildShareableWarMovieLinks,
+  bytesToBase41,
   decodeWarMovieDataPayload,
   encodeWarMoviePayload,
   extractMovieDataFromHash,
   generateMovieQrDataUrl,
   generateMovieQrSvg,
-  MAX_QR_URL_CHARS,
-  MOVIE_PAYLOAD_PREFIX_V2,
-  MOVIE_PAYLOAD_PREFIX_V2_RAW,
+  getQrVersionForMovieUrl,
+  HIGHLIGHTS_QR_MAX_VERSION,
+  MAX_QR_VERSION,
+  MOVIE_PAYLOAD_PREFIX_V3,
+  MOVIE_PAYLOAD_PREFIX_V3_RAW,
 } from '../../src/lib/war-movie-share';
 import {
+  buildSingleImageLinkPdf,
+  generateCinemaTicketPdfBlob,
   generateCinemaTicketPngDataUrl,
   TICKET_HEIGHT,
   TICKET_WIDTH,
@@ -231,7 +238,19 @@ test('WarMoviePlayer renders sample demo CTA when loaded without raw attack time
   assert.doesNotMatch(html, /<canvas/);
 });
 
-test('encodeWarMoviePayload & decodeWarMovieDataPayload round-trip v2 columnar binary #data war movies', async () => {
+test('bytesToBase41 & base41ToBytes round-trip odd and even binary buffers using pure QR Alphanumeric chars', () => {
+  const even = new Uint8Array([0, 1, 127, 128, 254, 255, 42, 99]);
+  const odd = new Uint8Array([255, 0, 17, 128, 200]);
+
+  const encEven = bytesToBase41(even);
+  const encOdd = bytesToBase41(odd);
+  assert.match(encEven, /^[0-9A-Z$+\-/:]+$/);
+  assert.match(encOdd, /^[0-9A-Z$+\-/:]+$/);
+  assert.deepEqual(base41ToBytes(encEven), even);
+  assert.deepEqual(base41ToBytes(encOdd), odd);
+});
+
+test('encodeWarMoviePayload & decodeWarMovieDataPayload round-trip M3 max-compression QR Alphanumeric #data war movies', async () => {
   const demoReel = buildWarMovieReel(createDemoWarMovieInput());
   const { payload, hitCount, sampled, rawBinaryBytes, compressedBytes } =
     await encodeWarMoviePayload(demoReel, { seed: 1927 });
@@ -239,18 +258,25 @@ test('encodeWarMoviePayload & decodeWarMovieDataPayload round-trip v2 columnar b
   assert.equal(sampled, false);
   assert.equal(hitCount, demoReel.totalWarHits);
   assert.ok(
-    payload.startsWith(MOVIE_PAYLOAD_PREFIX_V2) || payload.startsWith(MOVIE_PAYLOAD_PREFIX_V2_RAW),
-    `Expected v2 m2./m2r. payload prefix, got ${payload.slice(0, 8)}`,
+    payload.startsWith(MOVIE_PAYLOAD_PREFIX_V3) || payload.startsWith(MOVIE_PAYLOAD_PREFIX_V3_RAW),
+    `Expected v3 M3./M3R. payload prefix, got ${payload.slice(0, 8)}`,
   );
   assert.ok(rawBinaryBytes > 0);
   assert.ok(compressedBytes > 0 && compressedBytes <= rawBinaryBytes);
-  // Demo reel (~70 hits) should compress well below 600 chars with v2 columnar binary
-  assert.ok(payload.length < 700, `Expected tight v2 payload (<700 chars), got ${payload.length}`);
+  assert.ok(payload.length < 600, `Expected ultra-tight M3 payload (<600 chars), got ${payload.length}`);
 
   const hash = `#data=${payload}`;
   assert.equal(extractMovieDataFromHash(hash), payload);
   assert.equal(extractMovieDataFromHash('#movie'), null);
   assert.equal(extractMovieDataFromHash('#share=abc'), null);
+
+  const url = `https://epeat96.github.io/torn-war-report/${hash}`;
+  const segments = buildQrSegmentsForMovieUrl(url);
+  assert.equal(segments.length, 2);
+  assert.equal(segments[0].mode, 'byte');
+  assert.equal(segments[1].mode, 'alphanumeric');
+  const qrVer = getQrVersionForMovieUrl(url);
+  assert.ok(qrVer !== null && qrVer <= 15, `Expected low QR version for demo reel, got v${qrVer}`);
 
   const decoded = await decodeWarMovieDataPayload(payload);
   assert.equal(decoded.isHighlightsEdition, false);
@@ -262,7 +288,6 @@ test('encodeWarMoviePayload & decodeWarMovieDataPayload round-trip v2 columnar b
   assert.equal(rebuilt.opposingFactionName, demoReel.opposingFactionName);
   assert.equal(rebuilt.totalWarHits, demoReel.totalWarHits);
   assert.equal(rebuilt.winnerSide, demoReel.winnerSide);
-  // Respect is quantized to 0.1 per hit in v2 binary; aggregate total stays tight
   assert.ok(Math.abs(rebuilt.finalOurScore - demoReel.finalOurScore) < 3);
   assert.ok(Math.abs(rebuilt.finalTheirScore - demoReel.finalTheirScore) < 3);
 });
@@ -297,77 +322,129 @@ test('decodeWarMovieDataPayload stays backwards compatible with legacy v1 m0. JS
   assert.equal(rebuilt.finalOurScore, 12.5);
 });
 
-test('cinema ticket PNG exporter defines standard vintage ticket dimensions', () => {
-  assert.equal(TICKET_WIDTH, 1080);
-  assert.equal(TICKET_HEIGHT, 440);
+test('cinema ticket exports high-res 2160×880 dimensions and generates valid clickable PDF 1.4 with embedded full #data URI', async () => {
+  assert.equal(TICKET_WIDTH, 2160);
+  assert.equal(TICKET_HEIGHT, 880);
   assert.equal(typeof generateCinemaTicketPngDataUrl, 'function');
-});
+  assert.equal(typeof generateCinemaTicketPdfBlob, 'function');
 
-test('buildShareableWarMovieLinks fits huge noisy 2,000-hit wars into scannable QR codes and generates valid QR PNG/SVG', async () => {
-  const attacks: RawAttack[] = [];
-  let cursorTs = 1760500000;
-  let rng = 1234567;
-  const nextRand = () => {
-    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
-    return rng;
-  };
-  for (let i = 0; i < 2000; i++) {
-    const r = nextRand();
-    cursorTs += 3 + (r % 210);
-    const isOurs = (r % 5) !== 0;
-    const attNum = nextRand() % 85;
-    const defNum = nextRand() % 85;
-    attacks.push(
-      makeAttack({
-        id: 10000 + i,
-        started: cursorTs - 4,
-        ended: cursorTs,
-        attacker_id: isOurs ? 100 + attNum : 200 + attNum,
-        attacker_name: isOurs ? `PressFighter_${attNum}` : `AlibiFighter_${attNum}`,
-        attacker_faction_id: isOurs ? 1000 : 2000,
-        defender_id: isOurs ? 200 + defNum : 100 + defNum,
-        defender_name: isOurs ? `AlibiFighter_${defNum}` : `PressFighter_${defNum}`,
-        defender_faction_id: isOurs ? 2000 : 1000,
-        respect_gain: Math.round((2 + (nextRand() % 950) / 100) * 100) / 100,
-      }),
-    );
-  }
-
-  const giantReel = buildWarMovieReel({
-    attacks,
-    ourFactionId: 1000,
-    ourFactionName: 'Midnight Press',
-    opposingFactionId: 2000,
-    opposingFactionName: 'Iron Alibi',
-    warId: 8888,
-    warResult: 'victory',
+  // Synthesize tiny 4×2 RGB buffer to verify spec-compliant PDF 1.4 structure & clickable URI link
+  const rgb = new Uint8Array(4 * 2 * 3).fill(210);
+  const fullUrl = 'https://epeat96.github.io/torn-war-report/#data=M3.TEST123456$+-/:';
+  const pdfBytes = await buildSingleImageLinkPdf({
+    rgbBytes: rgb,
+    width: 4,
+    height: 2,
+    linkUrl: fullUrl,
+    title: 'Midnight Press vs. Iron Alibi',
   });
 
-  const links = await buildShareableWarMovieLinks(
-    giantReel,
+  const pdfText = Buffer.from(pdfBytes).toString('latin1');
+  assert.ok(pdfText.startsWith('%PDF-1.4\n'), 'Expected PDF 1.4 header');
+  assert.ok(pdfText.includes('/Subtype /Image'), 'Expected embedded RGB image XObject');
+  assert.ok(pdfText.includes('/Subtype /Link'), 'Expected clickable Link annotation');
+  assert.ok(pdfText.includes(`/URI (${fullUrl})`), 'Expected full #data URI embedded in clickable PDF');
+  assert.ok(pdfText.includes('xref\n0 8\n'), 'Expected valid cross-reference table for 7 objects');
+  assert.ok(pdfText.trimEnd().endsWith('%%EOF'), 'Expected %%EOF trailer');
+});
+
+test('buildShareableWarMovieLinks fits 1,000-hit wars 100% lossless in a single QR and packs enormous 2,500-hit wars to QR Version 40-L', async () => {
+  const buildNoisyWar = (count: number) => {
+    const attacks: RawAttack[] = [];
+    let cursorTs = 1760500000;
+    let rng = 1234567;
+    const nextRand = () => {
+      rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+      return rng;
+    };
+    for (let i = 0; i < count; i++) {
+      const r = nextRand();
+      cursorTs += 3 + (r % 180);
+      const isOurs = (r % 2) === 0;
+      const attNum = nextRand() % 70;
+      const defNum = nextRand() % 70;
+      attacks.push(
+        makeAttack({
+          id: 10000 + i,
+          started: cursorTs - 4,
+          ended: cursorTs,
+          attacker_id: isOurs ? 100 + attNum : 200 + attNum,
+          attacker_name: isOurs ? `PressFighter_${attNum}` : `AlibiFighter_${attNum}`,
+          attacker_faction_id: isOurs ? 1000 : 2000,
+          defender_id: isOurs ? 200 + defNum : 100 + defNum,
+          defender_name: isOurs ? `AlibiFighter_${defNum}` : `PressFighter_${defNum}`,
+          defender_faction_id: isOurs ? 2000 : 1000,
+          respect_gain: Math.round((2 + (nextRand() % 800) / 100) * 100) / 100,
+        }),
+      );
+    }
+    return buildWarMovieReel({
+      attacks,
+      ourFactionId: 1000,
+      ourFactionName: 'Midnight Press',
+      opposingFactionId: 2000,
+      opposingFactionName: 'Iron Alibi',
+      warId: 8888,
+      warResult: 'victory',
+    });
+  };
+
+  // 1,000-hit war MUST fit 100% of hits in a single QR code with ZERO sampling!
+  const war1000 = buildNoisyWar(1000);
+  const links1000 = await buildShareableWarMovieLinks(
+    war1000,
+    'https://epeat96.github.io/torn-war-report/',
+  );
+  assert.equal(links1000.totalHitCount, 1000);
+  assert.equal(links1000.qrIsSampled, false, 'Expected 1,000-hit war to fit 100% lossless in QR V40-L');
+  assert.equal(links1000.qrHitCount, 1000);
+  assert.equal(links1000.qrUrl, links1000.fullUrl);
+  assert.ok(links1000.qrVersion <= MAX_QR_VERSION);
+
+  // Enormous 2,500-hit war keeps 100% of hits in fullUrl (for clickable PDF) and packs 1,000+ hits in QR V40-L!
+  const war2500 = buildNoisyWar(2500);
+  const links2500 = await buildShareableWarMovieLinks(
+    war2500,
     'https://epeat96.github.io/torn-war-report/',
   );
 
-  assert.equal(links.totalHitCount, 2000);
-  assert.equal(links.qrIsSampled, true);
-  assert.ok(links.rawBinaryBytes > 0 && links.compressedBytes > 0);
-  assert.ok(
-    links.qrUrl.length <= MAX_QR_URL_CHARS,
-    `Expected QR URL <= ${MAX_QR_URL_CHARS} chars, got ${links.qrUrl.length}`,
-  );
-  assert.ok(links.fullUrl.includes('#data=m2.'));
-  assert.ok(links.qrUrl.includes('#data=m2.'));
+  assert.equal(links2500.totalHitCount, 2500);
+  assert.equal(links2500.qrIsSampled, true);
+  assert.ok(links2500.qrHitCount >= 1000, `Expected >= 1,000 hits packed in QR V40-L, got ${links2500.qrHitCount}`);
+  assert.ok(links2500.qrVersion <= MAX_QR_VERSION);
+  assert.ok(links2500.fullUrl.includes('#data=M3.'));
+  assert.ok(links2500.qrUrl.includes('#data=M3.'));
 
-  const decodedQr = await decodeWarMovieDataPayload(links.qrPayload);
+  const decodedFull = await decodeWarMovieDataPayload(links2500.fullPayload);
+  assert.equal(decodedFull.includedHitCount, 2500);
+  assert.equal(decodedFull.isHighlightsEdition, false);
+
+  const decodedQr = await decodeWarMovieDataPayload(links2500.qrPayload);
   assert.equal(decodedQr.isHighlightsEdition, true);
-  assert.equal(decodedQr.originalHitCount, 2000);
-  assert.equal(decodedQr.includedHitCount, links.qrHitCount);
+  assert.equal(decodedQr.originalHitCount, 2500);
+  assert.equal(decodedQr.includedHitCount, links2500.qrHitCount);
 
   const rebuiltQr = buildReelFromDecodedMovie(decodedQr);
   assert.equal(rebuiltQr.winnerSide, 'ours');
+  assert.ok(Math.abs(rebuiltQr.finalOurScore - war2500.finalOurScore) < 2);
 
-  const qrPng = await generateMovieQrDataUrl(links.qrUrl, 240);
-  const qrSvg = await generateMovieQrSvg(links.qrUrl);
+  const qrPng = await generateMovieQrDataUrl(links2500.qrUrl, 360);
+  const qrSvg = await generateMovieQrSvg(links2500.qrUrl);
   assert.match(qrPng, /^data:image\/png;base64,/);
   assert.match(qrSvg, /<svg[\s\S]*<\/svg>/);
+
+  // Explicit Highlights Only mode produces a faster-scanning compact QR (<= v28-L)
+  const highlightsLinks = await buildShareableWarMovieLinks(
+    war1000,
+    'https://epeat96.github.io/torn-war-report/',
+    { mode: 'highlights' },
+  );
+  assert.equal(highlightsLinks.fullLinkIsHighlights, true);
+  assert.equal(highlightsLinks.qrIsSampled, true);
+  assert.equal(highlightsLinks.fullUrl, highlightsLinks.qrUrl);
+  assert.ok(
+    highlightsLinks.qrVersion <= HIGHLIGHTS_QR_MAX_VERSION,
+    `Expected compact Highlights QR <= v${HIGHLIGHTS_QR_MAX_VERSION}, got v${highlightsLinks.qrVersion}`,
+  );
+  assert.ok(highlightsLinks.qrHitCount < war1000.totalWarHits);
 });

@@ -15,9 +15,13 @@ import { renderWarMovieFrame } from '../../lib/war-movie-renderer';
 import {
   buildShareableWarMovieLinks,
   generateMovieQrDataUrl,
+  type MovieShareEditionMode,
   type ShareableWarMovieResult,
 } from '../../lib/war-movie-share';
-import { generateCinemaTicketPngDataUrl } from '../../lib/war-movie-ticket';
+import {
+  generateCinemaTicketPdfBlob,
+  generateCinemaTicketPngDataUrl,
+} from '../../lib/war-movie-ticket';
 import {
   buildWarMovieReel,
   createDemoWarMovieInput,
@@ -114,10 +118,11 @@ export function WarMoviePlayer({
 
   // Shareable #data URL & Cinema Ticket QR state
   const [shareOpen, setShareOpen] = useState(false);
+  const [shareMode, setShareMode] = useState<MovieShareEditionMode>('auto');
   const [shareLoading, setShareLoading] = useState(false);
   const [shareResult, setShareResult] = useState<ShareableWarMovieResult | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
-  const [ticketExporting, setTicketExporting] = useState(false);
+  const [ticketExporting, setTicketExporting] = useState<'pdf' | 'png' | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
   const [copiedLinkKind, setCopiedLinkKind] = useState<'full' | 'qr' | null>(null);
 
@@ -234,8 +239,9 @@ export function WarMoviePlayer({
       try {
         const result = await buildShareableWarMovieLinks(reel, basePageUrl, {
           seed: effectiveInput?.seed,
+          mode: shareMode,
         });
-        const qrPng = await generateMovieQrDataUrl(result.qrUrl, 340);
+        const qrPng = await generateMovieQrDataUrl(result.qrUrl, 560);
         if (!cancelled) {
           setShareResult(result);
           setQrDataUrl(qrPng);
@@ -256,7 +262,7 @@ export function WarMoviePlayer({
     return () => {
       cancelled = true;
     };
-  }, [shareOpen, reel, effectiveInput?.seed, baseUrl]);
+  }, [shareOpen, shareMode, reel, effectiveInput?.seed, baseUrl]);
 
   const drawAtTime = useCallback(
     (targetReel: WarMovieReel, tSec: number, snapRope = false) => {
@@ -446,25 +452,61 @@ export function WarMoviePlayer({
     }
   };
 
+  const makeTicketFilenameSlug = () =>
+    `${reel?.ourFactionName ?? 'war'}-vs-${reel?.opposingFactionName ?? 'reel'}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'reel';
+
+  const handleDownloadTicketPdf = async () => {
+    if (!shareResult || !reel) return;
+    setTicketExporting('pdf');
+    setShareError(null);
+    try {
+      const pdfBlob = await generateCinemaTicketPdfBlob({
+        reel,
+        fullUrl: shareResult.fullUrl,
+        qrUrl: shareResult.qrUrl,
+        qrIsSampled: shareResult.qrIsSampled,
+        qrHitCount: shareResult.qrHitCount,
+        qrVersion: shareResult.qrVersion,
+        fullLinkIsHighlights: shareResult.fullLinkIsHighlights,
+      });
+      const url = URL.createObjectURL(pdfBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `war-movie-ticket-${makeTicketFilenameSlug()}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (err) {
+      setShareError(
+        err instanceof Error ? err.message : 'Could not render downloadable Cinema Ticket PDF.',
+      );
+    } finally {
+      setTicketExporting(null);
+    }
+  };
+
   const handleDownloadTicketPng = async () => {
     if (!shareResult || !reel) return;
-    setTicketExporting(true);
+    setTicketExporting('png');
     setShareError(null);
     try {
       const ticketPng = await generateCinemaTicketPngDataUrl({
         reel,
+        fullUrl: shareResult.fullUrl,
         qrUrl: shareResult.qrUrl,
         qrIsSampled: shareResult.qrIsSampled,
         qrHitCount: shareResult.qrHitCount,
+        qrVersion: shareResult.qrVersion,
+        fullLinkIsHighlights: shareResult.fullLinkIsHighlights,
       });
-      const slug = `${reel.ourFactionName}-vs-${reel.opposingFactionName}`
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '')
-        .slice(0, 48);
       const link = document.createElement('a');
       link.href = ticketPng;
-      link.download = `war-movie-ticket-${slug || 'reel'}.png`;
+      link.download = `war-movie-ticket-${makeTicketFilenameSlug()}.png`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -473,7 +515,7 @@ export function WarMoviePlayer({
         err instanceof Error ? err.message : 'Could not render downloadable Cinema Ticket PNG.',
       );
     } finally {
-      setTicketExporting(false);
+      setTicketExporting(null);
     }
   };
 
@@ -655,11 +697,40 @@ export function WarMoviePlayer({
               </p>
             </div>
             {shareResult && (
-              <span className="badge badge-outline badge-sm ledger-num">
-                {shareResult.qrIsSampled
-                  ? `QR Highlights: ${shareResult.qrHitCount} / ${shareResult.totalHitCount} hits`
-                  : `Full Reel: all ${shareResult.totalHitCount} hits in QR`}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {reel.totalWarHits > 24 && (
+                  <div className="inline-flex items-center gap-1" role="group" aria-label="Share edition mode">
+                    <button
+                      type="button"
+                      aria-pressed={shareMode === 'auto'}
+                      onClick={() => setShareMode('auto')}
+                      className={`btn btn-xs min-h-8 ledger-num ${
+                        shareMode === 'auto' ? 'btn-primary' : 'btn-outline'
+                      } ${tableControlFocus}`}
+                    >
+                      Full Reel
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={shareMode === 'highlights'}
+                      onClick={() => setShareMode('highlights')}
+                      className={`btn btn-xs min-h-8 ledger-num ${
+                        shareMode === 'highlights' ? 'btn-primary' : 'btn-outline'
+                      } ${tableControlFocus}`}
+                      title="Curate key milestones, broken chains, lead changes & haymakers for a faster-scanning QR"
+                    >
+                      Highlights Only
+                    </button>
+                  </div>
+                )}
+                <span className="badge badge-outline badge-sm ledger-num">
+                  {shareResult.fullLinkIsHighlights
+                    ? `Highlights: ${shareResult.qrHitCount} / ${shareResult.totalHitCount} hits · QR v${shareResult.qrVersion}-L`
+                    : shareResult.qrIsSampled
+                      ? `QR v${shareResult.qrVersion}-L: ${shareResult.qrHitCount} / ${shareResult.totalHitCount} hits · PDF has 100%`
+                      : `Full Reel: all ${shareResult.totalHitCount} hits in QR v${shareResult.qrVersion}-L`}
+                </span>
+              </div>
             )}
           </div>
 
@@ -748,7 +819,7 @@ export function WarMoviePlayer({
                   </div>
 
                   {/* Perforated Tear-Off QR Admission Stub */}
-                  <div className="border-t-2 md:border-t-0 md:border-l-2 border-dashed border-[#5c462c] p-4 sm:p-5 sm:pr-7 flex flex-col items-center justify-center gap-2 bg-[#efe0bc]/70 md:min-w-[248px]">
+                  <div className="border-t-2 md:border-t-0 md:border-l-2 border-dashed border-[#5c462c] p-4 sm:p-5 sm:pr-7 flex flex-col items-center justify-center gap-2 bg-[#efe0bc]/70 md:min-w-[272px]">
                     <p className="text-[11px] font-bold tracking-[0.16em] uppercase text-[#1a130b] ledger-num">
                       Scan To Watch
                     </p>
@@ -757,16 +828,17 @@ export function WarMoviePlayer({
                         <img
                           src={qrDataUrl}
                           alt={`Cinema ticket QR code for ${reel.ourFactionName} vs ${reel.opposingFactionName} war movie`}
-                          width={184}
-                          height={184}
-                          className="w-44 h-44 sm:w-48 sm:h-48 block"
+                          width={220}
+                          height={220}
+                          style={{ imageRendering: 'pixelated' }}
+                          className="w-52 h-52 sm:w-56 sm:h-56 block"
                         />
                       </div>
                     )}
                     <p className="text-[10px] font-bold tracking-wider uppercase text-[#5c462c] ledger-num text-center">
                       {shareResult.qrIsSampled
-                        ? `QR Highlights (${shareResult.qrHitCount}/${shareResult.totalHitCount} hits)`
-                        : `Full Reel (${shareResult.totalHitCount} hits)`}
+                        ? `QR v${shareResult.qrVersion} (${shareResult.qrHitCount}/${shareResult.totalHitCount} hits)`
+                        : `Full Reel (${shareResult.totalHitCount} hits) · QR v${shareResult.qrVersion}`}
                     </p>
                   </div>
                 </div>
@@ -782,8 +854,8 @@ export function WarMoviePlayer({
                     Compressed #data Movie Link ({shareResult.fullUrl.length.toLocaleString('en-US')} chars)
                   </label>
                   <span>
-                    Columnar Binary: {shareResult.rawBinaryBytes.toLocaleString('en-US')} B → Deflate:{' '}
-                    {shareResult.compressedBytes.toLocaleString('en-US')} B
+                    M3 Binary: {shareResult.rawBinaryBytes.toLocaleString('en-US')} B → Deflate:{' '}
+                    {shareResult.compressedBytes.toLocaleString('en-US')} B · Base41 Alphanumeric (QR v{shareResult.qrVersion}-L)
                   </span>
                 </div>
 
@@ -799,11 +871,22 @@ export function WarMoviePlayer({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={ticketExporting}
-                    onClick={() => void handleDownloadTicketPng()}
+                    disabled={ticketExporting !== null}
+                    onClick={() => void handleDownloadTicketPdf()}
                     className={`btn btn-primary btn-sm min-h-11 ${tableControlFocus}`}
                   >
-                    {ticketExporting ? 'Printing Ticket PNG…' : 'Download Cinema Ticket PNG'}
+                    {ticketExporting === 'pdf'
+                      ? 'Pressing Clickable PDF…'
+                      : 'Download Clickable Ticket PDF'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={ticketExporting !== null}
+                    onClick={() => void handleDownloadTicketPng()}
+                    className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
+                  >
+                    {ticketExporting === 'png' ? 'Printing Ticket PNG…' : 'Download Ticket PNG'}
                   </button>
 
                   <button
@@ -811,10 +894,16 @@ export function WarMoviePlayer({
                     onClick={() => void handleCopyShareLink('full')}
                     className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
                   >
-                    {copiedLinkKind === 'full' ? 'Copied Full #data Link!' : 'Copy Full #data Link'}
+                    {copiedLinkKind === 'full'
+                      ? shareResult.fullLinkIsHighlights
+                        ? 'Copied Highlights Link!'
+                        : 'Copied Full #data Link!'
+                      : shareResult.fullLinkIsHighlights
+                        ? 'Copy Highlights #data Link'
+                        : 'Copy Full #data Link'}
                   </button>
 
-                  {shareResult.qrIsSampled && (
+                  {shareResult.qrIsSampled && !shareResult.fullLinkIsHighlights && (
                     <button
                       type="button"
                       onClick={() => void handleCopyShareLink('qr')}
@@ -839,16 +928,38 @@ export function WarMoviePlayer({
 
                 {shareResult.qrIsSampled && (
                   <p className="text-xs theme-text-muted leading-relaxed">
-                    Because this war has {shareResult.totalHitCount.toLocaleString('en-US')} hits,
-                    the ticket QR encodes a scannable {shareResult.qrHitCount}-hit highlights reel
-                    preserving every lead change, quiet gap, chain milestone, and the exact final
-                    Tug-of-War score. The <strong>Full #data Link</strong> above contains 100% of
-                    all hits.
+                    {shareMode === 'highlights' ? (
+                      <>
+                        <strong>Highlights Edition</strong> curates {shareResult.qrHitCount.toLocaleString('en-US')}{' '}
+                        key moments from this {shareResult.totalHitCount.toLocaleString('en-US')}-hit war — preserving
+                        chain milestones, broken chains, lead swings, retaliations, quiet gaps, and the exact final
+                        score inside a faster-scanning QR v{shareResult.qrVersion}-L. Switch back to{' '}
+                        <strong>Full Reel</strong> or <strong>Record &amp; Download .{preferredFormat}</strong> to
+                        share every hit.
+                      </>
+                    ) : shareResult.fullLinkIsHighlights ? (
+                      <>
+                        This colossal {shareResult.totalHitCount.toLocaleString('en-US')}-hit Diamond slugfest exceeds
+                        safe browser URL limits, so both the ticket link ({shareResult.fullHitCount.toLocaleString('en-US')}{' '}
+                        highlights) and QR stub ({shareResult.qrHitCount.toLocaleString('en-US')} highlights) showcase
+                        the key chain milestones, broken chains, lead swings, and exact final score. To share the
+                        complete 100% hit-by-hit film, use <strong>Record &amp; Download .{preferredFormat}</strong>.
+                      </>
+                    ) : (
+                      <>
+                        This {shareResult.totalHitCount.toLocaleString('en-US')}-hit war exceeds the physical
+                        23,648-bit limit of QR Version 40-L, so the QR stub packs{' '}
+                        {shareResult.qrHitCount.toLocaleString('en-US')} curated highlights (chain milestones, broken
+                        chains, lead swings, and exact final score). <strong>Download Clickable Ticket PDF</strong> or{' '}
+                        <strong>Copy Full #data Link</strong> embeds <strong>100% of all hits</strong> — or use{' '}
+                        <strong>Record &amp; Download .{preferredFormat}</strong> to share the full video directly.
+                      </>
+                    )}
                   </p>
                 )}
 
                 <p className="text-xs theme-text-muted">
-                  Privacy: Both the link and ticket QR use the same deduplicated, compressed payload of public war events — never your Torn API key.
+                  Privacy: Both the clickable PDF ticket and QR code encode only public war movie events — never your Torn API key.
                 </p>
               </div>
             </div>
