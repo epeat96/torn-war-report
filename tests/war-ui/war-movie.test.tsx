@@ -4,7 +4,11 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WarMoviePlayer } from '../../src/components/war/WarMoviePlayer';
-import { sanitizeMovieFilename } from '../../src/lib/war-movie-recorder';
+import {
+  getMovieExtensionForMime,
+  sanitizeMovieFilename,
+  WAR_MOVIE_QUALITY_PRESETS,
+} from '../../src/lib/war-movie-recorder';
 import {
   buildWarMovieReel,
   createDemoWarMovieInput,
@@ -173,18 +177,25 @@ test('buildWarMovieReel handles empty wars safely without NaN durations', () => 
   assert.equal(frame.activeCard?.kind, 'opening');
 });
 
-test('sanitizeMovieFilename generates clean webm filenames', () => {
+test('sanitizeMovieFilename and quality presets provide 1080p HD high-bitrate defaults', () => {
   const name = sanitizeMovieFilename('Midnight Press!', 'The Iron Alibi #2', 9981);
   assert.equal(name, 'torn-war-movie-midnight-press-vs-the-iron-alibi-2-war-9981.webm');
+  assert.equal(sanitizeMovieFilename('A', 'B', 1, 'mp4'), 'torn-war-movie-a-vs-b-war-1.mp4');
+  assert.equal(getMovieExtensionForMime('video/webm;codecs=vp9,opus'), 'webm');
+  assert.equal(getMovieExtensionForMime('video/mp4;codecs=avc1.640028,mp4a.40.2'), 'mp4');
+  assert.equal(WAR_MOVIE_QUALITY_PRESETS.high.width, 1920);
+  assert.equal(WAR_MOVIE_QUALITY_PRESETS.high.height, 1080);
+  assert.equal(WAR_MOVIE_QUALITY_PRESETS.high.fps, 60);
+  assert.ok(WAR_MOVIE_QUALITY_PRESETS.high.videoBitsPerSecond >= 12_000_000);
 });
 
-test('WarMoviePlayer renders sepia cinema stage, controls, transcript, and audio credits in SSR', () => {
+test('WarMoviePlayer renders 1080p sepia cinema stage, controls, transcript, and audio credits in SSR', () => {
   const html = renderToStaticMarkup(
     <WarMoviePlayer movieInput={createDemoWarMovieInput()} baseUrl="/torn-war-report" />,
   );
 
   assert.match(html, /War Movie — Silent Sepia Newsreel/);
-  assert.match(html, /<canvas[^>]*width="1280"[^>]*height="720"/);
+  assert.match(html, /<canvas[^>]*width="1920"[^>]*height="1080"/);
   assert.match(html, /Start Projector/);
   assert.match(html, /Shuffle Intertitles/);
   assert.match(html, /Projector/);

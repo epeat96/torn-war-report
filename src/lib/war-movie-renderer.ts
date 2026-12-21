@@ -14,6 +14,8 @@ export interface WarMovieRenderOptions {
   reducedMotion?: boolean;
   /** Optional smooth interpolated rope position in [-1, 1] from animation loop. */
   smoothedRopePosition?: number;
+  /** Reduces high-frequency dust/jitter while preserving sepia cinema look for razor-sharp video encoding. */
+  recordingMode?: boolean;
 }
 
 // ── Vintage Sepia Celluloid Palette ─────────────────────────────────────────
@@ -704,17 +706,19 @@ function drawVintageFilmOverlay(
   ctx: CanvasRenderingContext2D,
   timeSec: number,
   reducedMotion: boolean,
+  recordingMode: boolean,
 ): void {
   const w = WAR_MOVIE_WIDTH;
   const h = WAR_MOVIE_HEIGHT;
-  // Quantize to ~18fps authentic silent-cinema projector shutter cadence!
-  const filmFrame = reducedMotion ? 1 : Math.floor(timeSec * 18);
+  // Quantize to authentic silent-cinema shutter cadence; slower cadence during recording prevents VP8/VP9 bit starvation
+  const filmFrame = reducedMotion ? 1 : Math.floor(timeSec * (recordingMode ? 12 : 18));
 
   ctx.save();
 
   // 1. Subtle projector lamp luminance flicker
   if (!reducedMotion) {
-    const flicker = (pseudoRandom(filmFrame * 1.37) - 0.5) * 0.06;
+    const flickerAmp = recordingMode ? 0.032 : 0.055;
+    const flicker = (pseudoRandom(filmFrame * 1.37) - 0.5) * flickerAmp;
     if (flicker > 0) {
       ctx.fillStyle = `rgba(245, 234, 208, ${flicker.toFixed(4)})`;
       ctx.fillRect(0, 0, w, h);
@@ -724,28 +728,29 @@ function drawVintageFilmOverlay(
     }
   }
 
-  // 2. Vertical celluloid hairlines & dust specks
+  // 2. Vertical celluloid hairlines & soft dust specks
   if (!reducedMotion) {
-    const scratchCount = 2 + Math.floor(pseudoRandom(filmFrame * 3.1) * 3);
+    const scratchCount = recordingMode ? 2 : 2 + Math.floor(pseudoRandom(filmFrame * 3.1) * 3);
     for (let i = 0; i < scratchCount; i++) {
       const sx = pseudoRandom(filmFrame * 7.3 + i * 19.1) * w;
-      const alpha = 0.04 + pseudoRandom(filmFrame * 5.7 + i) * 0.08;
+      const alpha = (recordingMode ? 0.03 : 0.04) + pseudoRandom(filmFrame * 5.7 + i) * 0.06;
       ctx.strokeStyle = i % 2 === 0
         ? `rgba(245, 234, 208, ${alpha.toFixed(3)})`
-        : `rgba(14, 9, 5, ${(alpha * 1.4).toFixed(3)})`;
-      ctx.lineWidth = 0.75 + pseudoRandom(filmFrame + i * 11) * 0.8;
+        : `rgba(14, 9, 5, ${(alpha * 1.3).toFixed(3)})`;
+      ctx.lineWidth = 0.75 + pseudoRandom(filmFrame + i * 11) * 0.6;
       ctx.beginPath();
       ctx.moveTo(sx, 0);
-      ctx.lineTo(sx + (pseudoRandom(filmFrame + i) - 0.5) * 3, h);
+      ctx.lineTo(sx + (pseudoRandom(filmFrame + i) - 0.5) * 2, h);
       ctx.stroke();
     }
 
-    // Fine sepia dust specks
-    for (let d = 0; d < 28; d++) {
+    // Fine sepia dust specks (kept sparse during video capture so text remains crisp)
+    const speckCount = recordingMode ? 10 : 24;
+    for (let d = 0; d < speckCount; d++) {
       const dx = pseudoRandom(filmFrame * 13.7 + d * 41.3) * w;
       const dy = pseudoRandom(filmFrame * 23.1 + d * 17.9) * h;
-      const dr = 0.7 + pseudoRandom(filmFrame + d * 5.3) * 1.6;
-      ctx.fillStyle = d % 3 === 0 ? 'rgba(245, 234, 208, 0.14)' : 'rgba(18, 12, 6, 0.18)';
+      const dr = 0.8 + pseudoRandom(filmFrame + d * 5.3) * 1.4;
+      ctx.fillStyle = d % 3 === 0 ? 'rgba(245, 234, 208, 0.12)' : 'rgba(18, 12, 6, 0.15)';
       ctx.fillRect(dx, dy, dr, dr);
     }
   }
@@ -776,7 +781,9 @@ function drawVintageFilmOverlay(
 // ── Main Frame Renderer ─────────────────────────────────────────────────────
 
 /**
- * Renders a complete 1280×720 silent-cinema sepia frame onto the provided Canvas 2D context.
+ * Renders a complete silent-cinema sepia frame onto the provided Canvas 2D context,
+ * automatically scaling from logical 1280×720 coordinates to the canvas's physical
+ * resolution (e.g., 1920×1080 Full HD for crisp display and video recording).
  */
 export function renderWarMovieFrame(
   ctx: CanvasRenderingContext2D,
@@ -785,14 +792,27 @@ export function renderWarMovieFrame(
   options: WarMovieRenderOptions = {},
 ): void {
   const reducedMotion = Boolean(options.reducedMotion);
+  const recordingMode = Boolean(options.recordingMode);
   const ropePos = options.smoothedRopePosition ?? frame.ropePosition;
   const w = WAR_MOVIE_WIDTH;
   const h = WAR_MOVIE_HEIGHT;
 
-  // Subtle vertical gate weave jitter (authentic 1920s projector charm)
-  const filmFrame = reducedMotion ? 0 : Math.floor(frame.timeSec * 18);
-  const jitterX = reducedMotion ? 0 : (pseudoRandom(filmFrame * 2.17) - 0.5) * 1.4;
-  const jitterY = reducedMotion ? 0 : (pseudoRandom(filmFrame * 4.83) - 0.5) * 1.6;
+  // Scale cleanly to physical canvas dimensions (e.g. 1920×1080 -> 1.5× Retina sharpness)
+  const scaleX = (ctx.canvas?.width || w) / w;
+  const scaleY = (ctx.canvas?.height || h) / h;
+
+  ctx.save();
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) {
+    ctx.imageSmoothingQuality = 'high';
+  }
+
+  // Subtle vertical gate weave jitter (authentic 1920s projector charm; steadied slightly when recording)
+  const filmFrame = reducedMotion ? 0 : Math.floor(frame.timeSec * (recordingMode ? 12 : 18));
+  const jitterAmp = reducedMotion ? 0 : recordingMode ? 0.55 : 1.3;
+  const jitterX = (pseudoRandom(filmFrame * 2.17) - 0.5) * jitterAmp;
+  const jitterY = (pseudoRandom(filmFrame * 4.83) - 0.5) * jitterAmp;
 
   ctx.save();
   ctx.fillStyle = SEPIA.gateBlack;
@@ -867,5 +887,6 @@ export function renderWarMovieFrame(
   ctx.restore();
 
   // Vintage film overlay (flicker, scratches, dust, vignette, cinema gate)
-  drawVintageFilmOverlay(ctx, frame.timeSec, reducedMotion);
+  drawVintageFilmOverlay(ctx, frame.timeSec, reducedMotion, recordingMode);
+  ctx.restore();
 }

@@ -1,23 +1,61 @@
 /**
  * Client-only MediaRecorder helper to export the War Movie Canvas + Web Audio mix
- * directly into a downloadable `.webm` file with zero backend dependencies.
+ * directly into a downloadable high-quality `.webm` (or `.mp4` where preferred) file
+ * with zero backend dependencies.
  */
+
+export type WarMovieRecordingQuality = 'high' | 'discord';
+
+export interface WarMovieQualityPreset {
+  id: WarMovieRecordingQuality;
+  label: string;
+  width: number;
+  height: number;
+  fps: number;
+  videoBitsPerSecond: number;
+  audioBitsPerSecond: number;
+}
+
+export const WAR_MOVIE_QUALITY_PRESETS: Readonly<Record<WarMovieRecordingQuality, WarMovieQualityPreset>> = {
+  high: {
+    id: 'high',
+    label: '1080p HD (60fps)',
+    width: 1920,
+    height: 1080,
+    fps: 60,
+    videoBitsPerSecond: 14_000_000,
+    audioBitsPerSecond: 192_000,
+  },
+  discord: {
+    id: 'discord',
+    label: '720p Compact (30fps)',
+    width: 1280,
+    height: 720,
+    fps: 30,
+    videoBitsPerSecond: 6_500_000,
+    audioBitsPerSecond: 128_000,
+  },
+};
 
 export interface WarMovieRecorderHandle {
   stop: () => Promise<Blob>;
   cancel: () => void;
   mimeType: string;
+  fileExtension: 'webm' | 'mp4';
 }
 
 const PREFERRED_MIME_TYPES = [
   'video/webm;codecs=vp9,opus',
+  'video/webm;codecs=avc1.640028,opus',
+  'video/webm;codecs=h264,opus',
+  'video/mp4;codecs=avc1.640028,mp4a.40.2',
   'video/webm;codecs=vp8,opus',
   'video/webm;codecs=vp9',
   'video/webm;codecs=vp8',
   'video/webm',
 ] as const;
 
-export function selectSupportedWebmMimeType(): string | null {
+export function selectSupportedMovieMimeType(): string | null {
   if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined') {
     return null;
   }
@@ -32,17 +70,25 @@ export function selectSupportedWebmMimeType(): string | null {
   return null;
 }
 
+/** Backwards-compatible alias. */
+export const selectSupportedWebmMimeType = selectSupportedMovieMimeType;
+
+export function getMovieExtensionForMime(mimeType: string): 'webm' | 'mp4' {
+  return mimeType.toLowerCase().includes('mp4') ? 'mp4' : 'webm';
+}
+
 export function isWarMovieRecordingSupported(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   if (typeof MediaRecorder === 'undefined') return false;
   const proto = typeof HTMLCanvasElement !== 'undefined' ? HTMLCanvasElement.prototype : null;
-  return Boolean(proto && 'captureStream' in proto && selectSupportedWebmMimeType() !== null);
+  return Boolean(proto && 'captureStream' in proto && selectSupportedMovieMimeType() !== null);
 }
 
 export function sanitizeMovieFilename(
   ourFactionName: string,
   opposingFactionName: string,
   warId?: number | string | null,
+  extension: 'webm' | 'mp4' = 'webm',
 ): string {
   const slug = (s: string) =>
     s
@@ -53,21 +99,36 @@ export function sanitizeMovieFilename(
       .slice(0, 32) || 'faction';
 
   const idPart = warId !== null && warId !== undefined ? `-war-${String(warId).replace(/[^a-zA-Z0-9_-]/g, '')}` : '';
-  return `torn-war-movie-${slug(ourFactionName)}-vs-${slug(opposingFactionName)}${idPart}.webm`;
+  return `torn-war-movie-${slug(ourFactionName)}-vs-${slug(opposingFactionName)}${idPart}.${extension}`;
+}
+
+export interface StartRecordingOptions {
+  quality?: WarMovieRecordingQuality;
+  fps?: number;
+  videoBitsPerSecond?: number;
+  audioBitsPerSecond?: number;
 }
 
 export function startCanvasMovieRecording(
   canvas: HTMLCanvasElement,
   audioStream?: MediaStream | null,
-  fps = 30,
+  options: StartRecordingOptions | number = {},
 ): WarMovieRecorderHandle {
-  const mimeType = selectSupportedWebmMimeType();
+  const mimeType = selectSupportedMovieMimeType();
   if (!mimeType) {
-    throw new Error('This browser does not support WebM MediaRecorder video capture.');
+    throw new Error('This browser does not support MediaRecorder video capture.');
   }
   if (typeof canvas.captureStream !== 'function') {
     throw new Error('This browser does not support canvas.captureStream() video recording.');
   }
+
+  const normalizedOpts: StartRecordingOptions =
+    typeof options === 'number' ? { fps: options } : options;
+  const preset = WAR_MOVIE_QUALITY_PRESETS[normalizedOpts.quality ?? 'high'];
+  const fps = normalizedOpts.fps ?? preset.fps;
+  const videoBitsPerSecond = normalizedOpts.videoBitsPerSecond ?? preset.videoBitsPerSecond;
+  const audioBitsPerSecond = normalizedOpts.audioBitsPerSecond ?? preset.audioBitsPerSecond;
+  const fileExtension = getMovieExtensionForMime(mimeType);
 
   const canvasStream = canvas.captureStream(fps);
   const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
@@ -79,10 +140,20 @@ export function startCanvasMovieRecording(
 
   const combinedStream = new MediaStream(tracks);
   const chunks: BlobPart[] = [];
-  const recorder = new MediaRecorder(combinedStream, {
+
+  const recorderOptions: MediaRecorderOptions = {
     mimeType,
-    videoBitsPerSecond: 2_800_000,
-  });
+    videoBitsPerSecond,
+    ...(audioStream ? { audioBitsPerSecond } : {}),
+  };
+
+  let recorder: MediaRecorder;
+  try {
+    recorder = new MediaRecorder(combinedStream, recorderOptions);
+  } catch {
+    // Fallback if browser rejects audioBitsPerSecond with this codec
+    recorder = new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond });
+  }
 
   let cancelled = false;
   let stoppedResolve: ((blob: Blob) => void) | null = null;
@@ -107,10 +178,12 @@ export function startCanvasMovieRecording(
     stoppedResolve?.(blob);
   };
 
-  recorder.start(250);
+  // Larger 1000ms timeslice improves VP9/H.264 encoder rate control and sharpness
+  recorder.start(1000);
 
   return {
     mimeType,
+    fileExtension,
     stop: () =>
       new Promise<Blob>((resolve, reject) => {
         if (recorder.state === 'inactive') {

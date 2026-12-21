@@ -6,13 +6,11 @@ import {
   sanitizeMovieFilename,
   startCanvasMovieRecording,
   triggerWebmDownload,
+  WAR_MOVIE_QUALITY_PRESETS,
   type WarMovieRecorderHandle,
+  type WarMovieRecordingQuality,
 } from '../../lib/war-movie-recorder';
-import {
-  renderWarMovieFrame,
-  WAR_MOVIE_HEIGHT,
-  WAR_MOVIE_WIDTH,
-} from '../../lib/war-movie-renderer';
+import { renderWarMovieFrame } from '../../lib/war-movie-renderer';
 import {
   buildWarMovieReel,
   createDemoWarMovieInput,
@@ -80,10 +78,12 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
   const [muted, setMuted] = useState(false);
 
   // Recording state
+  const [recordingQuality, setRecordingQuality] = useState<WarMovieRecordingQuality>('high');
   const [recordingSupported, setRecordingSupported] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingStatus, setRecordingStatus] = useState<string | null>(null);
   const [recordingError, setRecordingError] = useState<string | null>(null);
+  const qualityPreset = WAR_MOVIE_QUALITY_PRESETS[recordingQuality];
 
   // Accessibility & refs
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -168,16 +168,17 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
       renderWarMovieFrame(ctx, targetReel, frame, {
         reducedMotion,
         smoothedRopePosition: smoothedRopeRef.current,
+        recordingMode: isRecordingRef.current,
       });
     },
     [reducedMotion],
   );
 
-  // Paint current frame whenever idle / scrubbed / reel loads
+  // Paint current frame whenever idle / scrubbed / reel loads / resolution changes
   useEffect(() => {
     if (!reel) return;
     drawAtTime(reel, timeRef.current, true);
-  }, [reel, drawAtTime]);
+  }, [reel, drawAtTime, recordingQuality]);
 
   const finishRecordingIfActive = useCallback(async (targetReel: WarMovieReel) => {
     const handle = recorderRef.current;
@@ -190,6 +191,7 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
         targetReel.ourFactionName,
         targetReel.opposingFactionName,
         targetReel.warId,
+        handle.fileExtension,
       );
       triggerWebmDownload(blob, filename);
       setRecordingStatus(`Saved ${filename} (${(blob.size / (1024 * 1024)).toFixed(1)} MB).`);
@@ -295,11 +297,15 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
 
       await audioRef.current?.start();
       const audioStream = !muted ? audioRef.current?.getCaptureAudioStream() : null;
-      const handle = startCanvasMovieRecording(canvasRef.current, audioStream, 30);
+      const handle = startCanvasMovieRecording(canvasRef.current, audioStream, {
+        quality: recordingQuality,
+      });
       recorderRef.current = handle;
+      isRecordingRef.current = true;
       setIsRecording(true);
+      drawAtTime(reel, 0, true);
       setRecordingStatus(
-        `Recording silent newsreel at ${playbackSpeed}× speed… leave this tab open until the finale card completes.`,
+        `Recording ${qualityPreset.label} at ${playbackSpeed}× speed… leave this tab open until the finale card completes.`,
       );
       setIsPlaying(true);
     } catch (err) {
@@ -388,13 +394,28 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
           </button>
 
           {recordingSupported && !isRecording && (
-            <button
-              type="button"
-              className={`btn btn-primary btn-sm min-h-11 ${tableControlFocus}`}
-              onClick={() => void handleStartRecording()}
-            >
-              Record &amp; Download .webm
-            </button>
+            <>
+              <label htmlFor={`${idPrefix}-quality`} className="sr-only">
+                Recording quality
+              </label>
+              <select
+                id={`${idPrefix}-quality`}
+                value={recordingQuality}
+                onChange={e => setRecordingQuality(e.target.value as WarMovieRecordingQuality)}
+                aria-label="Recording video quality"
+                className={`select select-bordered select-sm min-h-11 ledger-num text-xs ${tableControlFocus}`}
+              >
+                <option value="high">{WAR_MOVIE_QUALITY_PRESETS.high.label}</option>
+                <option value="discord">{WAR_MOVIE_QUALITY_PRESETS.discord.label}</option>
+              </select>
+              <button
+                type="button"
+                className={`btn btn-primary btn-sm min-h-11 ${tableControlFocus}`}
+                onClick={() => void handleStartRecording()}
+              >
+                Record &amp; Download Video
+              </button>
+            </>
           )}
 
           {isRecording && (
@@ -422,8 +443,8 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
       <div className="relative bg-[#120d08] border-2 border-[var(--theme-border)] overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={WAR_MOVIE_WIDTH}
-          height={WAR_MOVIE_HEIGHT}
+          width={qualityPreset.width}
+          height={qualityPreset.height}
           aria-label={`Silent sepia war movie for ${reel.ourFactionName} versus ${reel.opposingFactionName}`}
           className="w-full h-auto block aspect-video"
         />
