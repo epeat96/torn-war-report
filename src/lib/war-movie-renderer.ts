@@ -6,6 +6,7 @@ import {
   type WarMovieIntertitleCard,
   type WarMovieReel,
   type WarMovieSide,
+  type WarMovieSidewalkState,
 } from './war-movie-timeline';
 
 export const WAR_MOVIE_WIDTH = 1280;
@@ -504,7 +505,11 @@ function drawActiveHitLane(
     ctx.stroke();
 
     // Action text inside / above starburst
-    const tag = actionTagForHit(event.result, event.isWin, event.isStealth);
+    const baseTag = actionTagForHit(event.result, event.isWin, event.isStealth);
+    const tag =
+      active.volleyCount && active.volleyCount > 1
+        ? `${baseTag} ×${active.volleyCount}`
+        : baseTag;
     ctx.font = '700 13px "IBM Plex Mono", ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -557,6 +562,221 @@ function drawActiveHitLane(
 
   drawTag(attX, baseY + 29, event.attackerName, true);
   drawTag(defX, baseY + 29, event.defenderName, false);
+
+  ctx.restore();
+}
+
+// ── Sidewalk Outsider Ambush & Rapid-Fire Combo Gag (Both Sides' Outside Hits) ─
+
+function drawSidewalkOutsideAmbush(
+  ctx: CanvasRenderingContext2D,
+  sidewalk: WarMovieSidewalkState,
+  timeSec: number,
+  reducedMotion: boolean,
+): void {
+  const w = WAR_MOVIE_WIDTH;
+  const isOurs = sidewalk.side === 'ours';
+  const curbY = WAR_MOVIE_HEIGHT - 144; // right above the bottom wire dispatch bar
+  // Left sidewalk half for our faction, right sidewalk half for opponent — both can run simultaneously!
+  const panelLeft = isOurs ? 44 : w / 2 + 12;
+  const panelW = w / 2 - 56;
+  const panelRight = panelLeft + panelW;
+  const bystanderX = isOurs ? panelRight - 96 : panelLeft + 96;
+  const bystanderY = curbY - 14;
+  const dir = isOurs ? 1 : -1; // +1 attacks left->right; -1 attacks right->left
+  const alpha = sidewalk.exitProgress > 0 ? Math.max(0, 1 - sidewalk.exitProgress) : 1;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Vintage Torn City sidewalk curb strip
+  ctx.fillStyle = 'rgba(26, 19, 11, 0.90)';
+  ctx.fillRect(panelLeft, curbY - 38, panelW, 44);
+  ctx.strokeStyle = isOurs ? 'rgba(200, 166, 110, 0.65)' : 'rgba(181, 77, 56, 0.70)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(panelLeft, curbY - 38, panelW, 44);
+
+  // Paving stone dashes along the sidewalk
+  ctx.strokeStyle = 'rgba(138, 108, 68, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([16, 10]);
+  ctx.beginPath();
+  ctx.moveTo(panelLeft + 10, curbY - 2);
+  ctx.lineTo(panelRight - 10, curbY - 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Sidewalk caption tag
+  ctx.font = '700 10.5px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.fillStyle = isOurs ? SEPIA.amber : SEPIA.crimsonBright;
+  ctx.textAlign = isOurs ? 'left' : 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(
+    isOurs ? 'SIDEWALK · OUR OUTSIDE HIT' : 'ENEMY OUTSIDE HIT · SIDEWALK',
+    isOurs ? panelLeft + 12 : panelRight - 12,
+    curbY - 26,
+  );
+
+  // Draw ALL active outside attackers rushing/firing into the SINGLE sidewalk outsider icon
+  const bonkWords = ['BONK!', 'WHACK!', 'POW!', 'BAM!'] as const;
+  for (const att of sidewalk.attackers) {
+    const startX = isOurs
+      ? panelLeft + 62 + att.slot * 46
+      : panelRight - 62 - att.slot * 46;
+    const startY = bystanderY - 6 + (att.slot % 2 === 0 ? -4 : 4);
+    const flyT = Math.min(1, att.progress / 0.55);
+    const impactEdgeX = bystanderX - dir * 20;
+    const projX = startX + (impactEdgeX - startX) * flyT;
+    const projY = startY - Math.sin(flyT * Math.PI) * 24;
+
+    // Mini attacker silhouette launching along the sidewalk
+    ctx.save();
+    ctx.translate(startX, bystanderY);
+    ctx.fillStyle = isOurs ? SEPIA.cream : SEPIA.theirsBadge;
+    ctx.strokeStyle = isOurs ? SEPIA.darkInk : SEPIA.crimsonBright;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, -10, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(-8, -3, 16, 13, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    if (att.event.id === sidewalk.latestEvent.id) {
+      ctx.font = '600 10.5px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillStyle = SEPIA.cream;
+      ctx.textAlign = 'center';
+      ctx.fillText(truncateLabel(att.event.attackerName, 13), startX, curbY - 6);
+    }
+
+    // Flying comic bonk arc into the single bystander
+    if (att.progress < 0.72) {
+      ctx.save();
+      ctx.strokeStyle = isOurs ? SEPIA.amber : SEPIA.crimsonBright;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(startX + dir * 10, startY - 4);
+      ctx.quadraticCurveTo((startX + bystanderX) / 2, startY - 32, projX, projY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.beginPath();
+      ctx.arc(projX, projY, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = SEPIA.cream;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Draw the SINGLE innocent bowler-hatted sidewalk outsider (stays planted during rapid combos!)
+  const recoil = reducedMotion ? 0 : sidewalk.impactFlash;
+  const wobbleX = recoil * Math.sin(timeSec * 60) * 6;
+  const tiltAngle =
+    sidewalk.exitProgress > 0
+      ? dir * sidewalk.exitProgress * 1.35 // tips over away from attackers when burst ends
+      : dir * recoil * 0.22;
+
+  ctx.save();
+  ctx.translate(bystanderX + wobbleX, bystanderY + sidewalk.exitProgress * 10);
+  ctx.rotate(tiltAngle);
+
+  // Briefcase in hand
+  ctx.fillStyle = SEPIA.midSepia;
+  ctx.strokeStyle = SEPIA.darkInk;
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(dir * 10 - (dir < 0 ? 11 : 0), 0, 11, 9);
+  ctx.strokeRect(dir * 10 - (dir < 0 ? 11 : 0), 0, 11, 9);
+
+  // Coat body
+  ctx.fillStyle = recoil > 0.35 ? SEPIA.crimsonBright : SEPIA.parchment;
+  ctx.beginPath();
+  ctx.roundRect(-10, -4, 20, 16, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Startled head
+  ctx.fillStyle = SEPIA.cream;
+  ctx.beginPath();
+  ctx.arc(0, -13, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Startled "O" face eyes & mouth
+  ctx.fillStyle = SEPIA.darkInk;
+  ctx.beginPath();
+  ctx.arc(-3, -14, 1.3, 0, Math.PI * 2);
+  ctx.arc(2, -14, 1.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(-0.5, -10, 2, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Classic 1920s bowler hat — POPS UP IN THE AIR on every bonk!
+  const hatPopY = -20 - recoil * 18;
+  ctx.fillStyle = SEPIA.darkInk;
+  ctx.strokeStyle = SEPIA.amber;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(0, hatPopY, 12, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, hatPopY - 1, 7.5, Math.PI, 0);
+  ctx.fill();
+  ctx.stroke();
+
+  // Spinning dizzy stars orbiting the outsider's head during rapid combos!
+  if (sidewalk.comboCount >= 2 && !reducedMotion) {
+    for (let s = 0; s < 3; s++) {
+      const ang = timeSec * 7 * dir + (s * Math.PI * 2) / 3;
+      const sx = Math.cos(ang) * 17;
+      const sy = -25 + Math.sin(ang) * 5;
+      ctx.font = '700 11px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillStyle = SEPIA.amber;
+      ctx.textAlign = 'center';
+      ctx.fillText('★', sx, sy);
+    }
+  }
+  ctx.restore();
+
+  // Impact comic starburst right next to the bystander on fresh bonks
+  if (recoil > 0.15) {
+    const word = bonkWords[sidewalk.latestEvent.index % bonkWords.length];
+    ctx.save();
+    ctx.translate(bystanderX - dir * 22, bystanderY - 16);
+    ctx.font = '800 12px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.fillStyle = SEPIA.cream;
+    ctx.textAlign = isOurs ? 'right' : 'left';
+    ctx.fillText(word, 0, 0);
+    ctx.restore();
+  }
+
+  // Growing COMBO COUNTER floating right above the single sidewalk outsider!
+  const comboScale = 1 + recoil * 0.18;
+  const comboLabel =
+    sidewalk.comboCount >= 2
+      ? `OUTSIDE COMBO ×${sidewalk.comboCount}!`
+      : `OUTSIDE · ${truncateLabel(sidewalk.latestEvent.defenderName, 12)}`;
+
+  ctx.save();
+  ctx.translate(bystanderX, bystanderY - 48);
+  ctx.scale(comboScale, comboScale);
+  ctx.font = '800 12.5px "IBM Plex Mono", ui-monospace, monospace';
+  const tw = ctx.measureText(comboLabel).width + 16;
+  ctx.fillStyle = sidewalk.comboCount >= 2 ? SEPIA.crimsonBright : '#1a130b';
+  ctx.fillRect(-tw / 2, -11, tw, 22);
+  ctx.strokeStyle = SEPIA.cream;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(-tw / 2, -11, tw, 22);
+  ctx.fillStyle = SEPIA.cream;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(comboLabel, 0, 0);
+  ctx.restore();
 
   ctx.restore();
 }
@@ -1349,6 +1569,14 @@ export function renderWarMovieFrame(
       for (const activeHit of frame.activeHits) {
         drawActiveHitLane(ctx, activeHit);
       }
+    }
+
+    // Sidewalk outsider ambushes & rapid-fire combo gags (BOTH sides' outside hits!)
+    if (frame.sidewalkOutside) {
+      drawSidewalkOutsideAmbush(ctx, frame.sidewalkOutside, frame.timeSec, reducedMotion);
+    }
+    if (frame.sidewalkOutsideTheirs) {
+      drawSidewalkOutsideAmbush(ctx, frame.sidewalkOutsideTheirs, frame.timeSec, reducedMotion);
     }
 
     // Bottom Wire Dispatch Caption Strip

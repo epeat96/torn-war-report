@@ -51,6 +51,33 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.6',
+    date: '2026-12-21',
+    headline: 'Smoother War Movie Playback & Clear 1-to-10 Minute Length Presets',
+    summary:
+      'Replaced jumpy auto pacing with concrete 1m, 2m, 4m, 6m, 8m, and 10m length presets—automatically picking the nearest match for your war size (2m for 500 hits up to 10m for 24,000 hits)—and locked each war to one smooth animation style.',
+    entries: [
+      {
+        category: 'new',
+        title: 'Both-Sides Sidewalk Outside-Hit Animation & Rapid Combo Counter',
+        summary:
+          'Outside hits now appear right on the Torn City sidewalk for both factions—showing a startled bowler-hatted bystander getting bonked! When outside hits come in rapid succession, the outsider stays put with spinning stars while every outside hitter piles in and builds an Outside Combo counter.',
+      },
+      {
+        category: 'updated',
+        title: 'Clear 1m to 10m Movie Length presets with smart default selection',
+        summary:
+          'Removed Auto mode in favor of 1 min, 2 min, 4 min, 6 min, 8 min, and 10 min buttons so you can pick the exact pace you like best. Smaller wars start at 1 min, 500-hit wars start at 2 min, and massive 24,000-hit wars start at 10 min.',
+      },
+      {
+        category: 'fixed',
+        title: 'Removed mid-burst animation jumpiness on medium wars',
+        summary:
+          'Kept one consistent hit animation style across each war so 500-hit wars stay smooth from start to finish without switching styles during fast bursts.',
+      },
+    ],
+  },
+  {
     version: '0.3.5',
     date: '2026-12-21',
     headline: 'War Movie Grand Finale: Animated Tug-of-War Graph, Accolades Credits & Big-War Pacing',

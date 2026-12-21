@@ -37,6 +37,7 @@ import {
 import {
   buildWarMovieReel,
   createDemoWarMovieInput,
+  pickDefaultDurationSecForHits,
   sampleWarMovieFrame,
 } from '../../src/lib/war-movie-timeline';
 import type { RawAttack } from '../../src/lib/warMetrics';
@@ -138,6 +139,8 @@ test('buildWarMovieReel compiles chronological war hits, stealthed incoming stri
   });
 
   assert.equal(reel.totalWarHits, 2);
+  assert.equal(reel.totalOutsideHits, 1);
+  assert.equal(reel.outsideHits.length, 1);
   assert.equal(reel.hits[0].side, 'theirs');
   assert.equal(reel.hits[0].isStealth, true);
   assert.equal(reel.hits[0].theirScoreAfter, 8);
@@ -216,6 +219,81 @@ test('createDemoWarMovieInput produces multi-scene reel with quiet-gap and lead-
   });
   const defeatEnd = sampleWarMovieFrame(defeatReel, defeatReel.totalDurationSec);
   assert.equal(defeatEnd.ropePosition, 1);
+});
+
+test('rapid outside hits keep a single sidewalk outsider icon and stack an increasing combo counter without altering war score', () => {
+  const attacks: RawAttack[] = [
+    makeAttack({ id: 1, ended: 1760400000, attacker_faction_id: 1000, defender_faction_id: 2000, respect_gain: 5 }),
+    // 5 rapid outside hits right after hit 1
+    ...[0, 1, 2, 3, 4].map(k =>
+      makeAttack({
+        id: 50 + k,
+        ended: 1760400005 + k * 2,
+        attacker_id: 101 + k,
+        attacker_name: `Chainer_${k}`,
+        attacker_faction_id: 1000,
+        defender_id: 9000 + k,
+        defender_name: `Bystander_${k}`,
+        defender_faction_id: 99999,
+        is_ranked_war: false,
+        mod_war: 1,
+        chain: 10 + k,
+        respect_gain: 2.5,
+      }),
+    ),
+    // 3 rapid opposing-side outside hits right alongside ours
+    ...[0, 1, 2].map(k =>
+      makeAttack({
+        id: 80 + k,
+        ended: 1760400006 + k * 2,
+        attacker_id: 201 + k,
+        attacker_name: `EnemyChainer_${k}`,
+        attacker_faction_id: 2000,
+        defender_id: 9500 + k,
+        defender_name: `EnemyBystander_${k}`,
+        defender_faction_id: 88888,
+        is_ranked_war: false,
+        mod_war: 1,
+        chain: 20 + k,
+        respect_gain: 2.2,
+      }),
+    ),
+    makeAttack({ id: 2, ended: 1760400200, attacker_faction_id: 1000, defender_faction_id: 2000, respect_gain: 8 }),
+  ];
+
+  const reel = buildWarMovieReel({
+    attacks,
+    ourFactionId: 1000,
+    ourFactionName: 'Midnight Press',
+    opposingFactionId: 2000,
+    opposingFactionName: 'Iron Alibi',
+    warResult: 'victory',
+  });
+
+  assert.equal(reel.totalWarHits, 2);
+  assert.equal(reel.totalOutsideHits, 8);
+  assert.equal(reel.finalOurScore, 13); // outside hits never inflate war score!
+
+  const lastOutTime = reel.outsideHits[reel.outsideHits.length - 1].movieTimeSec;
+  const frame = sampleWarMovieFrame(reel, lastOutTime + 0.05);
+  assert.ok(frame.sidewalkOutside, 'Expected active left sidewalk outsider for our outside hits');
+  assert.equal(frame.sidewalkOutside.side, 'ours');
+  assert.equal(frame.sidewalkOutside.comboCount, 5);
+  assert.ok(frame.sidewalkOutside.attackers.length >= 2);
+  assert.ok(frame.sidewalkOutsideTheirs, 'Expected active right sidewalk outsider for opponent outside hits');
+  assert.equal(frame.sidewalkOutsideTheirs.side, 'theirs');
+  assert.equal(frame.sidewalkOutsideTheirs.comboCount, 3);
+});
+
+test('pickDefaultDurationSecForHits rounds to the nearest threshold from 1m (small) and 2m (500 hits) up to 10m (24k hits)', () => {
+  assert.equal(pickDefaultDurationSecForHits(72), 60);
+  assert.equal(pickDefaultDurationSecForHits(299), 60);
+  assert.equal(pickDefaultDurationSecForHits(500), 120);
+  assert.equal(pickDefaultDurationSecForHits(2000), 240);
+  assert.equal(pickDefaultDurationSecForHits(6000), 360);
+  assert.equal(pickDefaultDurationSecForHits(14000), 480);
+  assert.equal(pickDefaultDurationSecForHits(24000), 600);
+  assert.equal(pickDefaultDurationSecForHits(30000), 600);
 });
 
 test('buildWarMovieReel handles empty wars safely without NaN durations', () => {

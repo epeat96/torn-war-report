@@ -28,7 +28,9 @@ import {
   buildWarMovieReel,
   createDemoWarMovieInput,
   createDiamond24kMockWarMovieInput,
+  pickDefaultDurationSecForHits,
   sampleWarMovieFrame,
+  WAR_MOVIE_DURATION_PRESETS,
   type BuildWarMovieReelInput,
   type WarMovieFrameState,
   type WarMovieReel,
@@ -44,14 +46,6 @@ export interface WarMoviePlayerProps {
 }
 
 const SPEED_OPTIONS = [0.5, 1, 2, 5, 10] as const;
-
-const MOVIE_LENGTH_OPTIONS: ReadonlyArray<{ label: string; targetSec: number | null }> = [
-  { label: 'Auto', targetSec: null },
-  { label: '1 min', targetSec: 60 },
-  { label: '2 min', targetSec: 120 },
-  { label: '4 min', targetSec: 240 },
-  { label: '8 min', targetSec: 480 },
-];
 
 function formatClockMmSs(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -92,9 +86,9 @@ export function WarMoviePlayer({
   const [useDemoReel, setUseDemoReel] = useState<'none' | 'small' | 'diamond24k'>('none');
   const [phraseSeedOffset, setPhraseSeedOffset] = useState(0);
   const [theaterCut, setTheaterCut] = useState<'full' | 'highlights'>('full');
-  const [targetDurationSec, setTargetDurationSec] = useState<number | null>(null);
+  const [customDurationSec, setCustomDurationSec] = useState<number | null>(null);
 
-  const effectiveInput = useMemo<BuildWarMovieReelInput | null>(() => {
+  const baseInput = useMemo<BuildWarMovieReelInput | null>(() => {
     const base =
       movieInput ??
       (useDemoReel === 'diamond24k'
@@ -103,16 +97,26 @@ export function WarMoviePlayer({
           ? createDemoWarMovieInput()
           : null);
     if (!base) return null;
-    if (phraseSeedOffset === 0 && targetDurationSec === null) return base;
+    if (phraseSeedOffset === 0) return base;
     return {
       ...base,
-      seed:
-        phraseSeedOffset === 0
-          ? base.seed
-          : ((base.seed ?? 1924) + phraseSeedOffset * 7919) >>> 0,
-      targetDurationSec,
+      seed: ((base.seed ?? 1924) + phraseSeedOffset * 7919) >>> 0,
     };
-  }, [movieInput, useDemoReel, phraseSeedOffset, targetDurationSec]);
+  }, [movieInput, useDemoReel, phraseSeedOffset]);
+
+  // Reset manual length override when switching to a completely different war
+  useEffect(() => {
+    setCustomDurationSec(null);
+  }, [movieInput, useDemoReel]);
+
+  const effectiveInput = useMemo<BuildWarMovieReelInput | null>(() => {
+    if (!baseInput) return null;
+    if (customDurationSec === null) return baseInput;
+    return {
+      ...baseInput,
+      targetDurationSec: customDurationSec,
+    };
+  }, [baseInput, customDurationSec]);
 
   const fullReel = useMemo<WarMovieReel | null>(
     () => (effectiveInput ? buildWarMovieReel(effectiveInput) : null),
@@ -126,11 +130,16 @@ export function WarMoviePlayer({
     if (theaterCut === 'highlights' && fullReel.totalWarHits > 24) {
       return buildHighlightsReelFromReel(fullReel, {
         seed: effectiveInput?.seed,
-        targetDurationSec,
+        targetDurationSec: customDurationSec,
       });
     }
     return fullReel;
-  }, [fullReel, theaterCut, effectiveInput?.seed, targetDurationSec]);
+  }, [fullReel, theaterCut, effectiveInput?.seed, customDurationSec]);
+
+  const activeDurationSec = useMemo(
+    () => customDurationSec ?? (reel ? pickDefaultDurationSecForHits(reel.totalWarHits) : 120),
+    [customDurationSec, reel],
+  );
 
   // Playback state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -680,6 +689,7 @@ export function WarMoviePlayer({
                 onClick={() => {
                   setTheaterCut('full');
                   setShareMode('auto');
+                  setCustomDurationSec(null);
                 }}
                 className={`btn btn-sm min-h-11 ${
                   theaterCut === 'full' ? 'btn-primary' : 'btn-outline'
@@ -694,6 +704,7 @@ export function WarMoviePlayer({
                 onClick={() => {
                   setTheaterCut('highlights');
                   setShareMode('highlights');
+                  setCustomDurationSec(null);
                 }}
                 className={`btn btn-sm min-h-11 ${
                   theaterCut === 'highlights' ? 'btn-primary' : 'btn-outline'
@@ -1247,18 +1258,18 @@ export function WarMoviePlayer({
             ))}
           </div>
 
-          {/* Movie Length Selector */}
+          {/* Movie Length Selector (nearest threshold auto-selected, manually adjustable anytime) */}
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Movie length">
             <span className="news-byline mr-1">Length</span>
-            {MOVIE_LENGTH_OPTIONS.map(opt => (
+            {WAR_MOVIE_DURATION_PRESETS.map(opt => (
               <button
                 key={opt.label}
                 type="button"
                 disabled={isRecording}
-                aria-pressed={targetDurationSec === opt.targetSec}
-                onClick={() => setTargetDurationSec(opt.targetSec)}
+                aria-pressed={activeDurationSec === opt.targetSec}
+                onClick={() => setCustomDurationSec(opt.targetSec)}
                 className={`btn btn-xs min-h-9 ledger-num ${
-                  targetDurationSec === opt.targetSec ? 'btn-primary' : 'btn-outline'
+                  activeDurationSec === opt.targetSec ? 'btn-primary' : 'btn-outline'
                 } ${tableControlFocus}`}
               >
                 {opt.label}
