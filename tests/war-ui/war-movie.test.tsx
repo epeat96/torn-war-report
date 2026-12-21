@@ -177,12 +177,12 @@ test('buildWarMovieReel handles empty wars safely without NaN durations', () => 
   assert.equal(frame.activeCard?.kind, 'opening');
 });
 
-test('sanitizeMovieFilename and quality presets provide 1080p HD high-bitrate defaults', () => {
+test('sanitizeMovieFilename and quality presets provide 1080p HD high-bitrate MP4 defaults', () => {
   const name = sanitizeMovieFilename('Midnight Press!', 'The Iron Alibi #2', 9981);
-  assert.equal(name, 'torn-war-movie-midnight-press-vs-the-iron-alibi-2-war-9981.webm');
-  assert.equal(sanitizeMovieFilename('A', 'B', 1, 'mp4'), 'torn-war-movie-a-vs-b-war-1.mp4');
-  assert.equal(getMovieExtensionForMime('video/webm;codecs=vp9,opus'), 'webm');
+  assert.equal(name, 'torn-war-movie-midnight-press-vs-the-iron-alibi-2-war-9981.mp4');
+  assert.equal(sanitizeMovieFilename('A', 'B', 1, 'webm'), 'torn-war-movie-a-vs-b-war-1.webm');
   assert.equal(getMovieExtensionForMime('video/mp4;codecs=avc1.640028,mp4a.40.2'), 'mp4');
+  assert.equal(getMovieExtensionForMime('video/webm;codecs=vp9,opus'), 'webm');
   assert.equal(WAR_MOVIE_QUALITY_PRESETS.high.width, 1920);
   assert.equal(WAR_MOVIE_QUALITY_PRESETS.high.height, 1080);
   assert.equal(WAR_MOVIE_QUALITY_PRESETS.high.fps, 60);

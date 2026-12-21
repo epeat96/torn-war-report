@@ -44,27 +44,52 @@ export interface WarMovieRecorderHandle {
   fileExtension: 'webm' | 'mp4';
 }
 
-const PREFERRED_MIME_TYPES = [
+const PREFERRED_MIME_TYPES_WITH_AUDIO = [
+  'video/mp4;codecs=avc1.640028,mp4a.40.2',
+  'video/mp4;codecs=avc1.4d4028,mp4a.40.2',
+  'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+  'video/mp4;codecs=avc1,mp4a.40.2',
+  'video/mp4;codecs=h264,aac',
+  'video/mp4',
   'video/webm;codecs=vp9,opus',
   'video/webm;codecs=avc1.640028,opus',
   'video/webm;codecs=h264,opus',
-  'video/mp4;codecs=avc1.640028,mp4a.40.2',
   'video/webm;codecs=vp8,opus',
+  'video/webm',
+] as const;
+
+const PREFERRED_MIME_TYPES_VIDEO_ONLY = [
+  'video/mp4;codecs=avc1.640028',
+  'video/mp4;codecs=avc1.4d4028',
+  'video/mp4;codecs=avc1.42E01E',
+  'video/mp4;codecs=avc1',
+  'video/mp4',
   'video/webm;codecs=vp9',
+  'video/webm;codecs=h264',
   'video/webm;codecs=vp8',
   'video/webm',
 ] as const;
 
-export function selectSupportedMovieMimeType(): string | null {
+export function selectSupportedMovieMimeType(withAudio = true): string | null {
   if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined') {
     return null;
   }
   if (typeof MediaRecorder.isTypeSupported !== 'function') {
-    return 'video/webm';
+    return 'video/mp4';
   }
-  for (const mime of PREFERRED_MIME_TYPES) {
+  const candidates = withAudio
+    ? PREFERRED_MIME_TYPES_WITH_AUDIO
+    : PREFERRED_MIME_TYPES_VIDEO_ONLY;
+  for (const mime of candidates) {
     if (MediaRecorder.isTypeSupported(mime)) {
       return mime;
+    }
+  }
+  if (!withAudio) {
+    for (const mime of PREFERRED_MIME_TYPES_WITH_AUDIO) {
+      if (MediaRecorder.isTypeSupported(mime)) {
+        return mime;
+      }
     }
   }
   return null;
@@ -73,8 +98,13 @@ export function selectSupportedMovieMimeType(): string | null {
 /** Backwards-compatible alias. */
 export const selectSupportedWebmMimeType = selectSupportedMovieMimeType;
 
-export function getMovieExtensionForMime(mimeType: string): 'webm' | 'mp4' {
+export function getMovieExtensionForMime(mimeType: string): 'mp4' | 'webm' {
   return mimeType.toLowerCase().includes('mp4') ? 'mp4' : 'webm';
+}
+
+export function getPreferredMovieExtension(withAudio = true): 'mp4' | 'webm' {
+  const mime = selectSupportedMovieMimeType(withAudio);
+  return mime ? getMovieExtensionForMime(mime) : 'mp4';
 }
 
 export function isWarMovieRecordingSupported(): boolean {
@@ -88,7 +118,7 @@ export function sanitizeMovieFilename(
   ourFactionName: string,
   opposingFactionName: string,
   warId?: number | string | null,
-  extension: 'webm' | 'mp4' = 'webm',
+  extension: 'mp4' | 'webm' = 'mp4',
 ): string {
   const slug = (s: string) =>
     s
@@ -114,7 +144,8 @@ export function startCanvasMovieRecording(
   audioStream?: MediaStream | null,
   options: StartRecordingOptions | number = {},
 ): WarMovieRecorderHandle {
-  const mimeType = selectSupportedMovieMimeType();
+  const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
+  const mimeType = selectSupportedMovieMimeType(hasAudio);
   if (!mimeType) {
     throw new Error('This browser does not support MediaRecorder video capture.');
   }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
 import { WarMovieAudioEngine } from '../../lib/war-movie-audio';
 import {
+  getPreferredMovieExtension,
   isWarMovieRecordingSupported,
   sanitizeMovieFilename,
   startCanvasMovieRecording,
@@ -80,6 +81,7 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
   // Recording state
   const [recordingQuality, setRecordingQuality] = useState<WarMovieRecordingQuality>('high');
   const [recordingSupported, setRecordingSupported] = useState(false);
+  const [preferredFormat, setPreferredFormat] = useState<'mp4' | 'webm'>('mp4');
   const [isRecording, setIsRecording] = useState(false);
   const [recordingStatus, setRecordingStatus] = useState<string | null>(null);
   const [recordingError, setRecordingError] = useState<string | null>(null);
@@ -106,6 +108,7 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
   // Detect browser recording capability, fullscreen support, and reduced motion preference on mount
   useEffect(() => {
     setRecordingSupported(isWarMovieRecordingSupported());
+    setPreferredFormat(getPreferredMovieExtension(true));
     if (typeof document !== 'undefined') {
       const docEl = document.documentElement as HTMLElement & {
         webkitRequestFullscreen?: () => Promise<void> | void;
@@ -332,7 +335,7 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
       setIsRecording(true);
       drawAtTime(reel, 0, true);
       setRecordingStatus(
-        `Recording ${qualityPreset.label} at ${playbackSpeed}× speed… leave this tab open until the finale card completes.`,
+        `Recording ${qualityPreset.label} (.${handle.fileExtension}) at ${playbackSpeed}× speed… leave this tab open until the finale card completes.`,
       );
       setIsPlaying(true);
     } catch (err) {
@@ -468,7 +471,7 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
                 className={`btn btn-primary btn-sm min-h-11 ${tableControlFocus}`}
                 onClick={() => void handleStartRecording()}
               >
-                Record &amp; Download Video
+                Record &amp; Download .{preferredFormat}
               </button>
             </>
           )}
