@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { createDefaultPayoutConfig, calculatePayouts } from '../../src/lib/payout-engine';
+import { createShareableSnapshot } from '../../src/lib/share-snapshot';
 
 const ui: any = await import('../../src/components/war/LocalPayoutSection.tsx').catch(() => ({}));
 
@@ -9,6 +11,60 @@ const roster = [
   { attackerId: 101, member: 'Adolin', validScore: 30 },
   { attackerId: 202, member: 'Shallan', validScore: 10 },
   { attackerId: 303, member: 'Lift', validScore: 0 },
+];
+
+const richMemberMetrics = [
+  {
+    memberId: 101,
+    memberName: 'Adolin',
+    warHits: 20,
+    respect: 84.5,
+    outsideHits: 2,
+    verifiedAssists: 3,
+    unverifiedAssists: 1,
+    warLosses: 1,
+    mugs: 2,
+    hospitalizations: 15,
+    friendlyRevives: 0,
+    enemyRevives: 0,
+    defensiveHosps: 1,
+    avgFairFight: 2.75,
+    lossesTaken: 1,
+  },
+  {
+    memberId: 202,
+    memberName: 'Shallan',
+    warHits: 10,
+    respect: 35.5,
+    outsideHits: 5,
+    verifiedAssists: 4,
+    unverifiedAssists: 0,
+    warLosses: 2,
+    mugs: 0,
+    hospitalizations: 7,
+    friendlyRevives: 2,
+    enemyRevives: 0,
+    defensiveHosps: 0,
+    avgFairFight: 2.1,
+    lossesTaken: 2,
+  },
+  {
+    memberId: 303,
+    memberName: 'Lift',
+    warHits: 1,
+    respect: 2.0,
+    outsideHits: 0,
+    verifiedAssists: 0,
+    unverifiedAssists: 0,
+    warLosses: 0,
+    mugs: 0,
+    hospitalizations: 0,
+    friendlyRevives: 0,
+    enemyRevives: 0,
+    defensiveHosps: 0,
+    avgFairFight: 1.0,
+    lossesTaken: 0,
+  },
 ];
 
 test('normalizeLocalPayoutState hydrates SavedPayoutState-compatible drafts cleanly and ignores deprecated fields', () => {
@@ -73,8 +129,6 @@ test('evaluateLocalPayout recalculates live when financial inputs, overrides, bo
     paidByMemberId: { '101': true },
   });
 
-  // Gross 1,000,000 - Expenses 100,000 = 900,000 Net; 20% faction cut = 180,000 -> Budget 720,000; Bonus 20,000 -> Pool 700,000
-  // Adolin 30/40 = 525,000; Shallan 10/40 = 175,000; Lift = 20,000 bonus
   const initial = ui.evaluateLocalPayout(55523, roster, state);
   assert.equal(initial.error, null);
   assert.ok(initial.breakdown);
@@ -88,7 +142,6 @@ test('evaluateLocalPayout recalculates live when financial inputs, overrides, bo
   assert.equal(initial.paidCount, 1);
   assert.equal(initial.eligibleCount, 3);
 
-  // Live recalculation when scoring rules change validScore
   const updatedRoster = [
     { attackerId: 101, member: 'Adolin', validScore: 20 },
     { attackerId: 202, member: 'Shallan', validScore: 20 },
@@ -100,7 +153,6 @@ test('evaluateLocalPayout recalculates live when financial inputs, overrides, bo
     [[101, 350000], [202, 350000], [303, 20000]],
   );
 
-  // Disabling a member excludes their score weight and bonuses cleanly without validation errors
   const disabledState = {
     ...state,
     overrides: { '202': '9999999' },
@@ -115,7 +167,6 @@ test('evaluateLocalPayout recalculates live when financial inputs, overrides, bo
   );
   assert.equal(withDisabled.eligibleCount, 2);
 
-  // Overrides exceeding member payout pool surface an inline validation error and flag hasOverrides
   const excessiveOverride = ui.evaluateLocalPayout(55523, roster, {
     ...state,
     overrides: { '101': '800000' },
@@ -136,39 +187,142 @@ test('copyPlainPayoutAmount copies exact integer string without formatting', asy
   assert.equal(await ui.copyPlainPayoutAmount(1250000, undefined), false);
 });
 
-test('LocalPayoutSection renders KPIs, breakdown, Torn quick links, Copy $, Paid checkboxes, and storage notice', () => {
+test('openBulkVaultLinksInTabs opens unpaid links and accurately detects popup blocking', () => {
+  const sampleLinks = [
+    {
+      memberId: 101,
+      memberName: 'Adolin',
+      amount: 500000,
+      formattedAmount: '$500,000',
+      url: 'https://www.torn.com/factions.php?step=your#/tab=controls&option=give-to-user&addMoneyTo=101&money=500000',
+      action: 'add-to-vault' as const,
+    },
+    {
+      memberId: 202,
+      memberName: 'Shallan',
+      amount: 250000,
+      formattedAmount: '$250,000',
+      url: 'https://www.torn.com/factions.php?step=your#/tab=controls&option=give-to-user&addMoneyTo=202&money=250000',
+      action: 'add-to-vault' as const,
+    },
+  ];
+
+  // All tabs allowed
+  const openedUrls: string[] = [];
+  const allowedResult = ui.openBulkVaultLinksInTabs(sampleLinks, (url: string) => {
+    openedUrls.push(url);
+    return {} as Window;
+  });
+  assert.equal(allowedResult.attempted, 2);
+  assert.equal(allowedResult.opened, 2);
+  assert.equal(allowedResult.blocked, 0);
+  assert.equal(allowedResult.popupBlocked, false);
+  assert.equal(openedUrls.length, 2);
+
+  // Second tab blocked by browser popup blocker (returns null)
+  let callIndex = 0;
+  const blockedResult = ui.openBulkVaultLinksInTabs(sampleLinks, () => {
+    callIndex += 1;
+    return callIndex === 1 ? ({} as Window) : null;
+  });
+  assert.equal(blockedResult.attempted, 2);
+  assert.equal(blockedResult.opened, 1);
+  assert.equal(blockedResult.blocked, 1);
+  assert.equal(blockedResult.popupBlocked, true);
+});
+
+test('derivePayoutMembers maps legacy roster, MemberAttackMetrics, and PayoutMemberMetrics cleanly', () => {
+  const fromRoster = ui.derivePayoutMembers(roster, undefined, { '202': false });
+  assert.equal(fromRoster.length, 3);
+  assert.equal(fromRoster[0].memberId, 101);
+  assert.equal(fromRoster[0].warHits, 30);
+  assert.equal(fromRoster[1].excluded, true);
+
+  const fromAttackMetrics = ui.derivePayoutMembers(
+    roster,
+    [
+      {
+        attackerId: 101,
+        member: 'Adolin',
+        rank: 'Captain',
+        total: 12,
+        totalValid: 10,
+        totalInvalid: 2,
+        inside: 8,
+        warWins: 7,
+        verifiedAssists: 2,
+        unverifiedAssists: 1,
+        warLosses: 1,
+        validOutside: 2,
+        invalidOutside: 0,
+        defensiveHosps: 1,
+        defensiveRevives: 3,
+        offensiveRevives: 1,
+        validScore: 15,
+        deviationPct: 10,
+        losses: 2,
+      },
+    ],
+    {},
+  );
+  assert.equal(fromAttackMetrics[0].warHits, 7);
+  assert.equal(fromAttackMetrics[0].outsideHits, 2);
+  assert.equal(fromAttackMetrics[0].verifiedAssists, 2);
+  assert.equal(fromAttackMetrics[0].friendlyRevives, 3);
+  assert.equal(fromAttackMetrics[0].enemyRevives, 1);
+});
+
+test('LocalPayoutSection renders dual-mode Percentage UI, Gross-Expenses=Net, Vault links, Presets, Achievements, and storage notice', () => {
   assert.equal(typeof ui.LocalPayoutSection, 'function');
   const html = renderToStaticMarkup(createElement(ui.LocalPayoutSection, {
     factionId: 55523,
     roster,
+    memberMetrics: richMemberMetrics,
     storageOptedIn: false,
     initialState: {
       financial: {
         gross: '1000000',
         expenses: '100000',
-        factionPercent: '10',
-        preferredFactionBase: 'after-expenses',
       },
       bonuses: { '303': { enabled: true, amount: '15000' } },
       paidByMemberId: { '101': true },
+      engineConfig: {
+        minAttacksRequired: 5,
+      },
     },
   }));
 
   for (const snippet of [
-    'Cache sales ($)',
-    'Faction cut base',
-    'Budget',
-    'Per Score Pt',
-    'Remainder',
-    '1 / 3 paid',
-    'Reset overrides',
+    'War Payouts',
+    'Gross Budget ($)',
+    'Expenses ($)',
+    'Net Distributable Budget',
+    '$900,000',
+    'War Reward Valuation Helper',
+    'Percentage Mode (%)',
+    'Flat Rate Mode ($)',
+    'Total Weight: 100% (100% Balanced)',
+    'Named Payout Presets',
+    'Budget Allocation',
+    'Export Excel',
+    'Share Results',
+    'Reset to defaults',
+    'Torn Faction Vault Payments',
+    '1 / 2 paid',
+    'Copy all links (1)',
+    'Open all in tabs (1)',
+    'Add to Vault',
+    'https://www.torn.com/factions.php?step=your#/tab=controls&amp;option=give-to-user&amp;addMoneyTo=101&amp;money=',
     'https://www.torn.com/profiles.php?XID=101',
-    'https://www.torn.com/profiles.php?XID=202',
-    'https://www.torn.com/profiles.php?XID=303',
     'target="_blank"',
     'rel="noopener noreferrer"',
     'Copy $',
     'Mark Adolin as paid',
+    'Slackers',
+    'Hide Slackers',
+    'The Respected',
+    'The Warmonger',
+    'The Treasurer',
     'in-memory',
   ]) {
     assert.ok(html.includes(snippet), `Missing expected markup: ${snippet}`);
@@ -184,23 +338,54 @@ test('LocalPayoutSection renders KPIs, breakdown, Torn quick links, Copy $, Paid
   assert.equal(optedInHtml.includes('in-memory'), false);
 });
 
-test('LocalPayoutSection renders inline validation error when pool is empty or overrides exceed pool', () => {
-  const emptyPoolHtml = renderToStaticMarkup(createElement(ui.LocalPayoutSection, {
-    factionId: 12345,
+test('LocalPayoutSection renders Flat Rate mode with editable 0-hit metrics and over-budget validation alerts', () => {
+  const flatRateHtml = renderToStaticMarkup(createElement(ui.LocalPayoutSection, {
+    factionId: 55523,
     roster,
-  }));
-  assert.ok(emptyPoolHtml.includes('role="alert"'));
-  assert.ok(emptyPoolHtml.includes('Not enough money is left to pay members'));
-
-  const overrideErrorHtml = renderToStaticMarkup(createElement(ui.LocalPayoutSection, {
-    factionId: 12345,
-    roster,
+    memberMetrics: richMemberMetrics,
     initialState: {
-      financial: { gross: '1000' },
-      overrides: { '101': '2000' },
+      financial: { gross: '500000', expenses: '600000' },
+      engineConfig: {
+        mode: 'flat-rate',
+        grossBudget: 500000,
+        expenses: 600000,
+        flatRates: { warHits: 50000, enemyRevives: 100000 },
+      },
     },
   }));
-  assert.ok(overrideErrorHtml.includes('role="alert"'));
-  assert.ok(overrideErrorHtml.includes('cash available for payouts'));
-  assert.ok(overrideErrorHtml.includes('Reset overrides'));
+
+  // Expenses exceed gross + over-budget alerts rendered with role="alert"
+  assert.ok(flatRateHtml.includes('role="alert"'));
+  assert.ok(flatRateHtml.includes('exceed gross budget'));
+  assert.ok(flatRateHtml.includes('Over Budget'));
+
+  // Enemy Revives has 0 hits in richMemberMetrics yet its flat-rate input is still rendered & editable (not disabled)
+  assert.match(flatRateHtml, /id="local-payout-metric-enemyRevives"[^>]*value="100000"/);
+  assert.doesNotMatch(flatRateHtml, /id="local-payout-metric-enemyRevives"[^>]*disabled/);
+});
+
+test('LocalPayoutSection renders SharedSnapshotView when initialSharedSnapshot is provided', () => {
+  const cfg = createDefaultPayoutConfig({ grossBudget: 10_000_000, expenses: 1_000_000 });
+  const res = calculatePayouts(richMemberMetrics, cfg);
+  const snapshot = createShareableSnapshot({
+    warSummary: {
+      factionId: 55523,
+      factionName: 'Bridge Four',
+      opposingFactionName: 'Voidbringers',
+      warId: 9001,
+    },
+    config: cfg,
+    result: res,
+  });
+
+  const html = renderToStaticMarkup(createElement(ui.LocalPayoutSection, {
+    factionId: 55523,
+    roster,
+    initialSharedSnapshot: snapshot,
+  }));
+
+  assert.ok(html.includes('READ-ONLY SNAPSHOT'));
+  assert.ok(html.includes('Bridge Four vs. Voidbringers'));
+  assert.ok(html.includes('Back to Payout Editor'));
+  assert.ok(html.includes('Hide Slackers'));
 });
