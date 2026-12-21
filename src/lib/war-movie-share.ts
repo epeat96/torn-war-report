@@ -33,6 +33,10 @@ export const MAX_QR_VERSION = 40;
 export const HIGHLIGHTS_QR_MAX_VERSION = 28;
 /** Safe URL fragment length ceiling across all browsers, PDF viewers & clipboards (~8,000+ hits). */
 export const MAX_FULL_LINK_URL_CHARS = 32_000;
+/** Recommended hit count above which watching Highlights gives a clearer movie experience. */
+export const RECOMMENDED_HIGHLIGHTS_HIT_THRESHOLD = 600;
+/** Default target hit count when watching the Highlights cut directly in the theater. */
+export const THEATER_HIGHLIGHTS_MAX_HITS = 260;
 const MAX_DECOMPRESSED_BYTES = 2_500_000;
 const MAX_DECODED_HITS = 50_000;
 
@@ -1639,4 +1643,78 @@ export async function generateMovieQrDataUrl(url: string, width = 560): Promise<
 
 export function buildReelFromDecodedMovie(decoded: DecodedSharedWarMovie): WarMovieReel {
   return buildWarMovieReel(decoded.movieInput);
+}
+
+/**
+ * Curates a playable Highlights cut directly from an existing full `WarMovieReel`
+ * so the user generating the movie can watch and record just the best moments
+ * (chain milestones, broken chains, lead swings, big hits, quiet breaks, exact final score)
+ * right inside the theater.
+ */
+export function buildHighlightsReelFromReel(
+  fullReel: WarMovieReel,
+  options?: { maxHits?: number; seed?: number },
+): WarMovieReel {
+  if (fullReel.hits.length <= 24) return fullReel;
+  const targetHits =
+    options?.maxHits ??
+    Math.min(THEATER_HIGHLIGHTS_MAX_HITS, Math.max(24, Math.round(fullReel.hits.length * 0.35)));
+  if (fullReel.hits.length <= targetHits) return fullReel;
+
+  const curated = sampleHighlightHits(
+    fullReel.hits,
+    targetHits,
+    fullReel.finalOurScore,
+    fullReel.finalTheirScore,
+  );
+
+  const ourFactionId = 100001;
+  const opposingFactionId = 100002;
+  const attacks: RawAttack[] = curated.map((h, idx) => ({
+    id: idx + 1,
+    started: Math.max(1, h.timestamp - 4),
+    ended: h.timestamp,
+    attacker_id: h.isStealth ? null : 10_000 + idx,
+    attacker_name: h.isStealth ? null : h.attackerName,
+    attacker_faction_id: h.isStealth ? null : h.side === 'ours' ? ourFactionId : opposingFactionId,
+    defender_id: 20_000 + idx,
+    defender_name: h.defenderName,
+    defender_faction_id: h.side === 'ours' ? opposingFactionId : ourFactionId,
+    defender_faction_name:
+      h.side === 'ours' ? fullReel.opposingFactionName : fullReel.ourFactionName,
+    is_ranked_war: true,
+    is_interrupted: h.result === 'Interrupted',
+    is_raid: false,
+    mod_war: 2,
+    chain: h.chain,
+    result: h.result,
+    respect_gain: h.respectGain,
+    mod_fair_fight: 2.0,
+    mod_group: h.isGroup ? 1.25 : 1,
+    mod_retaliation: h.isRetaliation ? 1.5 : 1,
+    mod_overseas: 1,
+    mod_chain: 1,
+  }));
+
+  const warResult: 'victory' | 'defeat' | 'unknown' =
+    fullReel.winnerSide === 'ours'
+      ? 'victory'
+      : fullReel.winnerSide === 'theirs'
+        ? 'defeat'
+        : 'unknown';
+
+  return buildWarMovieReel({
+    attacks,
+    ourFactionId,
+    ourFactionName: fullReel.ourFactionName,
+    opposingFactionId,
+    opposingFactionName: fullReel.opposingFactionName,
+    warId: fullReel.warId,
+    warStart: fullReel.warStart,
+    warEnd: fullReel.warEnd,
+    warTarget: fullReel.warTarget,
+    warResult,
+    isLive: fullReel.winnerSide === 'ongoing',
+    seed: options?.seed ?? ((Number(fullReel.warId) || 1924) ^ fullReel.totalWarHits),
+  });
 }

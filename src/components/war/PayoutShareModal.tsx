@@ -53,7 +53,7 @@ export function PayoutShareModal({
       })
       .catch(() => {
         if (!active) return;
-        setStatusMessage('Could not encode share link. Use Download Portable JSON instead.');
+        setStatusMessage('Could not create a share link. Use Download Backup instead.');
       })
       .finally(() => {
         if (active) setGenerating(false);
@@ -103,7 +103,7 @@ export function PayoutShareModal({
 
   const handleDownloadJson = () => {
     const { filename } = downloadShareSnapshotJson(snapshot);
-    setStatusMessage(`Downloaded portable JSON snapshot (${filename}).`);
+    setStatusMessage(`Saved payout backup file (${filename}).`);
   };
 
   return (
@@ -120,7 +120,7 @@ export function PayoutShareModal({
               Share Read-Only Payout Results
             </h3>
             <p className="text-xs theme-text-muted">
-              100% client-only snapshot encoded in the URL hash or JSON. Your Torn API key is never included.
+              Read-only link that opens right in any browser with no outside server. Your Torn API key is never included.
             </p>
           </div>
           <button
@@ -161,18 +161,18 @@ export function PayoutShareModal({
         {/* Share URL Preview */}
         <div className="space-y-1.5">
           <label htmlFor="payout-share-link-input" className="text-xs font-semibold block">
-            Self-contained Read-Only Link
+            Read-Only Share Link
           </label>
           <textarea
             id="payout-share-link-input"
             readOnly
             rows={3}
             className="textarea textarea-bordered w-full text-xs ledger-num"
-            value={generating ? 'Encoding compressed snapshot…' : shareUrl}
+            value={generating ? 'Creating your share link…' : shareUrl}
           />
           {shareUrl && (
-            <p className="text-xs theme-text-muted ledger-num">
-              Link length: {shareUrl.length.toLocaleString('en-US')} characters · Client-only hash payload (zero server storage)
+            <p className="text-xs theme-text-muted">
+              Anyone with this link can view the payout summary — no API key or server needed.
             </p>
           )}
         </div>

@@ -1092,14 +1092,14 @@ export function LocalPayoutSection({
         <div className="space-y-1">
           <h3 className="theme-section-title">War Payouts</h3>
           <p className="news-deck text-sm">
-            Dual-mode Ranked War payout calculator (Percentage Weights or Flat Rates) with Gross − Expenses = Net reconciliation, rule-based bonuses/penalties, Torn Faction Vault links, 5-sheet Excel export, and client-only snapshot sharing.
+            Split your war payout by Percentage or Flat Rates after expenses, add custom bonus or penalty rules, open Torn Faction Vault pay links, download Excel reports, or share a read-only link.
           </p>
         </div>
       </div>
 
       {!storageOptedIn && (
         <p className="text-xs theme-text-muted">
-          Paid checkmarks and payout drafts stay in-memory only until browser storage opt-in is enabled.
+          Paid checkmarks and draft payout numbers clear when you leave unless you turn on browser saving in Privacy &amp; Storage.
         </p>
       )}
 

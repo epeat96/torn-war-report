@@ -11,6 +11,7 @@ import {
 } from '../../src/lib/war-movie-recorder';
 import {
   base41ToBytes,
+  buildHighlightsReelFromReel,
   buildQrSegmentsForMovieUrl,
   buildReelFromDecodedMovie,
   buildShareableWarMovieLinks,
@@ -221,6 +222,9 @@ test('WarMoviePlayer renders 1080p sepia cinema stage, controls, transcript, and
   assert.match(html, /War Movie — Silent Sepia Newsreel/);
   assert.match(html, /<canvas[^>]*width="1920"[^>]*height="1080"/);
   assert.match(html, /Start Projector/);
+  assert.match(html, /Full War/);
+  assert.match(html, /Highlights/);
+  assert.match(html, /When should I use Highlights vs\. Full War\?/);
   assert.match(html, /Share \/ QR Code/);
   assert.match(html, /Shuffle Intertitles/);
   assert.match(html, /Projector/);
@@ -447,4 +451,12 @@ test('buildShareableWarMovieLinks fits 1,000-hit wars 100% lossless in a single 
     `Expected compact Highlights QR <= v${HIGHLIGHTS_QR_MAX_VERSION}, got v${highlightsLinks.qrVersion}`,
   );
   assert.ok(highlightsLinks.qrHitCount < war1000.totalWarHits);
+
+  // In-theater Highlights cut curates a shorter reel while preserving winner & exact final score
+  const theaterHighlights = buildHighlightsReelFromReel(war1000);
+  assert.ok(theaterHighlights.totalWarHits < war1000.totalWarHits);
+  assert.ok(theaterHighlights.totalWarHits >= 24);
+  assert.equal(theaterHighlights.winnerSide, war1000.winnerSide);
+  assert.ok(Math.abs(theaterHighlights.finalOurScore - war1000.finalOurScore) < 3);
+  assert.ok(Math.abs(theaterHighlights.finalTheirScore - war1000.finalTheirScore) < 3);
 });

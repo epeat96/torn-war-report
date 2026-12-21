@@ -220,7 +220,7 @@ export function ArmoryManagerApp({
     setFetchError(null);
     setExportNotice(null);
     setExportError(null);
-    setStatusNotice('Cleared your Torn API key from memory, sessionStorage, and localStorage.');
+    setStatusNotice('Cleared your Torn API key from this browser.');
   };
 
   // ── Excel Export Handler ──
@@ -515,10 +515,9 @@ export function ArmoryManagerApp({
                 role="note"
                 className="news-clipping border-[var(--color-warning)] text-xs text-base-content"
               >
-                <strong>Shared-device notice:</strong> Remembering your key stores it in{' '}
-                <code className="ledger-num">localStorage</code> across browser restarts until you click{' '}
-                <em>Forget Key</em>. Leave this unchecked on shared devices to keep it in{' '}
-                <code className="ledger-num">sessionStorage</code> only.
+                <strong>Shared computer notice:</strong> Remembering your key keeps it saved in
+                this browser even after you close the window until you click <em>Forget Key</em>.
+                Leave this unchecked on shared computers so it clears when you close this tab.
               </div>
             )}
           </form>
@@ -533,13 +532,14 @@ export function ArmoryManagerApp({
                 Browser-Only Privacy Guarantee
               </h2>
               <p className="text-sm theme-text-muted">
-                This application is 100% static and runs entirely in your browser. Your Torn API key is sent directly to{' '}
-                <code className="ledger-num text-xs text-base-content">https://api.torn.com</code> via the{' '}
-                <code className="ledger-num text-xs text-base-content">Authorization</code> request header — never in URL query parameters and never to any third-party server.
+                This tool runs right inside your browser with no outside server. Your Torn API key
+                is sent straight to Torn and is never saved on another website or put in the page
+                address.
               </p>
             </div>
             <p className="text-xs theme-text-muted border-t border-[var(--theme-separator)] pt-2">
-              Need a scoped key? Use the pre-filled link to generate a custom key limited to armory categories, balances, roster, and Torn item values.
+              Need a safe key? Use the link on the left to make a Torn key with only the armory,
+              balance, member list, and item price access this page needs.
             </p>
           </aside>
         </div>

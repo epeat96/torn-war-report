@@ -81,8 +81,8 @@ export function PrivacyStorageControls({
       await onToggleStorageOptIn(nextEnabled);
       setStatusMessage(
         nextEnabled
-          ? 'Browser storage enabled for war caches, reports, scoring presets, and payout progress.'
-          : 'Browser storage disabled. New data stays in memory only.',
+          ? 'Browser saving turned on for war reports, scoring rules, and paid checkmarks.'
+          : 'Browser saving turned off. New data clears when you leave.',
       );
     } catch (error) {
       setErrorMessage(
@@ -96,7 +96,7 @@ export function PrivacyStorageControls({
   function handleForgetKeyClick() {
     setErrorMessage(null);
     onForgetApiKey();
-    setStatusMessage('API key cleared from memory, session storage, and device storage.');
+    setStatusMessage('Your Torn API key has been cleared from this browser.');
   }
 
   async function handleConfirmClearAll() {
@@ -173,8 +173,8 @@ export function PrivacyStorageControls({
                 Save wars, reports, and scoring rules in this browser
               </span>
               <span id={storageHelpId} className="text-xs text-base-content/75">
-                Stores cached war rows, saved reports, scoring presets, and payout checkboxes locally in
-                IndexedDB. Never stores your Torn API key.
+                Saves loaded wars, reports, scoring rules, and paid checkmarks right inside this
+                browser. Never saves your Torn API key.
               </span>
             </span>
             <input
@@ -209,8 +209,8 @@ export function PrivacyStorageControls({
                 Remember API key on this device
               </span>
               <span id={rememberKeyWarningId} className="text-xs text-warning">
-                Warning: Do not enable on shared or public computers. When off, your API key stays in
-                this tab&apos;s session storage and clears automatically when you close the tab.
+                Warning: Do not turn this on if you are using a shared or public computer. When
+                off, your API key clears automatically as soon as you close this tab.
               </span>
             </span>
             <input
@@ -244,11 +244,11 @@ export function PrivacyStorageControls({
         <div className="flex flex-col gap-3 border-t border-base-300 pt-4">
           <div>
             <span className="text-xs font-semibold uppercase tracking-wider text-base-content/75">
-              Portable JSON Snapshots
+              Saved War Backup Files
             </span>
             <p className="mt-1 text-xs text-base-content/75">
-              Export a sanitized report snapshot (never includes API keys) or import a saved JSON file
-              offline with no API key required.
+              Save a backup file of this report (never includes your API key) or open a saved file
+              offline with no API key needed.
             </p>
           </div>
 
@@ -260,7 +260,7 @@ export function PrivacyStorageControls({
               onClick={() => {
                 setErrorMessage(null);
                 onExportSnapshot?.();
-                setStatusMessage('Exported sanitized JSON snapshot.');
+                setStatusMessage('Saved war backup file.');
               }}
             >
               Export JSON Snapshot
@@ -289,7 +289,7 @@ export function PrivacyStorageControls({
           {!confirmingClear ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-base-content/75">
-                Delete IndexedDB caches, saved reports, preferences, and any stored API key.
+                Delete all saved wars, reports, settings, and any saved API key from this browser.
               </p>
               <button
                 type="button"

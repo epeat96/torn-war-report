@@ -323,7 +323,7 @@ test('LocalPayoutSection renders dual-mode Percentage UI, Gross-Expenses=Net, Va
     'The Respected',
     'The Warmonger',
     'The Treasurer',
-    'in-memory',
+    'clear when you leave',
   ]) {
     assert.ok(html.includes(snippet), `Missing expected markup: ${snippet}`);
   }

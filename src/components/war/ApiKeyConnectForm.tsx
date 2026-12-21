@@ -108,7 +108,7 @@ export function ApiKeyConnectForm({
   isConnecting = false,
   error = null,
   heading = 'Connect with Your Torn API Key',
-  description = 'Enter a scoped Torn API key with faction permissions to load ranked wars, chains, attacks, and armory data directly in your browser.',
+  description = 'Enter a Torn API key with faction access to load ranked wars, chains, attacks, and armory items right in your browser.',
   submitLabel = 'Connect',
   keyTitle,
   onApiKeyChange,
@@ -175,7 +175,7 @@ export function ApiKeyConnectForm({
       method="post"
       onSubmit={handleSubmit}
       className={`space-y-4 ${className}`.trim()}
-      aria-label="Connect Torn API v2 key"
+      aria-label="Connect Torn API key"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1">
@@ -252,7 +252,7 @@ export function ApiKeyConnectForm({
             rel="noopener noreferrer"
             className={`link link-primary text-xs font-medium ${tableControlFocus}`}
           >
-            Create minimal scoped key on Torn
+            Create a safe Torn API key
           </a>
 
           {(hasEnteredKey || apiKeyMode !== null) && onForget && (
@@ -269,18 +269,16 @@ export function ApiKeyConnectForm({
       </div>
 
       <p className="text-xs text-base-content/75">
-        <strong>Client-only privacy:</strong> Your key stays in your browser (session-only by default,
-        cleared when the tab closes) and connects directly to{' '}
-        <code className="ledger-num text-[11px]">api.torn.com</code> via the{' '}
-        <code className="ledger-num text-[11px]">Authorization</code> header — never sent to a server
-        or placed in page URLs.
+        <strong>Your key stays private:</strong> It stays in your browser (cleared automatically
+        when you close this tab by default) and connects straight to Torn — never sent to any other
+        server or put in the page address.
       </p>
 
       {rememberValue && hasEnteredKey && (
         <div role="note" className="news-clipping border-warning text-xs text-base-content">
-          <strong>Shared-device warning:</strong> Remembering your key saves it in browser storage
-          across restarts until you click <em>Forget Key</em>. Leave unchecked on shared or public
-          devices.
+          <strong>Shared computer warning:</strong> Remembering your key keeps it saved in this
+          browser even after you close the window until you click <em>Forget Key</em>. Leave this
+          unchecked on shared or public computers.
         </div>
       )}
 

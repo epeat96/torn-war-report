@@ -424,7 +424,7 @@ function formatTornErrorGuidance(err: unknown): string {
     }
     return err.message;
   }
-  return err instanceof Error ? err.message : 'Unable to reach Torn API v2. Check your connection and try again.';
+  return err instanceof Error ? err.message : 'Could not reach Torn right now. Check your internet connection and try again.';
 }
 
 // ── Main Broadsheet Workspace Component ─────────────────────────────────────
@@ -907,7 +907,7 @@ export function WarLedgerApp({
     setPayoutInitialState(null);
     latestPayoutStateRef.current = normalizeLocalPayoutState(null);
     setPayoutHydrationVersion(v => v + 1);
-    setDeskNotice('All local IndexedDB caches, saved reports, preferences, and API keys have been cleared.');
+    setDeskNotice('All saved wars, reports, settings, and API keys have been cleared from this browser.');
   };
 
   // ── Hydrate payout state for a given faction/war key ──
@@ -981,7 +981,7 @@ export function WarLedgerApp({
         message:
           params.mode === 'incremental'
             ? 'Checking for new attack rows since last cache…'
-            : 'Starting attack log fetch from Torn API v2…',
+            : 'Loading attack log from Torn…',
       });
 
       try {
@@ -998,7 +998,7 @@ export function WarLedgerApp({
           phase: 'revives',
           page: 0,
           rowsFetched: 0,
-          message: 'Starting revives log fetch from Torn API v2…',
+          message: 'Loading revives log from Torn…',
         });
 
         const fetchedRevives = await fetchFactionRevivesFull(
@@ -1641,7 +1641,7 @@ export function WarLedgerApp({
                       activeReportMeta.to,
                       activeReportMeta.isLive,
                     )
-                  : 'Connect a Torn API v2 Limited Access key or import an offline JSON snapshot.'}
+                  : 'Connect your Torn API key or open a saved war backup file.'}
               </span>
               {session ? (
                 <span className="inline-flex items-center gap-1.5 text-success font-medium">
@@ -1703,7 +1703,7 @@ export function WarLedgerApp({
           <div className="space-y-1">
             <h2 id={`${idPrefix}-wire-heading`} className="theme-section-title">Connect &amp; Pick a War</h2>
             <p className="news-byline">
-              Direct Torn API v2 Connection · Your Key Never Leaves Your Browser
+              Direct Connection to Torn · Your Key Never Leaves Your Browser
             </p>
           </div>
 
@@ -1760,21 +1760,21 @@ export function WarLedgerApp({
               method="post"
               onSubmit={handleConnectSubmit}
               className="lg:col-span-7 space-y-4"
-              aria-label="Connect Torn API v2 key"
+              aria-label="Connect Torn API key"
             >
               <div className="space-y-1">
                 <label htmlFor={apiKeyInputId} className="block font-[var(--theme-font-display)] text-lg font-bold text-base-content">
                   Connect with Your Torn API Key
                 </label>
                 <p className="news-deck">
-                  Needs a Limited Access key with faction API access to load wars, members, hits, assists, and revives.{' '}
+                  Needs a Limited Access key with faction access to load wars, members, hits, assists, and revives.{' '}
                   <a
                     href={buildTornScopedApiKeyUrl()}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="underline font-medium text-base-content hover:text-primary"
                   >
-                    Create a pre-scoped Torn API key &rarr;
+                    Create a ready-made Torn API key &rarr;
                   </a>
                 </p>
               </div>
@@ -1839,7 +1839,7 @@ export function WarLedgerApp({
                   role="note"
                   className="news-clipping border-warning text-xs text-base-content"
                 >
-                  <strong>Shared-device warning:</strong> Storing your key in localStorage keeps it across browser restarts until you click <em>Forget Key</em>. Leave this unchecked on shared or public computers to keep the key in sessionStorage only.
+                  <strong>Shared computer warning:</strong> Remembering your key keeps it saved in this browser even after you close the window until you click <em>Forget Key</em>. Leave this unchecked on shared or public computers so it clears as soon as you close the tab.
                 </div>
               )}
 
@@ -1870,7 +1870,7 @@ export function WarLedgerApp({
                   Open a Saved War File (Offline)
                 </h3>
                 <p className="news-deck">
-                  Load a saved <code className="ledger-num text-xs">.json</code> war report right in your browser — no API key needed. View stats, copy Discord summaries or CSVs, and calculate payouts offline.
+                  Open a saved war backup file right in your browser — no API key needed. View stats, copy Discord summaries or spreadsheets, and work out payouts offline.
                 </p>
               </div>
 
@@ -2086,7 +2086,7 @@ export function WarLedgerApp({
                   role="note"
                   className="news-clipping text-xs theme-text-muted"
                 >
-                  Viewing an offline JSON snapshot. Exports, Discord Dispatch, and Local Payouts are fully interactive; connect with your Torn API key to re-fetch raw rows for live scoring rule recalculation.
+                  Viewing a saved war backup. Exports, Discord copy, and payout math all work; connect your Torn API key to reload full fight logs if you want to change scoring rules live.
                 </div>
               )}
 
@@ -2519,7 +2519,7 @@ export function WarLedgerApp({
                 <div className="war-disclosure-body space-y-4">
                   {isSnapshotSource && (
                     <p className="news-clipping text-xs theme-text-muted">
-                      Snapshot mode: rule changes here are saved with future exports, while live score recalculation requires raw war rows fetched from Torn API v2.
+                      Saved backup mode: rule changes are saved with future exports. Connect your Torn API key to reload the full fight log for live score updates.
                     </p>
                   )}
                   <ScoringRulesPanel

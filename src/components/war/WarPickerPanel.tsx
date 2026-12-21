@@ -195,7 +195,7 @@ export function WarPickerPanel({
           <div>
             <h2 className="text-lg font-bold text-base-content">Pick a Ranked War or Date Range</h2>
             <p className="text-xs text-base-content/70">
-              Pick a ranked war or fetch any custom TCT (UTC) attack window directly from Torn API v2.
+              Pick a Ranked War or choose any custom Torn time (TCT) date range.
             </p>
           </div>
 
@@ -242,7 +242,7 @@ export function WarPickerPanel({
                 <span>
                   {progress
                     ? `${progress.phase === 'attacks' ? 'Attacks' : progress.phase === 'chains' ? 'Chains' : 'Revives'} · Page ${progress.page} · ${progress.rowsFetched.toLocaleString()} rows`
-                    : 'Fetching war data from Torn API v2…'}
+                    : 'Loading war data from Torn…'}
                 </span>
               </div>
               {progress?.message && (

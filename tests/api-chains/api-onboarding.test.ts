@@ -89,10 +89,10 @@ test('ApiKeyConnectForm guards against pre-hydration GET leaks, disables Remembe
   // Remember checkbox is disabled when no key is entered
   assert.match(emptyHtml, /<input[^>]*type="checkbox"[^>]*disabled=""/i);
 
-  // Scoped key creation helper link and client-only privacy notice
+  // Key creation helper link and plain-English privacy notice
   assert.ok(emptyHtml.includes('preferences.php#tab=api?step=addNewKey'));
-  assert.match(emptyHtml, /Client-only privacy/i);
-  assert.match(emptyHtml, /Authorization/i);
+  assert.match(emptyHtml, /Your key stays private/i);
+  assert.match(emptyHtml, /never sent to any other server/i);
 
   // When a key is entered and saved to sessionStorage, checkbox is enabled and status is "Session only"
   const enteredHtml = renderToStaticMarkup(
@@ -121,7 +121,7 @@ test('ApiKeyConnectForm guards against pre-hydration GET leaks, disables Remembe
     }),
   );
   assert.ok(deviceHtml.includes('Remembered on device'));
-  assert.match(deviceHtml, /Shared-device warning/i);
+  assert.match(deviceHtml, /Shared computer warning/i);
 });
 
 test('ApiKeyConnectForm renders an actionable inline Torn scoped-key CTA on missing permission error (code 7)', () => {

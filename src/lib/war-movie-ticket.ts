@@ -132,7 +132,7 @@ async function renderCinemaTicketCanvas(
     throw new Error('Could not acquire 2D canvas context for cinema ticket.');
   }
 
-  const { reel, qrUrl, qrIsSampled, qrHitCount, qrVersion, fullLinkIsHighlights, forPdf } = input;
+  const { reel, qrUrl, qrIsSampled, qrHitCount, fullLinkIsHighlights, forPdf } = input;
   const pad = 20;
   const tx = pad;
   const ty = pad;
@@ -306,13 +306,12 @@ async function renderCinemaTicketCanvas(
   ctx.drawImage(qrCanvas, qrX, qrY, logicalQrSize, logicalQrSize);
   ctx.imageSmoothingEnabled = prevSmooth;
 
-  // Stub edition footer
+  // Stub edition footer (plain English, no technical QR version jargon)
   ctx.font = '600 11px "IBM Plex Mono", ui-monospace, monospace';
   ctx.fillStyle = TICKET_COLORS.mutedInk;
-  const verSuffix = qrVersion ? ` · QR V${qrVersion}` : '';
   const stubNote = qrIsSampled
-    ? `QR: ${qrHitCount}/${reel.totalWarHits} HITS${verSuffix}`
-    : `FULL REEL (${reel.totalWarHits} HITS)${verSuffix}`;
+    ? `HIGHLIGHTS (${qrHitCount.toLocaleString('en-US')}/${reel.totalWarHits.toLocaleString('en-US')} HITS)`
+    : `FULL WAR (${reel.totalWarHits.toLocaleString('en-US')} HITS)`;
   ctx.fillText(stubNote, stubCenterX, ty + th - 30);
 
   ctx.restore();

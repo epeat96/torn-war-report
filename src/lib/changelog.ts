@@ -51,176 +51,203 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
-    version: '0.3.3',
+    version: '0.3.4',
     date: '2026-12-21',
-    headline: 'Clickable Cinema Ticket PDFs & Max-Compression M3 QR Alphanumeric Sharing',
+    headline: 'Watch War Movie Highlights Right in the Theater & Simpler Language Across Every Page',
     summary:
-      'Upgraded War Movie sharing to a maximum-compression M3 codec using Base41 QR Alphanumeric mode—quadrupling full-hit QR capacity up to 1,200+ hits in a single Version 40-L QR—and added downloadable clickable Cinema Ticket PDFs with zero size limit.',
+      'Switch between Full War and Highlights right inside the War Movie player, see clear hit-count limits for QR tickets and links, and enjoy simpler, easier-to-read English across the whole site.',
     entries: [
       {
         category: 'new',
-        title: 'Clickable Cinema Ticket PDF export with 100% full-reel link embedded',
+        title: 'Full War & Highlights switch inside the War Movie theater',
         summary:
-          'Added a zero-dependency client-side PDF press that exports a high-resolution (2160×880) vintage Bijou Cinema Ticket PDF with both a razor-sharp scannable QR stub and a full-ticket clickable hyperlink pointing to the complete 100%-hits #data war movie URL—even for enormous multi-thousand-hit wars.',
+          'You can now switch between watching the Full War or just the Highlights right in the player—great for big 600+ hit wars where Highlights spotlights the opening blow, big chain milestones, broken chains, lead swings, top hits, and the exact final score.',
+      },
+      {
+        category: 'new',
+        title: 'Clear hit & fighter guide for QR tickets, PDFs, and videos',
+        summary:
+          'Added a plain-English guide inside the War Movie tab explaining when Highlights is recommended for watching (~600+ hits), when QR codes hold the full war (~1,000–1,200 hits), when clickable PDF tickets hold the full war (~7,000–8,000 hits), and when saving an .mp4 video is best.',
       },
       {
         category: 'updated',
-        title: 'M3 max-compression codec, Base41 QR Alphanumeric & Highlights Only toggle',
+        title: 'Simpler, everyday English across every page',
         summary:
-          'Split fighter dictionaries per faction, added auto-selected Move-To-Front (MTF) coding, milestone-only chain storage, 4-tier adaptive lossless-hit-count precision, and URL-safe Base41 multi-segment QR Alphanumeric encoding (5.5 bits/char) so full wars up to ~1,200 hits fit inside a single QR code—plus an always-available Highlights Only toggle that curates chain milestones, broken chains, lead swings, and big retaliations for fast-scanning QRs and massive Diamond slugfests.',
+          'Removed unnecessary developer jargon from the War Report, Armory, War Movie, Privacy settings, Donate, Thank You, and What\'s New pages so every button and note is clear and easy to understand.',
+      },
+    ],
+  },
+  {
+    version: '0.3.3',
+    date: '2026-12-21',
+    headline: 'Clickable Cinema Ticket PDFs & Much Bigger War Movie QR Capacity',
+    summary:
+      'Download a vintage Cinema Ticket PDF that opens the full war movie when clicked, and fit up to 4× more war hits inside a single scannable QR code.',
+    entries: [
+      {
+        category: 'new',
+        title: 'Clickable Cinema Ticket PDF download',
+        summary:
+          'Export a crisp vintage Bijou Cinema Ticket as a PDF file with a scannable QR stub and a clickable full-war link built right in—so anyone can click the ticket to watch the movie with no API key.',
+      },
+      {
+        category: 'updated',
+        title: 'Smaller share links, bigger QR codes & Highlights Only option',
+        summary:
+          'Shrank war movie links dramatically so full wars up to about 1,200 hits fit inside a single QR code, and added a Highlights Only option for faster-scanning QR codes on huge wars.',
       },
     ],
   },
   {
     version: '0.3.2',
     date: '2026-12-21',
-    headline: 'Vintage Cinema Ticket QR Codes & v2 Columnar Binary #data Compression',
+    headline: 'Vintage Cinema Ticket QR Codes & Smaller Share Links',
     summary:
-      'Redesigned War Movie QR sharing as a downloadable 1920s Bijou Cinema admission ticket and replaced JSON payload encoding with a deduplicated columnar binary varint codec that shrinks #data links and fits far more hits into every QR code.',
+      'Redesigned War Movie QR sharing as a classic 1920s cinema ticket with the war title, score, and winner stamp, and made share links much shorter.',
     entries: [
       {
-        category: 'updated',
-        title: 'Deduplicated v2 columnar binary varint #data codec (m2.)',
+        category: 'new',
+        title: 'Vintage 1920s Cinema Ticket design & PNG download',
         summary:
-          'Replaced the JSON-of-arrays payload with a frequency-sorted fighter dictionary, Structure-of-Arrays binary varint columns, 1-byte hit flags, sparse chain milestones, and deflate-raw compression—powering both shareable #data URLs and QR codes with significantly shorter links while keeping full backwards compatibility with v1 links.',
+          'Styled the War Movie QR panel as a notched sepia cinema ticket showing both factions, Ranked War ID, date, final score, hit count, winner stamp, and QR stub—ready to save as a PNG image.',
       },
       {
-        category: 'new',
-        title: 'Vintage 1920s Cinema Admission Ticket QR display & PNG export',
+        category: 'updated',
+        title: 'Much shorter War Movie share links',
         summary:
-          'Styled the War Movie QR panel as a notched sepia admission ticket displaying the matchup title, Ranked War ID, date, final score, hit count, pressed crimson winner stamp, perforated tear-stub, and scannable QR code—with one-click high-resolution Cinema Ticket PNG download.',
+          'Packed war movie data more tightly so share links are shorter and fit far more hits into every QR code, while older links keep working.',
       },
     ],
   },
   {
     version: '0.3.1',
     date: '2026-12-21',
-    headline: 'Shareable War Movie #data Links & Scannable QR Tickets',
+    headline: 'Shareable War Movie Links & Scannable QR Codes',
     summary:
-      'Encode any Ranked War movie directly into a compressed #data URL fragment and scannable QR code so anyone can watch the sepia newsreel in their browser with zero API key.',
+      'Share any Ranked War movie as a link or QR code so anyone can watch the sepia war movie in their browser without needing a Torn API key.',
     entries: [
       {
         category: 'new',
-        title: 'Compressed #data War Movie URLs and QR Code Cinema Tickets',
+        title: 'Shareable War Movie links and QR codes',
         summary:
-          'Added a Share / QR Code ticket panel inside the War Movie player that compresses the war reel with deflate-raw into a #data URL fragment, renders a scannable high-contrast sepia QR code (with PNG download), and automatically distills massive multi-thousand-hit wars into a QR-safe highlights edition while preserving 100% of hits in the full share link.',
+          'Added a Share / QR Code panel inside the War Movie player so you can copy a link or share a QR code for your war. Huge wars automatically pick the biggest highlights for the QR code.',
       },
       {
         category: 'new',
-        title: 'Standalone Shared War Movie playback without an API key',
+        title: 'Watch shared War Movies with no API key',
         summary:
-          'Opening any #data=... link or scanning a War Movie QR code immediately launches the silent sepia theater directly in the browser—complete with projector & ragtime audio, fullscreen mode, and 1080p MP4 export.',
+          'Opening any shared War Movie link or scanning its QR code launches the silent sepia theater right in your browser—complete with projector and ragtime sound, fullscreen mode, and .mp4 video download.',
       },
     ],
   },
   {
     version: '0.3.0',
     date: '2026-12-21',
-    headline: 'Silent Sepia War Movie, Dual-Mode Payouts & Faction Armory',
+    headline: 'Silent Sepia War Movie, New Payout Tools & Faction Armory',
     summary:
-      'Turns any Ranked War into a playable 1920s silent sepia newsreel with 1080p MP4 export, launches the Faction Armory Manager, overhauls payouts with Percentage & Flat Rate modes, and introduces tabbed war navigation.',
+      'Turns any Ranked War into a playable 1920s silent sepia movie with 1080p .mp4 download, adds the Faction Armory page, upgrades War Payouts with Percentage & Flat Rate modes, and organizes war reports into clean tabs.',
     entries: [
       {
         category: 'new',
-        title: 'War Movie — Silent Sepia Newsreel with Tug-of-War & 1080p MP4 Export',
+        title: 'War Movie — Silent Sepia Newsreel with 1080p .mp4 Download',
         summary:
-          'Added a new War Movie tab that replays every Ranked War hit chronologically in vintage sepia cinema style with animated attacker/defender icons, a live Tug-of-War score rope, randomized silent-film intertitle cards, open-license Super-8 projector & 1916 Scott Joplin ragtime audio, fullscreen theater mode, and client-only 1080p HD .mp4/.webm recording.',
+          'Added a War Movie tab that replays your Ranked War hit by hit in 1920s sepia style with animated fighters, a live Tug-of-War score rope, silent-film title cards, projector and 1916 ragtime piano audio, fullscreen mode, and 1080p .mp4 video saving.',
       },
       {
         category: 'new',
-        title: 'Faction Armory Manager (/armory) and categorized Excel (.xlsx) export',
+        title: 'Faction Armory page and Excel (.xlsx) export',
         summary:
-          'Added /armory to inspect categorized faction armory inventory, loan status, total armory worth, and faction/member balances, with one-click multi-sheet .xlsx workbook exports.',
+          'Added /armory to browse faction weapons, armor, drugs, boosters, medical items, loans, total armory worth, and member balances, with one-click Excel workbook downloads.',
       },
       {
         category: 'new',
-        title: 'Dual-mode Payout Calculator (Percentage & Flat Rate), Vault links & snapshot sharing',
+        title: 'Upgraded War Payout Calculator, Vault Pay Links & Read-Only Sharing',
         summary:
-          'Replaced the legacy share-tier payout flow with a Gross − Expenses = Net engine supporting Percentage Weights and Flat Rates, decimal-threshold bonus/penalty rules, named presets, sticky allocation bar, 8 per-war achievements, Torn Faction Vault single/bulk links, 5-sheet .xlsx exports, and client-only #share= read-only snapshots.',
+          'Added Percentage and Flat Rate payout modes, Gross minus Expenses math, custom bonus and penalty rules, saved presets, a sticky budget bar, 8 war awards, Torn Faction Vault pay links, Excel exports, and read-only share links.',
       },
       {
         category: 'new',
-        title: 'Tabbed War Report navigation, direct War ID lookup, Chain Picker & TCT payout cutoff',
+        title: 'Tabbed War Report, War ID lookup, Chain Picker & TCT cutoff',
         summary:
-          'Replaced the long vertical war report scroll with 6 accessible WAI-ARIA tabs, added direct Ranked War ID (rankID) lookup, progressive chain report loading with per-chain retry, outside-hit chain selection, DD/MM/YYYY TCT payout cutoff, and consolidated Included Contributions filters.',
+          'Replaced the long scroll with 6 neat tabs, added direct Ranked War ID lookup, step-by-step chain loading with retry buttons, outside-hit chain selection, a TCT payout cutoff date, and simple contribution filters.',
       },
       {
         category: 'updated',
-        title: 'Authentic newspaper spreads, WCAG AA control contrast & 3-mode theme',
+        title: 'Newspaper styling, clearer buttons & Dark / Light / System themes',
         summary:
-          'Redesigned What\'s New, Support the Press, and Thank You as multi-column broadsheet newspaper spreads with drop caps and tear-out coupons, fixed checkbox/button contrast across Noir and Newsprint themes, and added Dark / Light / System appearance switching.',
+          'Redesigned What\'s New, Support the Press, and Thank You to look like real newspaper pages, made checkboxes and buttons easier to see, and added Dark, Light, and System theme switching.',
       },
       {
         category: 'fixed',
-        title: 'Armory API v1 selection routing and single-faction cleanup',
+        title: 'Fixed Armory loading error and simplified single-faction screens',
         summary:
-          'Routed faction armory item selections through Torn API v1 header authentication to prevent error 22 responses, and stripped remaining multi-faction family, alliance-cut, shares, and role-threshold fields.',
+          'Fixed a Torn API error when loading faction armory items, and removed old multi-faction family, alliance-cut, shares, and role-threshold fields.',
       },
     ],
   },
   {
     version: '0.2.0',
     date: '2026-12-20',
-    headline: 'Community Patronage, Release Notes & Pressroom Polish',
+    headline: 'Support the Press, What\'s New & Top Patrons Honor Roll',
     summary:
-      'Introduces a built-in What\'s New changelog with once-per-version update notices, alongside dedicated community patronage and top donator recognition pages.',
+      'Adds a built-in What\'s New page with a quiet update banner, plus Support the Press and Top Donators Thank You pages.',
     entries: [
       {
         category: 'new',
-        title: "What's New changelog and once-per-version release notice",
+        title: "What's New page and once-per-update banner",
         summary:
-          'Added /whats-new to track features, updates, fixes, and migrations chronologically, paired with a quiet dismissible notice shown once per version.',
+          'Added /whats-new to keep track of every new feature, update, and bug fix, paired with a quiet notice that shows once per update.',
       },
       {
         category: 'new',
         title: 'Support the Press (/donate) and Top Donators Honor Roll (/thank-you)',
         summary:
-          'Added a broadsheet patronage notice inviting players to support free, client-only development with Xanax sent to Epeat [3633222], plus a ranked Thank You honor roll.',
+          'Added a support page inviting players to tip Xanax to Epeat [3633222] to keep the site free, plus a ranked Thank You honor roll.',
       },
       {
         category: 'updated',
-        title: 'Monochrome broadsheet themes and Phosphor ink-stamp icons',
+        title: 'Dark Noir and Light Newsprint themes',
         summary:
-          'Refined Noir dark and Aged Newsprint light editions with UnifrakturMaguntia masthead display type, tabular IBM Plex Mono ledgers, and crisp MIT-licensed Phosphor icons.',
+          'Polished both Dark Noir and Light Newsprint editions with newspaper headlines, clean number columns, and crisp ink icons.',
       },
     ],
   },
   {
     version: '0.1.0',
     date: '2026-12-20',
-    headline: 'The Torn Pages Launch: Direct Browser Ranked War Dispatch',
+    headline: 'The Torn Pages Launch: Ranked War Reports Right in Your Browser',
     summary:
-      'First public release of The Torn Pages — a 100% static, browser-only Ranked War report, verified assist ledger, and faction payout calculator for any Torn faction.',
+      'First public release of The Torn Pages — a free Ranked War report, assist tracker, and payout calculator that runs straight in your browser for any Torn faction.',
     entries: [
       {
         category: 'new',
-        title: 'Direct Torn API v2 browser client and Ranked War picker',
+        title: 'Direct Torn connection and Ranked War picker',
         summary:
-          'Connect directly from your browser to Torn API v2 with zero backend servers, automatically discover recent or live faction Ranked Wars, and generate full war ledgers.',
+          'Connect straight from your browser to Torn with no outside servers, find recent or live Ranked Wars automatically, and build full war reports.',
       },
       {
         category: 'new',
-        title: 'Verified assists, custom scoring weights, Discord dispatch & CSV export',
+        title: 'Verified assists, custom scoring rules, Discord copy & CSV export',
         summary:
-          'Separate verified assists from unverified ones, tune point weights live, inspect score deviation and loss charts, copy formatted Discord war dispatches, and export detailed CSV breakdowns.',
+          'Separate verified assists from unverified ones, adjust point weights live, view war charts, copy ready-to-post Discord summaries, and download CSV spreadsheets.',
       },
       {
         category: 'new',
-        title: 'Local treasury payout calculator, opt-in IndexedDB & JSON snapshots',
+        title: 'War payout calculator, optional browser saving & backup files',
         summary:
-          'Calculate custom faction payout cuts locally, keep API keys in session storage by default, opt into browser war caching, and share portable JSON war snapshots.',
+          'Work out faction war payouts locally, keep your API key cleared on tab close by default, optionally save wars in your browser, and save or open war backup files.',
       },
       {
         category: 'fixed',
-        title: 'Torn revivesFull faction ID shape and roster name attribution',
+        title: 'Accurate revive counting for both factions',
         summary:
-          'Handled nested faction ID fields from Torn API v2 revive logs and cross-referenced faction rosters so offensive and defensive revives attribute accurately.',
+          'Matched revive logs against faction member lists so friendly and enemy revives are counted for the right side.',
       },
       {
         category: 'migration',
-        title: 'Fully static client-only Astro + React architecture',
+        title: 'Runs 100% inside your browser with no outside servers',
         summary:
-          'Removed server-side API key storage and databases so every faction can run war reports privately from a static build with zero external infrastructure.',
+          'Removed all backend servers and databases so every faction can run war reports privately right in their own browser.',
       },
     ],
   },
