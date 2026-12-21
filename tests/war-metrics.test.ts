@@ -13,6 +13,11 @@ import {
   type RawAttack,
 } from '../src/lib/warMetrics';
 import { ACCOLADES, assignAccolades } from '../src/lib/accolades';
+import {
+  buildOutsideHitFilter,
+  type WarTimeWindow,
+} from '../src/lib/chain-selection';
+import type { FactionChainSummary } from '../src/lib/torn-client';
 import { flattenAttackToDrizzle, flattenReviveToDrizzle } from '../src/lib/import-mappers';
 
 const attack = (
@@ -494,4 +499,180 @@ test('revivesFull compact shape (faction_id without names) classifies revives an
   assert.equal(report.revives.members[0].offensive, 1);
   assert.equal(report.attacks.members[0].defensiveRevives, 1);
   assert.equal(report.attacks.members[0].offensiveRevives, 1);
+});
+
+test('boundary-crossing chains exclude hits outside war bounds and solo/<10 chains stay excluded in completed-chain mode', () => {
+  const warWindow: WarTimeWindow = { start: 1000, end: 2000 };
+  const chains: FactionChainSummary[] = [
+    // Chain crosses war start (900..1200), 25 hits
+    { id: 1, chain: 25, respect: 120, start: 900, end: 1200 },
+    // Failed chain attempt (<10 hits) inside war (1300..1400)
+    { id: 2, chain: 5, respect: 12, start: 1300, end: 1400 },
+    // Chain crosses war end (1900..2200), 50 hits
+    { id: 3, chain: 50, respect: 250, start: 1900, end: 2200 },
+  ];
+
+  const rows: RawAttack[] = [
+    // Pre-war hit in boundary-crossing chain #1 -> MUST be excluded from official war totals
+    attack(1, 5, 1, 'Hospitalized', 1, { started: 940, ended: 950, defender_faction_id: 999, respect_gain: 3 }),
+    // In-war hit in boundary-crossing chain #1 -> valid outside
+    attack(2, 12, 1, 'Hospitalized', 1, { started: 1090, ended: 1100, defender_faction_id: 999, respect_gain: 3.5 }),
+    // In-war hit in failed <10 chain #2 -> invalid_outside in chains-10-plus mode
+    attack(3, 4, 1, 'Hospitalized', 1, { started: 1340, ended: 1350, defender_faction_id: 999, respect_gain: 2.0 }),
+    // Solo non-chain outside hit inside war -> invalid_outside in chains-10-plus mode
+    attack(4, 0, 1, 'Mugged', 1, { started: 1500, ended: 1505, defender_faction_id: 999, respect_gain: 1.5 }),
+    // Official war hit inside war
+    attack(5, 15, 2, 'Hospitalized', 1, { started: 1600, ended: 1605, defender_faction_id: 43, respect_gain: 5.5 }),
+    // In-war hit in boundary-crossing chain #3 -> valid outside
+    attack(6, 20, 1, 'Attacked', 1, { started: 1940, ended: 1950, defender_faction_id: 999, respect_gain: 4.0 }),
+    // Post-war hit in boundary-crossing chain #3 -> MUST be excluded from official war totals
+    attack(7, 25, 1, 'Hospitalized', 1, { started: 2050, ended: 2060, defender_faction_id: 999, respect_gain: 20 }),
+  ];
+
+  const chains10PlusFilter = buildOutsideHitFilter(
+    { viewMode: 'simple', simpleMode: 'chains-10-plus', selectedChainIds: {} },
+    chains,
+    warWindow,
+  );
+  const report10Plus = buildWarMetrics(rows, [], 42, new Map([[1, 'Member']]), new Map(), {
+    outsideHitFilter: chains10PlusFilter,
+  });
+
+  // Only attacks 2, 3, 4, 5, 6 are inside [1000, 2000]; attacks 1 & 7 outside war bounds are excluded completely
+  assert.equal(report10Plus.attacks.total, 5);
+  assert.equal(report10Plus.attacks.inside, 1);
+  assert.equal(report10Plus.attacks.validOutside, 2, 'only hits in completed 10+ chains within war bounds count');
+  assert.equal(report10Plus.attacks.invalidOutside, 2, 'failed <10 chain and solo hit excluded');
+  const m = report10Plus.attacks.members[0];
+  assert.equal(m.warHits, 1);
+  assert.equal(m.outsideHits, 2);
+  assert.equal(m.warRespect, 5.5);
+  assert.equal(m.outsideRespect, 7.5);
+  assert.equal(m.totalRespect, 13);
+
+  // Fine-tune mode excluding chain #3 keeps only chain #1 outside hit
+  const fineTuneFilter = buildOutsideHitFilter(
+    { viewMode: 'fine-tune', simpleMode: 'chains-10-plus', selectedChainIds: { 1: true, 3: false } },
+    chains,
+    warWindow,
+  );
+  const fineTuneReport = buildWarMetrics(rows, [], 42, new Map([[1, 'Member']]), new Map(), {
+    outsideHitFilter: fineTuneFilter,
+  });
+  assert.equal(fineTuneReport.attacks.validOutside, 1);
+  assert.equal(fineTuneReport.attacks.members[0].outsideRespect, 3.5);
+
+  // All-outside mode includes solo and <10 hits unless excludeNonChainOutsideHits is toggled
+  const allOutsideFilter = buildOutsideHitFilter(
+    { viewMode: 'simple', simpleMode: 'all-outside', selectedChainIds: {} },
+    chains,
+    warWindow,
+  );
+  const allOutsideReport = buildWarMetrics(rows, [], 42, new Map([[1, 'Member']]), new Map(), {
+    outsideHitFilter: allOutsideFilter,
+  });
+  assert.equal(allOutsideReport.attacks.validOutside, 4);
+
+  const excludeNonChainReport = buildWarMetrics(rows, [], 42, new Map([[1, 'Member']]), new Map(), {
+    outsideHitFilter: allOutsideFilter,
+    contributions: { excludeNonChainOutsideHits: true },
+  });
+  assert.equal(excludeNonChainReport.attacks.validOutside, 3, 'solo chain=0 outside hit excluded');
+});
+
+test('payout cutoff excludes post-cutoff attacks and revives while preserving full-war reference counts', () => {
+  const rows: RawAttack[] = [
+    attack(1, 1, 2, 'Hospitalized', 1, { started: 1000, ended: 1010, defender_faction_id: 43, respect_gain: 4.0 }),
+    attack(2, 2, 2, 'Mugged', 1, { started: 1500, ended: 1510, defender_faction_id: 43, respect_gain: 3.5 }),
+    attack(3, 3, 2, 'Hospitalized', 1, { started: 2500, ended: 2510, defender_faction_id: 43, respect_gain: 6.0 }),
+  ];
+  const revives = [
+    flattenReviveToDrizzle({
+      id: 10,
+      timestamp: 1200,
+      reviver: { id: 1, name: 'Member 1', faction: { id: 42 } },
+      target: { id: 2, name: 'Mate', faction: { id: 42 } },
+      success_chance: 90,
+      result: 'success',
+    }),
+    flattenReviveToDrizzle({
+      id: 11,
+      timestamp: 2600,
+      reviver: { id: 1, name: 'Member 1', faction: { id: 42 } },
+      target: { id: 2, name: 'Mate', faction: { id: 42 } },
+      success_chance: 90,
+      result: 'success',
+    }),
+  ];
+
+  const report = buildWarMetrics(rows, revives, 42, new Map([[1, 'Member']]), new Map(), {
+    payoutCutoffTs: 2000,
+  });
+
+  // Filtered payout metrics reflect only <= 2000
+  assert.equal(report.attacks.inside, 2);
+  assert.equal(report.revives.total, 1);
+  assert.equal(report.attacks.members[0].hospitalizations, 1);
+  assert.equal(report.attacks.members[0].mugs, 1);
+  assert.equal(report.attacks.members[0].warRespect, 7.5);
+
+  // Full-war reference preserves pre-cutoff totals
+  assert.ok(report.meta.fullWarReference);
+  assert.equal(report.meta.fullWarReference.totalAttacks, 3);
+  assert.equal(report.meta.fullWarReference.insideAttacks, 3);
+  assert.equal(report.meta.fullWarReference.totalRevives, 2);
+  assert.equal(report.meta.fullWarReference.totalRespect, 13.5);
+  assert.equal(report.meta.fullWarReference.excludedAfterCutoffAttacks, 1);
+  assert.equal(report.meta.fullWarReference.excludedAfterCutoffRevives, 1);
+  assert.equal(report.meta.fullWarReference.payoutCutoffTs, 2000);
+});
+
+test('respect attribution, contribution exclusion toggles, and member exclusions adjust metrics and faction mean accurately', () => {
+  const rows: RawAttack[] = [
+    // Member 1: regular war hosp (5.25 respect), war chain-bonus hit at chain=10 (10 respect), valid outside mug (2.5 respect)
+    attack(1, 9, 2, 'Hospitalized', 1, { started: 100, ended: 105, defender_faction_id: 43, respect_gain: 5.25 }),
+    attack(2, 10, 2, 'Hospitalized', 1, { started: 110, ended: 115, defender_faction_id: 43, respect_gain: 10.0 }),
+    attack(3, 11, 1, 'Mugged', 1, { started: 120, ended: 125, defender_faction_id: 999, respect_gain: 2.5 }),
+    // Non-war assist & non-war loss by Member 1
+    attack(4, 0, 1, 'Assist', 1, { started: 130, ended: 135, defender_faction_id: 999, respect_gain: 0 }),
+    attack(5, 0, 1, 'Lost', 1, { started: 140, ended: 145, defender_faction_id: 999, respect_gain: 0 }),
+    // Member 2 (alt to be excluded): 1 war hit
+    attack(6, 12, 2, 'Hospitalized', 2, { started: 150, ended: 155, defender_faction_id: 43, respect_gain: 4.0 }),
+  ];
+
+  const roles = new Map([[1, 'Officer'], [2, 'Alt']]);
+
+  // Baseline with all respect included
+  const baseline = buildWarMetrics(rows, [], 42, roles);
+  const m1Base = baseline.attacks.members.find((m) => m.attackerId === 1)!;
+  assert.equal(m1Base.warRespect, 5.25);
+  assert.equal(m1Base.chainBonusRespect, 10);
+  assert.equal(m1Base.outsideRespect, 2.5);
+  assert.equal(m1Base.totalRespect, 17.75);
+  assert.equal(m1Base.hospitalizations, 2);
+  assert.equal(m1Base.mugs, 1);
+  assert.equal(m1Base.invalidOutside, 2);
+  assert.equal(baseline.attacks.members.length, 2);
+
+  // Exclude chain bonus respect, outside respect, non-war assists/losses, and alt member #2
+  const filtered = buildWarMetrics(rows, [], 42, roles, new Map(), {
+    contributions: {
+      excludeChainBonusRespect: true,
+      excludeOutsideRespect: true,
+      excludeNonWarAssists: true,
+      excludeNonWarLosses: true,
+      excludedMemberIds: [2],
+    },
+  });
+
+  assert.equal(filtered.attacks.members.length, 1);
+  assert.equal(filtered.meta.fullWarReference?.excludedMemberCount, 1);
+  const m1Filtered = filtered.attacks.members[0];
+  assert.equal(m1Filtered.attackerId, 1);
+  assert.equal(m1Filtered.warRespect, 5.25);
+  assert.equal(m1Filtered.chainBonusRespect, 0);
+  assert.equal(m1Filtered.outsideRespect, 0);
+  assert.equal(m1Filtered.totalRespect, 5.25);
+  assert.equal(m1Filtered.invalidOutside, 0, 'non-war assist and non-war loss excluded');
+  assert.equal(filtered.meta.factionMeanValidScore, m1Filtered.validScore, 'excluded member removed from mean denominator');
 });

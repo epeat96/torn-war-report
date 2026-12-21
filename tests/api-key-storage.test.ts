@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  API_KEY_CHANGE_EVENT,
   API_KEY_STORAGE_KEY,
   forgetApiKey,
+  getApiKeyStatusLabel,
   loadStoredApiKey,
   saveApiKey,
+  subscribeApiKeyChange,
   type ApiKeyStorageEnv,
+  type StoredApiKeyResult,
 } from '../src/lib/api-key-storage';
 import { STORAGE_CONSENT_KEY, type StorageLike } from '../src/lib/local-db';
 
@@ -120,4 +124,58 @@ test('storage SecurityError / unavailability is handled cleanly without throwing
   assert.deepEqual(loadStoredApiKey(env), { apiKey: null, mode: null });
   assert.deepEqual(saveApiKey('MY_KEY', false, env), { apiKey: 'MY_KEY', mode: null });
   assert.doesNotThrow(() => forgetApiKey(env));
+});
+
+test('getApiKeyStatusLabel returns explicit unambiguous labels and never "Local Only"', () => {
+  assert.equal(getApiKeyStatusLabel(null), 'No key saved');
+  assert.equal(getApiKeyStatusLabel(undefined), 'No key saved');
+  assert.equal(getApiKeyStatusLabel({ apiKey: null, mode: null }), 'No key saved');
+  assert.equal(getApiKeyStatusLabel({ apiKey: 'MEM', mode: null }), 'No key saved');
+  assert.equal(getApiKeyStatusLabel({ apiKey: 'SES', mode: 'session' }), 'Session only');
+  assert.equal(getApiKeyStatusLabel('session'), 'Session only');
+  assert.equal(getApiKeyStatusLabel({ apiKey: 'DEV', mode: 'device' }), 'Remembered on device');
+  assert.equal(getApiKeyStatusLabel('device'), 'Remembered on device');
+});
+
+test('saveApiKey and forgetApiKey broadcast torn-pages:api-key-change across routes and subscribeApiKeyChange listens to custom and storage events', () => {
+  const sessionStorage = createMemoryStorage();
+  const localStorage = createMemoryStorage();
+  const eventTarget = new EventTarget();
+  const env: ApiKeyStorageEnv = { sessionStorage, localStorage, eventTarget };
+
+  const observed: StoredApiKeyResult[] = [];
+  let rawEventName = '';
+  eventTarget.addEventListener(API_KEY_CHANGE_EVENT, (ev) => {
+    rawEventName = ev.type;
+  });
+
+  const unsubscribe = subscribeApiKeyChange((state) => {
+    observed.push(state);
+  }, env);
+
+  saveApiKey('CROSS_ROUTE_KEY', false, env);
+  assert.equal(rawEventName, 'torn-pages:api-key-change');
+  saveApiKey('CROSS_ROUTE_KEY', true, env);
+  forgetApiKey(env);
+
+  // Cross-tab storage event for the API key triggers listener
+  localStorage.setItem(API_KEY_STORAGE_KEY, 'OTHER_TAB_KEY');
+  const storageEvt = new Event('storage') as Event & { key?: string | null };
+  storageEvt.key = API_KEY_STORAGE_KEY;
+  eventTarget.dispatchEvent(storageEvt);
+
+  // Unrelated storage key does not trigger listener
+  const unrelatedEvt = new Event('storage') as Event & { key?: string | null };
+  unrelatedEvt.key = 'other-app:key';
+  eventTarget.dispatchEvent(unrelatedEvt);
+
+  unsubscribe();
+  saveApiKey('AFTER_UNSUB', false, env);
+
+  assert.deepEqual(observed, [
+    { apiKey: 'CROSS_ROUTE_KEY', mode: 'session' },
+    { apiKey: 'CROSS_ROUTE_KEY', mode: 'device' },
+    { apiKey: null, mode: null },
+    { apiKey: 'OTHER_TAB_KEY', mode: 'device' },
+  ]);
 });
