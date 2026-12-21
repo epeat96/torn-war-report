@@ -32,8 +32,6 @@ export function financialAcceptanceInput(calculation: import('./payout-calculati
     version,
     grossCash,
     expensesCash,
-    customCutBasisPoints,
-    customCutLabel,
     factionBasisPoints,
     preferredFactionBase,
   } = calculation;
@@ -42,15 +40,13 @@ export function financialAcceptanceInput(calculation: import('./payout-calculati
       version,
       grossCash,
       expensesCash,
-      customCutBasisPoints,
-      customCutLabel,
       factionBasisPoints,
       preferredFactionBase,
     },
     budget: calculation.budgetCash,
     remainder: calculation.remainderCash,
-    distribution: calculation.distribution.map(({ memberId, shares, enabled, receivesBonus, bonusCash, baseAmountOverrideCash }) => ({
-      memberId, shares, enabled, receivesBonus, bonusCash,
+    distribution: calculation.distribution.map(({ memberId, weight, enabled, receivesBonus, bonusCash, baseAmountOverrideCash }) => ({
+      memberId, weight, enabled, receivesBonus, bonusCash,
       ...(baseAmountOverrideCash !== undefined ? { baseAmountOverrideCash } : {}),
     })),
   };

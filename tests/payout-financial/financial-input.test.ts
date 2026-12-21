@@ -24,12 +24,12 @@ test('percentage input converts at most two decimal places to exact basis points
   }
 });
 
-test('financialAcceptanceInput serializes generic custom cut fields without legacy RA keys', () => {
+test('financialAcceptanceInput serializes single-faction financial fields without legacy alliance or share keys', () => {
   const breakdown = calculateFinancialPayout(
     55523,
-    [{ attackerId: 1, member: 'Adolin', effectiveShares: 1 }],
-    { version: 1, grossCash: 1000, expensesCash: 100, customCutBasisPoints: 500, customCutLabel: 'Alliance cut', factionBasisPoints: 1000 },
-    [{ memberId: 1, shares: 1, enabled: true, receivesBonus: false, bonusCash: 0 }],
+    [{ attackerId: 1, member: 'Adolin', validScore: 10 }],
+    { version: 1, grossCash: 1000, expensesCash: 100, factionBasisPoints: 1000 },
+    [{ memberId: 1, weight: 10, enabled: true, receivesBonus: false, bonusCash: 0 }],
     'gross',
   );
   const payload = inputs.financialAcceptanceInput(breakdown);
@@ -37,10 +37,13 @@ test('financialAcceptanceInput serializes generic custom cut fields without lega
     version: 1,
     grossCash: 1000,
     expensesCash: 100,
-    customCutBasisPoints: 500,
-    customCutLabel: 'Alliance cut',
     factionBasisPoints: 1000,
     preferredFactionBase: 'gross',
   });
   assert.equal('raBasisPoints' in payload.financial, false);
+  assert.equal('customCutBasisPoints' in payload.financial, false);
+  assert.equal('customCutLabel' in payload.financial, false);
+  assert.deepEqual(payload.distribution, [
+    { memberId: 1, weight: 10, enabled: true, receivesBonus: false, bonusCash: 0 },
+  ]);
 });

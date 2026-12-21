@@ -2,7 +2,7 @@
 
 A free, open-source, **client-only** Ranked War report and payout calculator for **any** [Torn](https://www.torn.com) faction.
 
-Extracted and stripped down from [rosharan-palanaeum](https://github.com/epeat96/rosharan-palanaeum) into a static site with **zero backend, zero database server, and zero API key storage on any third-party server**.
+Built as a 100% static single-faction web app with **zero backend, zero database server, and zero API key storage on any third-party server**.
 
 ## Features & Design Goals
 
@@ -14,7 +14,7 @@ Extracted and stripped down from [rosharan-palanaeum](https://github.com/epeat96
   - Hits received (including stealthed enemy war attacks)
   - Friendly (defensive) & enemy (offensive) revives via `/v2/faction/revivesFull`
   - War assists (separating verified assists from interrupted/outside assists)
-  - Defensive hospitalizations, share tiers, local payout calculator, charts, accolades, and CSV export
+  - Defensive hospitalizations, customizable scoring weights, local payout calculator, charts, accolades, Discord dispatch, and CSV export
 
 ## Tech Stack
 
@@ -42,11 +42,11 @@ src/
   components/war/                   Tables, charts, KPI tiles, financial breakdown UI
   components/ui/                    Shared icon primitives
   lib/
-    warMetrics.ts                   Attack, revive, loss & share-tier calculations
-    warConfig.ts                    Default scoring weights, tiers & rank floors
+    warMetrics.ts                   Attack, revive, loss & activity score calculations
+    warConfig.ts                    Default scoring weights & normalization
     import-mappers.ts               Torn API v2 attack & revive row mappers
     torn-pagination.ts              Safe Torn API cursor validation helpers
-    payout-calculation.ts           Ordered payout & share allocation math
+    payout-calculation.ts           Single-faction ordered payout & pool allocation math
     payout-financial-*.ts           Financial input & breakdown helpers
     csv-war-report.ts               CSV export builder
     accolades.ts                    Victory / defeat war accolades

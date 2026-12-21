@@ -227,9 +227,6 @@ function sampleReportRecord(overrides: Partial<SavedReportRecord> = {}): SavedRe
     scoringConfig: {
       version: 1,
       weights: { warWin: 1, verifiedAssist: 1, unverifiedAssist: 0, warLoss: 0, validOutside: 1, defensiveRevive: 1, offensiveRevive: 3, defensiveHosp: 1 },
-      tiers: [{ label: '1.0x', multiplier: 1, minDeviation: -0.25 }],
-      maxMultiplier: 2,
-      rankFloors: { Member: 0 },
     },
     updatedAt: 1700060000000,
     ...overrides,
@@ -341,9 +338,6 @@ test('setStorageConsent(true) persists flag, calls navigator.storage.persist bes
   const preset = {
     version: 1,
     weights: { warWin: 2, verifiedAssist: 1.5, unverifiedAssist: 0, warLoss: 0, validOutside: 1, defensiveRevive: 1, offensiveRevive: 3, defensiveHosp: 1 },
-    tiers: [{ label: '2.0x', multiplier: 2, minDeviation: 0.75 }],
-    maxMultiplier: 2,
-    rankFloors: { Officer: 0.5 },
   };
   assert.equal(await db.putScoringPreset(42, preset), true);
   const storedPreset = await db.getScoringPreset(42);

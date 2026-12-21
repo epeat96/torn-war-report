@@ -3,7 +3,6 @@ import {
   DEFAULT_SCORING_CONFIG,
   normalizeScoringConfig,
   type ScoringConfig,
-  type TierLabel,
 } from './warConfig';
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -67,9 +66,7 @@ export interface MemberAttackMetrics {
   defensiveRevives: number;
   offensiveRevives: number;
   validScore: number;
-  shareTier: TierLabel;
   deviationPct: number;
-  effectiveShares: number;
   losses: number;
   // Accolade Aggregations
   avgFairFight: number;
@@ -361,7 +358,7 @@ export function classifyRevives(revives: RawRevive[], ourFactionId: number): Cla
     }));
 }
 
-// ── Score & Share Math ───────────────────────────────────────────────────────
+// ── Score Math ───────────────────────────────────────────────────────────────
 
 /**
  * Computes a member's valid score using the provided ScoringConfig (or defaults).
@@ -398,56 +395,6 @@ export function computeValidScore(
     offensiveRevives * w.offensiveRevive +
     defensiveHosps * w.defensiveHosp
   );
-}
-
-/**
- * Determines share tier label from fractional deviation (e.g. 0.50 = +50%).
- * Evaluated top-down against the configured tiers.
- */
-export function computeShareTier(
-  deviation: number,
-  config: ScoringConfig = DEFAULT_SCORING_CONFIG,
-): TierLabel {
-  const tiers = config.tiers.length > 0 ? config.tiers : DEFAULT_SCORING_CONFIG.tiers;
-  const sorted = [...tiers].sort((a, b) => b.minDeviation - a.minDeviation);
-  const zeroTier = sorted[sorted.length - 1].label;
-  // -100% is zero score, not the positive-score lowest bracket.
-  if (deviation <= -1) return zeroTier;
-  for (const tier of sorted) {
-    if (deviation >= tier.minDeviation) {
-      return tier.label;
-    }
-  }
-  return zeroTier;
-}
-
-/**
- * Resolves a tier label (e.g. '1.5x') to its numeric multiplier, consulting
- * the provided ScoringConfig's tier table when available and honoring maxMultiplier.
- */
-export function tierToMultiplier(tier: TierLabel, config?: ScoringConfig): number {
-  if (config) {
-    const matched = config.tiers.find(rule => rule.label === tier);
-    if (matched) {
-      return Math.min(matched.multiplier, config.maxMultiplier);
-    }
-  }
-  const parsed = parseFloat(String(tier).replace('x', ''));
-  if (isNaN(parsed)) return 0;
-  return config ? Math.min(parsed, config.maxMultiplier) : parsed;
-}
-
-/**
- * Computes effective shares = max(min(tierMultiplier, maxMultiplier), rankFloor).
- */
-export function computeEffectiveShares(
-  tierMultiplier: number,
-  rank: string,
-  config: ScoringConfig = DEFAULT_SCORING_CONFIG,
-): number {
-  const cappedTier = Math.min(tierMultiplier, config.maxMultiplier);
-  const floor = config.rankFloors[rank] ?? 0;
-  return Math.max(cappedTier, floor);
 }
 
 // ── Orchestrator ─────────────────────────────────────────────────────────────
@@ -667,16 +614,6 @@ export function buildWarMetrics(
     const breakdown = attackBreakdownMap.get(id) ?? emptyBreakdown();
     const rank = memberRoles.get(id) ?? '';
     const deviation = factionMeanValidScore > 0 ? (score - factionMeanValidScore) / factionMeanValidScore : 0;
-    // Keep the chart's finite 0% convention for an all-zero war, but award no
-    // performance shares before applying each member's unconditional rank floor.
-    // Divide first: (score - mean) / mean can round an exact bracket down
-    // when the mean is fractional (for example 1 / 0.8 is exactly 125%).
-    const shareTier = computeShareTier(
-      factionMeanValidScore > 0 ? score / factionMeanValidScore - 1 : -1,
-      config,
-    );
-    const tierMultiplier = tierToMultiplier(shareTier, config);
-    const effectiveShares = computeEffectiveShares(tierMultiplier, rank, config);
 
     return {
       attackerId: id,
@@ -698,9 +635,7 @@ export function buildWarMetrics(
       defensiveRevives: p.defensiveRevives ?? 0,
       offensiveRevives: p.offensiveRevives ?? 0,
       validScore: score,
-      shareTier,
       deviationPct: Math.round(deviation * 1000) / 10,
-      effectiveShares,
       losses: lossesMap.get(id) ?? 0,
       // Accolade Aggregations
       avgFairFight: breakdown.ffCount > 0 ? breakdown.ffSum / breakdown.ffCount : 0,

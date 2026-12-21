@@ -29,7 +29,7 @@ import {
   type StoredScoringConfig,
 } from '../../lib/local-db';
 import type { PayoutRosterMember } from '../../lib/payout-calculation';
-import { familyFactionLabel, opponentFactionLabel } from '../../lib/report-faction';
+import { ourFactionLabel, opponentFactionLabel } from '../../lib/report-faction';
 import {
   createSnapshotBlob,
   parseReportSnapshot,
@@ -123,7 +123,8 @@ export interface ReportKpiSummary {
   invalidOutside: number;
   friendlyRevives: number;
   enemyRevives: number;
-  totalEffectiveShares: number;
+  activeMembers: number;
+  totalMembers: number;
   factionMeanValidScore: number;
 }
 
@@ -137,28 +138,12 @@ export const REPORT_SECTIONS = [
 
 export function toScoringConfig(
   stored?: StoredScoringConfig | ScoringConfig | null,
-  rosterPositions?: string[],
 ): ScoringConfig {
-  const base = createDefaultScoringConfig(rosterPositions);
-  if (!stored) return base;
+  if (!stored) return createDefaultScoringConfig();
 
   const partial: PartialScoringConfig = {
     version: 1,
     weights: stored.weights,
-    maxMultiplier: stored.maxMultiplier,
-    rankFloors: {
-      ...base.rankFloors,
-      ...(stored.rankFloors ?? {}),
-    },
-    ...(Array.isArray(stored.tiers) && stored.tiers.length > 0
-      ? {
-          tiers: stored.tiers.map(t => ({
-            label: t.label,
-            multiplier: typeof t.multiplier === 'number' && Number.isFinite(t.multiplier) ? t.multiplier : 0,
-            minDeviation: t.minDeviation,
-          })),
-        }
-      : {}),
   };
 
   return normalizeScoringConfig(partial);
@@ -210,7 +195,7 @@ export function summarizeReportKpis(report: ReportData): ReportKpiSummary {
   let invalidOutside = 0;
   let sumFriendlyRevives = 0;
   let sumEnemyRevives = 0;
-  let totalEffectiveShares = 0;
+  let activeMembers = 0;
 
   for (const m of members) {
     const hasBreakdown =
@@ -242,7 +227,9 @@ export function summarizeReportKpis(report: ReportData): ReportKpiSummary {
     invalidOutside += m.invalidOutside ?? 0;
     sumFriendlyRevives += m.defensiveRevives ?? 0;
     sumEnemyRevives += m.offensiveRevives ?? 0;
-    totalEffectiveShares += Number.isFinite(m.effectiveShares) ? m.effectiveShares : 0;
+    if (Number.isFinite(m.validScore) && m.validScore > 0) {
+      activeMembers += 1;
+    }
   }
 
   return {
@@ -256,7 +243,8 @@ export function summarizeReportKpis(report: ReportData): ReportKpiSummary {
     invalidOutside: invalidOutside > 0 ? invalidOutside : (report.attacks?.invalidOutside ?? 0),
     friendlyRevives: sumFriendlyRevives > 0 ? sumFriendlyRevives : (report.meta?.totalDefensiveRevives ?? 0),
     enemyRevives: sumEnemyRevives > 0 ? sumEnemyRevives : (report.meta?.totalOffensiveRevives ?? 0),
-    totalEffectiveShares,
+    activeMembers,
+    totalMembers: members.length,
     factionMeanValidScore: Number.isFinite(report.meta?.factionMeanValidScore)
       ? report.meta.factionMeanValidScore
       : 0,
@@ -267,32 +255,8 @@ export function buildPayoutRosterFromReport(report: ReportData): PayoutRosterMem
   return (report.attacks?.members ?? []).map(m => ({
     attackerId: m.attackerId,
     member: m.member,
-    effectiveShares: m.effectiveShares,
+    validScore: Number.isFinite(m.validScore) ? m.validScore : 0,
   }));
-}
-
-export function deriveRosterPositions(
-  roster: readonly FactionRosterMember[],
-  report: ReportData | null,
-  config: ScoringConfig,
-): string[] {
-  const seen = new Set<string>();
-  const positions: string[] = [];
-  const push = (value?: string | null) => {
-    if (typeof value !== 'string') return;
-    const trimmed = value.trim();
-    if (trimmed && !seen.has(trimmed)) {
-      seen.add(trimmed);
-      positions.push(trimmed);
-    }
-  };
-
-  for (const m of roster) push(m.position);
-  if (report) {
-    for (const m of report.attacks.members) push(m.rank);
-  }
-  for (const rank of Object.keys(config.rankFloors)) push(rank);
-  return positions;
 }
 
 function getMaxAttackTimestamp(attacks: readonly RawAttack[]): number | null {
@@ -514,11 +478,6 @@ export function WarLedgerApp({
     return { roles, names };
   }, [roster]);
 
-  const rosterPositions = useMemo(
-    () => deriveRosterPositions(roster, activeReport, scoringConfig),
-    [roster, activeReport, scoringConfig],
-  );
-
   const kpis = useMemo(
     () => (activeReport ? summarizeReportKpis(activeReport) : null),
     [activeReport],
@@ -656,16 +615,15 @@ export function WarLedgerApp({
         setWars(rankedWars);
         setRoster(factionMembers);
 
-        const memberPositions = factionMembers.map(m => m.position);
         const db = getDb();
         if (db.isStorageOptedIn()) {
           const [preset] = await Promise.all([
             db.getScoringPreset(userSession.factionId),
             refreshLocalIndex(userSession.factionId),
           ]);
-          setScoringConfig(toScoringConfig(preset?.config ?? null, memberPositions));
+          setScoringConfig(toScoringConfig(preset?.config ?? null));
         } else {
-          setScoringConfig(prev => toScoringConfig(prev, memberPositions));
+          setScoringConfig(prev => toScoringConfig(prev));
         }
       } catch (err) {
         setConnectionError(formatTornErrorGuidance(err));
@@ -1087,7 +1045,7 @@ export function WarLedgerApp({
   };
 
   const handleResetScoringConfig = () => {
-    const reset = createDefaultScoringConfig(rosterPositions);
+    const reset = createDefaultScoringConfig();
     handleScoringConfigChange(reset);
   };
 
@@ -1129,17 +1087,14 @@ export function WarLedgerApp({
         reportName: snapshot.report.report?.name ?? null,
       });
 
-      const importedPositions = snapshot.report.attacks.members
-        .map(m => m.rank)
-        .filter(Boolean);
-      setScoringConfig(toScoringConfig(snapshot.scoringConfig ?? null, importedPositions));
+      setScoringConfig(toScoringConfig(snapshot.scoringConfig ?? null));
 
       const importedPayout = snapshot.payoutState ?? null;
       setPayoutInitialState(importedPayout);
       latestPayoutStateRef.current = normalizeLocalPayoutState(importedPayout);
       setPayoutHydrationVersion(v => v + 1);
       setDeskNotice(
-        `Loaded offline JSON snapshot (${familyFactionLabel(snapshot.report.meta)} vs. ${opponentFactionLabel(snapshot.report.meta)}).`,
+        `Loaded offline JSON snapshot (${ourFactionLabel(snapshot.report.meta)} vs. ${opponentFactionLabel(snapshot.report.meta)}).`,
       );
     },
     [],
@@ -1193,7 +1148,7 @@ export function WarLedgerApp({
     const id = `saved:${activeReport.meta.ourFactionId}:${warKey}`;
     const name =
       activeReportMeta.reportName ??
-      `${familyFactionLabel(activeReport.meta)} vs ${opponentFactionLabel(activeReport.meta)}`;
+      `${ourFactionLabel(activeReport.meta)} vs ${opponentFactionLabel(activeReport.meta)}`;
     await db.putSavedReport({
       id,
       factionId: activeReport.meta.ourFactionId,
@@ -1237,10 +1192,7 @@ export function WarLedgerApp({
       }
     }
 
-    const nextScoring = toScoringConfig(
-      record.scoringConfig ?? null,
-      record.report.attacks.members.map(m => m.rank),
-    );
+    const nextScoring = toScoringConfig(record.scoringConfig ?? null);
     setScoringConfig(nextScoring);
 
     if (hydratedRaw) {
@@ -1304,7 +1256,7 @@ export function WarLedgerApp({
 
   // ── Derived Display Strings ──
   const activeFactionLabel = activeReport
-    ? familyFactionLabel(activeReport.meta)
+    ? ourFactionLabel(activeReport.meta)
     : session
       ? session.factionName
       : 'Ready to Load a War';
@@ -1787,9 +1739,9 @@ export function WarLedgerApp({
               </div>
 
               <div className="news-box-score-cell space-y-1">
-                <dt className="news-byline">Effective Shares</dt>
+                <dt className="news-byline">Active Members</dt>
                 <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
-                  {kpis.totalEffectiveShares.toFixed(2)}
+                  {kpis.activeMembers.toLocaleString()} / {kpis.totalMembers.toLocaleString()}
                 </dd>
                 <dd className="text-xs theme-text-muted ledger-num">
                   Mean {kpis.factionMeanValidScore.toFixed(1)} pts
@@ -2082,7 +2034,6 @@ export function WarLedgerApp({
             )}
             <ScoringRulesPanel
               config={scoringConfig}
-              rosterPositions={rosterPositions}
               onChange={handleScoringConfigChange}
               onReset={handleResetScoringConfig}
             />

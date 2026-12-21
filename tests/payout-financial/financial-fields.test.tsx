@@ -10,8 +10,6 @@ const props = {
     gross: '1000',
     expenses: '0',
     factionPercent: '0',
-    customCutPercent: '0',
-    customCutLabel: '',
     preferredFactionBase: 'after-expenses',
   },
   onChange() {},
@@ -22,7 +20,7 @@ const render = (changes = {}) => {
   return renderToStaticMarkup(createElement(ui.PayoutFinancialFields, { ...props, ...changes }));
 };
 
-test('financial fields expose generic controls for every faction including former hardcoded id 55523', () => {
+test('financial fields expose single-faction Gross/Expenses/Faction controls with no alliance or RA cuts', () => {
   for (const factionId of [53765, 55523, 12345]) {
     const html = render({ factionId });
     for (const label of [
@@ -32,27 +30,20 @@ test('financial fields expose generic controls for every faction including forme
       'Faction cut base',
       'After expenses',
       'Gross',
-      'Custom / Alliance cut',
     ]) {
       assert.ok(html.includes(label), `Missing "${label}" for faction ${factionId}`);
     }
-    assert.equal(html.includes('RA cut'), false);
+    assert.doesNotMatch(html, /RA cut|alliance|Custom cut/i);
   }
 });
 
-test('custom cut label input updates the percentage field label when provided', () => {
-  const html = render({ values: { ...props.values, customCutLabel: 'Coalition tax', customCutPercent: '5' } });
-  assert.ok(html.includes('value="Coalition tax"'));
-  assert.ok(html.includes('Coalition tax (%)'));
-});
-
 test('invalid numeric drafts remain visible and all financial controls honor disabled state', () => {
-  const invalid = render({ values: { ...props.values, gross: '-1', customCutPercent: '120' } });
+  const invalid = render({ values: { ...props.values, gross: '-1', factionPercent: '120' } });
   assert.ok(invalid.includes('value="-1"'));
   assert.ok(invalid.includes('value="120"'));
   assert.equal((invalid.match(/aria-invalid="true"/g) ?? []).length, 2);
   const disabledHtml = render({ disabled: true });
-  assert.equal((disabledHtml.match(/<(?:input|select)[^>]*disabled=""/g) ?? []).length, 6);
+  assert.equal((disabledHtml.match(/<(?:input|select)[^>]*disabled=""/g) ?? []).length, 4);
 });
 
 test('cash fields group thousands in drafts and frozen values without rounding large dollars', () => {

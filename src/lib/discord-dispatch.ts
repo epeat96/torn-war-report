@@ -31,7 +31,6 @@ interface ResolvedRow {
   defensiveRevives: number;
   offensiveRevives: number;
   validScore: number;
-  effectiveShares: number;
 }
 
 function sanitizeInlineText(value: string, maxLength?: number): string {
@@ -118,7 +117,6 @@ function resolveMemberRow(m: MemberAttackMetrics): ResolvedRow {
     defensiveRevives: safeInt(m.defensiveRevives),
     offensiveRevives: safeInt(m.offensiveRevives),
     validScore: safeNum(m.validScore),
-    effectiveShares: safeNum(m.effectiveShares),
   };
 }
 
@@ -145,7 +143,6 @@ function buildAlignedTable(rows: ResolvedRow[]): TableSpec {
     { header: 'FRv', align: 'right', value: r => String(r.defensiveRevives) },
     { header: 'ERv', align: 'right', value: r => String(r.offensiveRevives) },
     { header: 'Pts', align: 'right', value: r => r.validScore.toFixed(1) },
-    { header: 'Shr', align: 'right', value: r => r.effectiveShares.toFixed(2) },
   ];
 
   const stringRows = rows.map(row => columns.map(col => col.value(row)));
@@ -313,11 +310,10 @@ export function buildDiscordDispatch(
     sumFriendlyRevives === 0 ? safeInt(report.meta.totalDefensiveRevives) : sumFriendlyRevives;
   const totalEnemyRevives =
     sumEnemyRevives === 0 ? safeInt(report.meta.totalOffensiveRevives) : sumEnemyRevives;
-  const totalShares = resolvedRows.reduce((sum, r) => sum + r.effectiveShares, 0);
 
   const kpiLines = [
     `**Totals:** War Wins: ${totalWarWins} · Verified Assists: ${totalVerifiedAssists} · Unverified Assists: ${totalUnverifiedAssists} · War Losses: ${totalWarLosses} · Valid Outside: ${totalValidOutside}`,
-    `Enemy Hits Taken: ${totalEnemyHitsTaken} · Def. Hosps: ${totalDefHosps} · Friendly Revives: ${totalFriendlyRevives} · Enemy Revives: ${totalEnemyRevives} · Total Shares: ${totalShares.toFixed(2)}`,
+    `Enemy Hits Taken: ${totalEnemyHitsTaken} · Def. Hosps: ${totalDefHosps} · Friendly Revives: ${totalFriendlyRevives} · Enemy Revives: ${totalEnemyRevives}`,
   ];
 
   const { headerLine, separatorLine, rowLines } = buildAlignedTable(resolvedRows);

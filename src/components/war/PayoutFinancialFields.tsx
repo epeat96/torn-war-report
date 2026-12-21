@@ -6,8 +6,6 @@ export interface FinancialFieldValues {
   gross: string;
   expenses: string;
   factionPercent: string;
-  customCutPercent: string;
-  customCutLabel: string;
   preferredFactionBase: PreferredFactionBase;
 }
 
@@ -15,8 +13,6 @@ export const DEFAULT_FINANCIAL_FIELD_VALUES: FinancialFieldValues = {
   gross: '0',
   expenses: '0',
   factionPercent: '0',
-  customCutPercent: '0',
-  customCutLabel: '',
   preferredFactionBase: 'after-expenses',
 };
 
@@ -39,7 +35,7 @@ export function PayoutFinancialFields({
   describedBy?: string;
 }) {
   const numericField = (
-    key: 'gross' | 'expenses' | 'factionPercent' | 'customCutPercent',
+    key: 'gross' | 'expenses' | 'factionPercent',
     label: string,
     percent = false,
   ) => (
@@ -59,10 +55,8 @@ export function PayoutFinancialFields({
     </label>
   );
 
-  const customLabel = values.customCutLabel.trim() || 'Custom / Alliance cut';
-
   return (
-    <fieldset disabled={disabled} className="mb-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <fieldset disabled={disabled} className="mb-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <legend className="mb-2 text-sm font-bold">War money</legend>
       {numericField('gross', 'Cache sales ($)')}
       {numericField('expenses', 'War costs ($)')}
@@ -86,20 +80,6 @@ export function PayoutFinancialFields({
           <option value="gross">Gross</option>
         </select>
       </label>
-      <label className="flex min-w-0 flex-col gap-1 text-sm" htmlFor={`${idPrefix}-customCutLabel`}>
-        <span>Custom cut label</span>
-        <input
-          id={`${idPrefix}-customCutLabel`}
-          type="text"
-          aria-describedby={describedBy}
-          placeholder="Custom / Alliance cut"
-          className="input input-bordered input-sm w-full"
-          disabled={disabled}
-          value={values.customCutLabel}
-          onChange={event => onChange({ ...values, customCutLabel: event.target.value })}
-        />
-      </label>
-      {numericField('customCutPercent', `${customLabel} (%)`, true)}
     </fieldset>
   );
 }

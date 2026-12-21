@@ -51,18 +51,20 @@ test('attack and revive exports share safe serialization and identify their repo
     if (kind === 'attacks') {
       assert.equal(record['Rank'], "'=1+1");
       assert.equal(record['Deviation %'], '-57.1');
+      assert.equal('Share Tier' in record, false);
+      assert.equal('Effective Shares' in record, false);
     }
     assert.match(exported.filename, new RegExp(`^war_${kind}_faction-42_Bridge-Four-50_2026-10-13T12-34-56-000Z\\.csv$`));
     assert.ok(!headers.includes('Report Start'));
   }
 });
-test('both report exports include the frozen family name and safely serialize it', async () => {
+test('both report exports include the frozen faction name and safely serialize it', async () => {
   const saved = report();
-  saved.meta.ourFactionName = '=Historical, "Family"';
+  saved.meta.ourFactionName = '=Historical, "Faction"';
   for (const kind of ['attacks', 'revives'] as const) {
     const [headers, row] = parseCsv(await buildWarCsvExport(saved, 'Saved war', kind).blob.text());
     const record = Object.fromEntries(headers.map((key, i) => [key, row[i]]));
-    assert.equal(record['Our Faction Name'], '\'=Historical, "Family"');
+    assert.equal(record['Our Faction Name'], '\'=Historical, "Faction"');
     assert.equal(record['Our Faction ID'], '42');
     assert.equal(record['Opposing Faction'], 'Kholin #50%');
   }

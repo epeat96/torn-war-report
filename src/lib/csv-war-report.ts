@@ -18,7 +18,7 @@ export function buildWarCsvExport(
     ? ['Member', 'Rank', 'Total', 'Inside', 'War Wins', 'Verified Assists', 'Unverified Assists', 'War Losses',
       'Lost War Attacks', 'Lost War Points', 'Valid Outside', 'Invalid Outside',
       'Defensive Hosps', 'Defensive Revives', 'Offensive Revives', 'Valid Score',
-      'Share Tier', 'Deviation %', 'Effective Shares', 'Losses']
+      'Deviation %', 'Losses']
     : ['Member', 'Total Revives', 'Successful Revives', 'Offensive Revives',
       'Defensive Revives', 'Failed Revives', 'Avg Chance %'];
   const rows: CsvCell[][] = kind === 'attacks'
@@ -26,7 +26,7 @@ export function buildWarCsvExport(
       m.warWins ?? '', m.verifiedAssists ?? '', m.unverifiedAssists ?? '', m.warLosses ?? '',
       m.lostWarAttacks ?? '', m.lostWarScore ?? '',
       m.validOutside, m.invalidOutside, m.defensiveHosps, m.defensiveRevives,
-      m.offensiveRevives, m.validScore, m.shareTier, m.deviationPct, m.effectiveShares, m.losses])
+      m.offensiveRevives, m.validScore, m.deviationPct, m.losses])
     : report.revives.members.map(m => [m.member, m.total, m.successful,
       m.offensive, m.defensive, m.failed, m.avgChancePct]);
 

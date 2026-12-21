@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   WarLedgerApp,
   buildPayoutRosterFromReport,
-  deriveRosterPositions,
   recomputeWarReport,
   summarizeReportKpis,
   toScoringConfig,
@@ -44,9 +43,7 @@ function makeSampleSnapshot(memberCount = 2): WarReportSnapshot {
       defensiveRevives: 2,
       offensiveRevives: 1,
       validScore: 16,
-      shareTier: '1.0x',
       deviationPct: 0,
-      effectiveShares: 1.0,
       losses: 3,
     };
   });
@@ -104,7 +101,7 @@ function makeSampleSnapshot(memberCount = 2): WarReportSnapshot {
     app: SNAPSHOT_APP_ID,
     exportedAt: '2026-12-20T12:00:00.000Z',
     report,
-    scoringConfig: createDefaultScoringConfig(['Warlord', 'Enforcer']),
+    scoringConfig: createDefaultScoringConfig(),
     payoutState: {
       factionId: 91000,
       warId: 44812,
@@ -112,8 +109,6 @@ function makeSampleSnapshot(memberCount = 2): WarReportSnapshot {
         gross: '10000000',
         expenses: '1000000',
         factionPercent: '10',
-        customCutPercent: '0',
-        customCutLabel: '',
         preferredFactionBase: 'after-expenses',
       },
       overrides: {},
@@ -270,7 +265,8 @@ test('rendering WarLedgerApp with an imported JSON snapshot displays KPIs, Disco
   assert.match(html, /War Losses/);
   assert.match(html, /Valid Outside Hits/);
   assert.match(html, /Friendly \/ Enemy Revives/);
-  assert.match(html, /Effective Shares/);
+  assert.match(html, /Active Members/);
+  assert.doesNotMatch(html, /Effective Shares/);
   assert.match(html, /How scores work/);
 
   // Export toolbar
@@ -318,7 +314,7 @@ test('live raw war dataset renders LIVE stamp, live assist classification, and V
   assert.match(html, /Striker/);
 });
 
-test('recomputeWarReport recalculates valid scores, effective shares, KPIs, and payout roster immediately when ScoringConfig changes', () => {
+test('recomputeWarReport recalculates valid scores, KPIs, and payout roster immediately when ScoringConfig changes', () => {
   const rawDataset = makeSampleRawDataset();
 
   const defaultReport = recomputeWarReport(rawDataset, DEFAULT_SCORING_CONFIG);
@@ -327,22 +323,17 @@ test('recomputeWarReport recalculates valid scores, effective shares, KPIs, and 
   assert.equal(defaultKpis.verifiedAssists, 1);
   assert.equal(defaultKpis.warLosses, 1);
   assert.equal(defaultKpis.friendlyRevives, 1);
+  assert.equal(defaultKpis.activeMembers, 2);
+  assert.equal(defaultKpis.totalMembers, 2);
 
-  const customConfig = toScoringConfig(
-    {
-      version: 1,
-      weights: {
-        ...DEFAULT_SCORING_CONFIG.weights,
-        verifiedAssist: 4,
-        warLoss: 0.5,
-      },
-      rankFloors: {
-        Quartermaster: 1.5,
-        Striker: 0,
-      },
+  const customConfig = toScoringConfig({
+    version: 1,
+    weights: {
+      ...DEFAULT_SCORING_CONFIG.weights,
+      verifiedAssist: 4,
+      warLoss: 0.5,
     },
-    ['Quartermaster', 'Striker'],
-  );
+  });
 
   const updatedReport = recomputeWarReport(rawDataset, customConfig);
   const updatedKpis = summarizeReportKpis(updatedReport);
@@ -355,17 +346,13 @@ test('recomputeWarReport recalculates valid scores, effective shares, KPIs, and 
   assert.equal(corvoUpdated.validScore, 5);
   // Sable: 1 war win (1 pt) + 1 war loss (0.5 pt) = 1.5 pts
   assert.equal(sableUpdated.validScore, 1.5);
-  // Corvo hits rank floor / higher tier and total effective shares reflect live recalculation
-  assert.ok(corvoUpdated.effectiveShares >= 1.5);
-  assert.ok(updatedKpis.totalEffectiveShares > 0);
+  assert.equal(updatedKpis.activeMembers, 2);
+  assert.equal(updatedKpis.factionMeanValidScore, 3.25);
 
   const payoutRoster = buildPayoutRosterFromReport(updatedReport);
   assert.equal(payoutRoster.length, 2);
   assert.equal(
-    payoutRoster.find(p => p.attackerId === 101)?.effectiveShares,
-    corvoUpdated.effectiveShares,
+    payoutRoster.find(p => p.attackerId === 101)?.validScore,
+    corvoUpdated.validScore,
   );
-
-  const positions = deriveRosterPositions([], updatedReport, customConfig);
-  assert.deepEqual(positions, ['Quartermaster', 'Striker']);
 });

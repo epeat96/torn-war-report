@@ -1,5 +1,4 @@
 import type { PayoutFinancialBreakdown } from '../../lib/payout-calculation';
-import type { TierLabel } from "../../lib/warConfig";
 import type { ReportFactionIdentity } from '../../lib/report-faction';
 
 export interface MemberAttackMetrics {
@@ -22,9 +21,7 @@ export interface MemberAttackMetrics {
   defensiveRevives: number;
   offensiveRevives: number;
   validScore: number;
-  shareTier: TierLabel;
   deviationPct: number;
-  effectiveShares: number;
   losses: number;
 }
 
@@ -105,7 +102,7 @@ export interface PayoutRow {
   baseAmountOverrideCash?: number;
   memberId: number;
   member: string;
-  shares: number;
+  weight: number;
   amount: number;
   enabled: boolean;
   paid: boolean;
