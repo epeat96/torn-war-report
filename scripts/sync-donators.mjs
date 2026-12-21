@@ -221,6 +221,12 @@ export function loadDonatorsData(filePath) {
       ? parsed.recipient.tornId
       : defaults.recipient.tornId;
 
+  const minLogTimestamp =
+    typeof parsed?.syncState?.minLogTimestamp === 'number' &&
+    Number.isFinite(parsed.syncState.minLogTimestamp) &&
+    parsed.syncState.minLogTimestamp > 0
+      ? Math.floor(parsed.syncState.minLogTimestamp)
+      : null;
   const lastSyncedAt =
     typeof parsed?.syncState?.lastSyncedAt === 'number' && Number.isFinite(parsed.syncState.lastSyncedAt)
       ? parsed.syncState.lastSyncedAt
@@ -277,6 +283,7 @@ export function loadDonatorsData(filePath) {
       name: XANAX_ITEM_NAME,
     },
     syncState: {
+      ...(minLogTimestamp !== null ? { minLogTimestamp } : {}),
       lastSyncedAt,
       latestLogTimestamp,
       seenLogIds,
@@ -674,19 +681,29 @@ export async function syncDonators({
     });
   }
 
+  const minLogTimestamp =
+    typeof baseData.syncState?.minLogTimestamp === 'number' &&
+    Number.isFinite(baseData.syncState.minLogTimestamp) &&
+    baseData.syncState.minLogTimestamp > 0
+      ? Math.floor(baseData.syncState.minLogTimestamp)
+      : null;
+
   const effectiveTo = to ?? nowUnixSeconds;
   let effectiveFrom;
   if (full) {
-    effectiveFrom = from;
+    effectiveFrom = from ?? minLogTimestamp;
   } else if (from !== null) {
     effectiveFrom = from;
   } else if (
     typeof baseData.syncState?.latestLogTimestamp === 'number' &&
     baseData.syncState.latestLogTimestamp > 0
   ) {
-    effectiveFrom = baseData.syncState.latestLogTimestamp;
+    effectiveFrom =
+      minLogTimestamp !== null
+        ? Math.max(baseData.syncState.latestLogTimestamp, minLogTimestamp)
+        : baseData.syncState.latestLogTimestamp;
   } else {
-    effectiveFrom = null;
+    effectiveFrom = minLogTimestamp;
   }
 
   const requestJson = createTornRequester({
@@ -726,6 +743,9 @@ export async function syncDonators({
     const ts = Number(logEntry.timestamp);
     if (Number.isFinite(ts) && ts > 0) {
       const floorTs = Math.floor(ts);
+      if (minLogTimestamp !== null && floorTs < minLogTimestamp) {
+        continue;
+      }
       if (latestLogTimestamp === null || floorTs > latestLogTimestamp) {
         latestLogTimestamp = floorTs;
       }
@@ -822,6 +842,7 @@ export async function syncDonators({
       name: XANAX_ITEM_NAME,
     },
     syncState: {
+      ...(minLogTimestamp !== null ? { minLogTimestamp } : {}),
       lastSyncedAt: nowUnixSeconds,
       latestLogTimestamp,
       seenLogIds: [...updatedSeenIds].sort(),

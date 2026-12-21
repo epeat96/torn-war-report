@@ -7,6 +7,7 @@ export const XANAX_ITEM_ID = donatorsJson.item.id;
 export type DonatorTier = 'founding' | 'benefactor' | 'patron' | 'supporter';
 
 export interface DonatorSyncState {
+  readonly minLogTimestamp?: number | null;
   readonly lastSyncedAt: number | null;
   readonly latestLogTimestamp: number | null;
   readonly seenLogIds: readonly string[];

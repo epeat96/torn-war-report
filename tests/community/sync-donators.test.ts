@@ -433,6 +433,55 @@ describe('incremental sync, pagination, cache-first names, and API key security'
     ]);
   });
 
+  test('enforces and preserves syncState.minLogTimestamp across incremental and --full runs', async () => {
+    const cutoff = 1797811200; // 2026-12-21T00:00:00Z
+    const requestedUrls: string[] = [];
+
+    const existingData = {
+      ...createEmptyDonatorsData(),
+      syncState: {
+        minLogTimestamp: cutoff,
+        lastSyncedAt: null,
+        latestLogTimestamp: null,
+        seenLogIds: [],
+      },
+    };
+
+    const fetchImpl = asFetch(async (url) => {
+      requestedUrls.push(url);
+      if (url.includes('/user/log')) {
+        return jsonResponse({
+          log: [
+            // Older than cutoff — must be ignored even if returned by Torn
+            { id: 'old_log', timestamp: cutoff - 10, log: 4103, data: { sender: 111, item: 206, qty: 50 } },
+            // On/after cutoff — must be counted
+            { id: 'new_log', timestamp: cutoff + 60, log: 4103, data: { sender: 222, item: 206, qty: 3 } },
+          ],
+        });
+      }
+      if (url.includes('/user/222/basic')) {
+        return jsonResponse({ profile: { id: 222, name: 'FreshPatron' } });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const result = await syncDonators({
+      apiKey: 'TEST_KEY',
+      existingData,
+      full: true,
+      nowUnixSeconds: cutoff + 300,
+      fetchImpl,
+      sleep: NOOP_SLEEP,
+    });
+
+    assert.equal(result.stats.windowFrom, cutoff);
+    assert.ok(requestedUrls[0].includes(`from=${cutoff}`), 'Expected from=cutoff in Torn query');
+    assert.equal(result.data.syncState.minLogTimestamp, cutoff);
+    assert.equal(result.data.donators.length, 1);
+    assert.equal(result.data.donators[0].name, 'FreshPatron');
+    assert.equal(result.data.donators[0].xanaxCount, 3);
+  });
+
   test('runCli supports --dry-run (no disk writes), file writes, --limit, and --refresh-names', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'torn-donators-test-'));
     try {
