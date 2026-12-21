@@ -52,6 +52,11 @@ import {
   extractSharePayloadFromHash,
   type ShareablePayoutSnapshot,
 } from '../../lib/share-snapshot';
+import {
+  decodeWarMovieDataPayload,
+  extractMovieDataFromHash,
+  type DecodedSharedWarMovie,
+} from '../../lib/war-movie-share';
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
 import {
   buildTornScopedApiKeyUrl,
@@ -459,6 +464,8 @@ export function WarLedgerApp({
   const [connectionNeedsScopedKey, setConnectionNeedsScopedKey] = useState(false);
   const [warIdLookupError, setWarIdLookupError] = useState<string | null>(null);
   const [sharedSnapshot, setSharedSnapshot] = useState<ShareablePayoutSnapshot | null>(null);
+  const [sharedMovie, setSharedMovie] = useState<DecodedSharedWarMovie | null>(null);
+  const [sharedMovieError, setSharedMovieError] = useState<string | null>(null);
   const [deskNotice, setDeskNotice] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const offlineFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -652,13 +659,35 @@ export function WarLedgerApp({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let cancelled = false;
-    const tryDecodeShareHash = (): boolean => {
+    const tryDecodeSpecialHash = (): boolean => {
+      const moviePayload = extractMovieDataFromHash(window.location.hash);
+      if (moviePayload) {
+        setSharedMovieError(null);
+        void decodeWarMovieDataPayload(moviePayload)
+          .then(decoded => {
+            if (!cancelled) {
+              setSharedMovie(decoded);
+              setSharedSnapshot(null);
+            }
+          })
+          .catch(err => {
+            if (!cancelled) {
+              setSharedMovie(null);
+              setSharedMovieError(
+                err instanceof Error ? err.message : 'Unable to open shared war movie link.',
+              );
+            }
+          });
+        return true;
+      }
+
       const payload = extractSharePayloadFromHash(window.location.hash);
       if (!payload) return false;
       void decodeShareSnapshotPayload(payload)
         .then(decoded => {
           if (!cancelled) {
             setSharedSnapshot(decoded);
+            setSharedMovie(null);
           }
         })
         .catch(() => {
@@ -666,14 +695,16 @@ export function WarLedgerApp({
         });
       return true;
     };
-    if (!tryDecodeShareHash()) {
+    if (!tryDecodeSpecialHash()) {
       const initialHashTab = parseWarReportTabHash(window.location.hash);
       if (initialHashTab) {
         setActiveTab(initialHashTab);
       }
     }
     const onHashChange = () => {
-      if (tryDecodeShareHash()) return;
+      if (tryDecodeSpecialHash()) return;
+      setSharedMovie(null);
+      setSharedMovieError(null);
       const hashTab = parseWarReportTabHash(window.location.hash);
       if (hashTab) {
         activateTab(hashTab, { syncHash: false });
@@ -1521,6 +1552,39 @@ export function WarLedgerApp({
 
   const displayedAccolades = showAllAccolades ? accolades : accolades.slice(0, 6);
 
+  if (sharedMovie) {
+    const exitSharedMovie = () => {
+      setSharedMovie(null);
+      setSharedMovieError(null);
+      if (typeof window !== 'undefined' && window.history?.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    };
+    return (
+      <div className="news-entry space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--theme-separator)]">
+          <span className="dispatch-stamp">Shared Newsreel Edition</span>
+          <button
+            type="button"
+            onClick={exitSharedMovie}
+            className={`btn btn-outline btn-xs min-h-9 ${tableControlFocus}`}
+          >
+            Open Full War Ledger &rarr;
+          </button>
+        </div>
+        <WarMoviePlayer
+          movieInput={sharedMovie.movieInput}
+          baseUrl={baseUrl}
+          sharedNotice={
+            sharedMovie.isHighlightsEdition
+              ? `Viewing a shared QR Highlights War Movie (${sharedMovie.includedHitCount.toLocaleString('en-US')} of ${sharedMovie.originalHitCount.toLocaleString('en-US')} hits compressed to fit a scannable QR code).`
+              : `Viewing a shared War Movie link (${sharedMovie.includedHitCount.toLocaleString('en-US')} hits decoded directly from the URL — no API key needed).`
+          }
+        />
+      </div>
+    );
+  }
+
   if (sharedSnapshot) {
     return (
       <div className="news-entry">
@@ -1913,6 +1977,11 @@ export function WarLedgerApp({
           <p role="status" aria-live="polite" className="text-xs theme-text-muted">
             {deskNotice}
           </p>
+        )}
+        {sharedMovieError && (
+          <div role="alert" className="news-clipping border-error text-xs text-error">
+            {sharedMovieError}
+          </div>
         )}
       </section>
 

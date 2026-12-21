@@ -13,6 +13,11 @@ import {
 } from '../../lib/war-movie-recorder';
 import { renderWarMovieFrame } from '../../lib/war-movie-renderer';
 import {
+  buildShareableWarMovieLinks,
+  generateMovieQrDataUrl,
+  type ShareableWarMovieResult,
+} from '../../lib/war-movie-share';
+import {
   buildWarMovieReel,
   createDemoWarMovieInput,
   sampleWarMovieFrame,
@@ -26,6 +31,8 @@ export interface WarMoviePlayerProps {
   movieInput: BuildWarMovieReelInput | null;
   /** Optional base URL prefix for static audio assets (e.g. `import.meta.env.BASE_URL`). */
   baseUrl?: string;
+  /** Optional note shown when viewing a standalone shared `#data=` movie link. */
+  sharedNotice?: string | null;
 }
 
 const SPEED_OPTIONS = [0.5, 1, 2, 5, 10] as const;
@@ -47,7 +54,11 @@ function formatTctCompact(tsSec: number): string {
   return `${hh}:${mm}:${ss} TCT`;
 }
 
-export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps) {
+export function WarMoviePlayer({
+  movieInput,
+  baseUrl = '',
+  sharedNotice = null,
+}: WarMoviePlayerProps) {
   const idPrefix = useId();
   const [useDemoReel, setUseDemoReel] = useState(false);
   const [phraseSeedOffset, setPhraseSeedOffset] = useState(0);
@@ -86,6 +97,14 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
   const [recordingStatus, setRecordingStatus] = useState<string | null>(null);
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const qualityPreset = WAR_MOVIE_QUALITY_PRESETS[recordingQuality];
+
+  // Shareable #data URL & QR code state
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareResult, setShareResult] = useState<ShareableWarMovieResult | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const [copiedLinkKind, setCopiedLinkKind] = useState<'full' | 'qr' | null>(null);
 
   // Accessibility & refs
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -176,10 +195,53 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
     setIsPlaying(false);
     setHasStartedOnce(false);
     setCurrentTimeSec(0);
+    setShareResult(null);
+    setQrDataUrl(null);
+    setShareError(null);
     timeRef.current = 0;
     smoothedRopeRef.current = 0;
     audioRef.current?.stop();
   }, [reel]);
+
+  // Generate compressed #data URL & scannable QR code when the Share panel opens
+  useEffect(() => {
+    if (!shareOpen || !reel) return;
+    let cancelled = false;
+    setShareLoading(true);
+    setShareError(null);
+
+    const basePageUrl =
+      typeof window !== 'undefined' && window.location
+        ? `${window.location.origin}${window.location.pathname}`
+        : baseUrl || '/';
+
+    void (async () => {
+      try {
+        const result = await buildShareableWarMovieLinks(reel, basePageUrl, {
+          seed: effectiveInput?.seed,
+        });
+        const qrPng = await generateMovieQrDataUrl(result.qrUrl, 340);
+        if (!cancelled) {
+          setShareResult(result);
+          setQrDataUrl(qrPng);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setShareError(
+            err instanceof Error ? err.message : 'Could not encode shareable movie QR code.',
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setShareLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shareOpen, reel, effectiveInput?.seed, baseUrl]);
 
   const drawAtTime = useCallback(
     (targetReel: WarMovieReel, tSec: number, snapRope = false) => {
@@ -355,6 +417,48 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
     setRecordingStatus('Recording cancelled.');
   };
 
+  const handleCopyShareLink = async (kind: 'full' | 'qr') => {
+    if (!shareResult) return;
+    const url = kind === 'full' ? shareResult.fullUrl : shareResult.qrUrl;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLinkKind(kind);
+      window.setTimeout(() => {
+        setCopiedLinkKind(curr => (curr === kind ? null : curr));
+      }, 2200);
+    } catch {
+      setShareError('Clipboard access was blocked; select and copy the #data link directly.');
+    }
+  };
+
+  const handleDownloadQrPng = () => {
+    if (!qrDataUrl || !reel) return;
+    const slug = `${reel.ourFactionName}-vs-${reel.opposingFactionName}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48);
+    const link = document.createElement('a');
+    link.href = qrDataUrl;
+    link.download = `war-movie-qr-${slug || 'reel'}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  const handleNativeShare = async () => {
+    if (!shareResult || !reel || typeof navigator === 'undefined' || !navigator.share) return;
+    try {
+      await navigator.share({
+        title: `War Movie: ${reel.ourFactionName} vs. ${reel.opposingFactionName}`,
+        text: `Watch the silent sepia war movie for ${reel.ourFactionName} vs. ${reel.opposingFactionName}!`,
+        url: shareResult.fullUrl,
+      });
+    } catch {
+      // User dismissed share sheet; ignore.
+    }
+  };
+
   const handleToggleFullscreen = async () => {
     if (typeof document === 'undefined' || !stageRef.current) return;
     const doc = document as Document & {
@@ -443,6 +547,16 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            aria-expanded={shareOpen}
+            className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
+            disabled={isRecording}
+            onClick={() => setShareOpen(prev => !prev)}
+          >
+            {shareOpen ? 'Hide Share / QR' : 'Share / QR Code'}
+          </button>
+
+          <button
+            type="button"
             className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
             disabled={isRecording}
             onClick={() => setPhraseSeedOffset(n => n + 1)}
@@ -487,6 +601,144 @@ export function WarMoviePlayer({ movieInput, baseUrl = '' }: WarMoviePlayerProps
           )}
         </div>
       </div>
+
+      {sharedNotice && (
+        <div role="note" className="news-clipping text-xs text-base-content">
+          {sharedNotice}
+        </div>
+      )}
+
+      {/* Shareable #data URL & Scannable QR Code Ticket Panel */}
+      {shareOpen && (
+        <section
+          aria-label="Share war movie link and QR code"
+          className="news-coupon"
+        >
+          <div className="news-coupon-inner space-y-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 border-b border-[var(--theme-border)]">
+              <div>
+                <h3 className="text-lg font-bold text-base-content">
+                  Cinema Ticket — Shareable #data Link &amp; QR Code
+                </h3>
+                <p className="text-xs theme-text-muted">
+                  Anyone with this link or QR code can watch the war movie in their browser — no Torn API key required.
+                </p>
+              </div>
+              {shareResult && (
+                <span className="badge badge-outline badge-sm ledger-num">
+                  {shareResult.qrIsSampled
+                    ? `QR Highlights: ${shareResult.qrHitCount} / ${shareResult.totalHitCount} hits`
+                    : `Full Reel: all ${shareResult.totalHitCount} hits in QR`}
+                </span>
+              )}
+            </div>
+
+            {shareLoading && (
+              <p className="text-sm theme-text-muted ledger-num">
+                Compressing war reel into #data URL &amp; generating QR ticket…
+              </p>
+            )}
+
+            {shareError && (
+              <p role="alert" className="text-xs font-medium text-error">
+                {shareError}
+              </p>
+            )}
+
+            {shareResult && !shareLoading && (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+                {/* High-contrast parchment QR slip (always scannable in both Noir & Newsprint) */}
+                <div className="md:col-span-4 flex flex-col items-center gap-2.5">
+                  {qrDataUrl && (
+                    <div className="p-2 bg-[#f5ead0] border-2 border-[#1a130b] inline-block">
+                      <img
+                        src={qrDataUrl}
+                        alt={`QR code linking to the ${reel.ourFactionName} vs ${reel.opposingFactionName} war movie`}
+                        width={220}
+                        height={220}
+                        className="w-52 h-52 sm:w-56 sm:h-56 block"
+                      />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleDownloadQrPng}
+                    className={`btn btn-outline btn-xs min-h-9 ${tableControlFocus}`}
+                  >
+                    Download QR PNG
+                  </button>
+                </div>
+
+                {/* Copyable #data URL controls */}
+                <div className="md:col-span-8 space-y-3 min-w-0">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`${idPrefix}-share-url`}
+                      className="text-xs font-semibold uppercase tracking-wider ledger-num text-base-content"
+                    >
+                      Compressed #data Movie Link ({shareResult.fullUrl.length.toLocaleString('en-US')} chars)
+                    </label>
+                    <input
+                      id={`${idPrefix}-share-url`}
+                      type="text"
+                      readOnly
+                      value={shareResult.fullUrl}
+                      onFocus={e => e.currentTarget.select()}
+                      className={`input input-bordered input-sm w-full ledger-num text-xs ${tableControlFocus}`}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyShareLink('full')}
+                      className={`btn btn-primary btn-sm min-h-11 ${tableControlFocus}`}
+                    >
+                      {copiedLinkKind === 'full' ? 'Copied Full #data Link!' : 'Copy Full #data Link'}
+                    </button>
+
+                    {shareResult.qrIsSampled && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyShareLink('qr')}
+                        className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
+                      >
+                        {copiedLinkKind === 'qr'
+                          ? 'Copied QR Highlights Link!'
+                          : `Copy Compact QR Link (${shareResult.qrUrl.length.toLocaleString('en-US')} chars)`}
+                      </button>
+                    )}
+
+                    {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleNativeShare()}
+                        className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
+                      >
+                        Share…
+                      </button>
+                    )}
+                  </div>
+
+                  {shareResult.qrIsSampled && (
+                    <p className="text-xs theme-text-muted leading-relaxed">
+                      Because this war has {shareResult.totalHitCount.toLocaleString('en-US')} hits,
+                      the QR code encodes a scannable {shareResult.qrHitCount}-hit highlights reel
+                      preserving every lead change, quiet gap, chain milestone, and the exact final
+                      Tug-of-War score. The <strong>Full #data Link</strong> above contains 100% of
+                      all hits.
+                    </p>
+                  )}
+
+                  <p className="text-xs theme-text-muted">
+                    Privacy: This link encodes only public war movie events — never your Torn API key.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Screen-reader live announcement for intertitles and finale */}
       <div className="sr-only" role="status" aria-live="polite">

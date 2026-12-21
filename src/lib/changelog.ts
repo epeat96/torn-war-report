@@ -51,6 +51,27 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.1',
+    date: '2026-12-21',
+    headline: 'Shareable War Movie #data Links & Scannable QR Tickets',
+    summary:
+      'Encode any Ranked War movie directly into a compressed #data URL fragment and scannable QR code so anyone can watch the sepia newsreel in their browser with zero API key.',
+    entries: [
+      {
+        category: 'new',
+        title: 'Compressed #data War Movie URLs and QR Code Cinema Tickets',
+        summary:
+          'Added a Share / QR Code ticket panel inside the War Movie player that compresses the war reel with deflate-raw into a #data URL fragment, renders a scannable high-contrast sepia QR code (with PNG download), and automatically distills massive multi-thousand-hit wars into a QR-safe highlights edition while preserving 100% of hits in the full share link.',
+      },
+      {
+        category: 'new',
+        title: 'Standalone Shared War Movie playback without an API key',
+        summary:
+          'Opening any #data=... link or scanning a War Movie QR code immediately launches the silent sepia theater directly in the browser—complete with projector & ragtime audio, fullscreen mode, and 1080p MP4 export.',
+      },
+    ],
+  },
+  {
     version: '0.3.0',
     date: '2026-12-21',
     headline: 'Silent Sepia War Movie, Dual-Mode Payouts & Faction Armory',
