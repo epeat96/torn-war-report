@@ -27,6 +27,7 @@ import {
 import {
   buildWarMovieReel,
   createDemoWarMovieInput,
+  createDiamond24kMockWarMovieInput,
   sampleWarMovieFrame,
   type BuildWarMovieReelInput,
   type WarMovieFrameState,
@@ -43,6 +44,14 @@ export interface WarMoviePlayerProps {
 }
 
 const SPEED_OPTIONS = [0.5, 1, 2, 5, 10] as const;
+
+const MOVIE_LENGTH_OPTIONS: ReadonlyArray<{ label: string; targetSec: number | null }> = [
+  { label: 'Auto', targetSec: null },
+  { label: '1 min', targetSec: 60 },
+  { label: '2 min', targetSec: 120 },
+  { label: '4 min', targetSec: 240 },
+  { label: '8 min', targetSec: 480 },
+];
 
 function formatClockMmSs(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -80,19 +89,30 @@ export function WarMoviePlayer({
   sharedNotice = null,
 }: WarMoviePlayerProps) {
   const idPrefix = useId();
-  const [useDemoReel, setUseDemoReel] = useState(false);
+  const [useDemoReel, setUseDemoReel] = useState<'none' | 'small' | 'diamond24k'>('none');
   const [phraseSeedOffset, setPhraseSeedOffset] = useState(0);
   const [theaterCut, setTheaterCut] = useState<'full' | 'highlights'>('full');
+  const [targetDurationSec, setTargetDurationSec] = useState<number | null>(null);
 
   const effectiveInput = useMemo<BuildWarMovieReelInput | null>(() => {
-    const base = movieInput ?? (useDemoReel ? createDemoWarMovieInput() : null);
+    const base =
+      movieInput ??
+      (useDemoReel === 'diamond24k'
+        ? createDiamond24kMockWarMovieInput()
+        : useDemoReel === 'small'
+          ? createDemoWarMovieInput()
+          : null);
     if (!base) return null;
-    if (phraseSeedOffset === 0) return base;
+    if (phraseSeedOffset === 0 && targetDurationSec === null) return base;
     return {
       ...base,
-      seed: ((base.seed ?? 1924) + phraseSeedOffset * 7919) >>> 0,
+      seed:
+        phraseSeedOffset === 0
+          ? base.seed
+          : ((base.seed ?? 1924) + phraseSeedOffset * 7919) >>> 0,
+      targetDurationSec,
     };
-  }, [movieInput, useDemoReel, phraseSeedOffset]);
+  }, [movieInput, useDemoReel, phraseSeedOffset, targetDurationSec]);
 
   const fullReel = useMemo<WarMovieReel | null>(
     () => (effectiveInput ? buildWarMovieReel(effectiveInput) : null),
@@ -104,10 +124,13 @@ export function WarMoviePlayer({
   const reel = useMemo<WarMovieReel | null>(() => {
     if (!fullReel) return null;
     if (theaterCut === 'highlights' && fullReel.totalWarHits > 24) {
-      return buildHighlightsReelFromReel(fullReel, { seed: effectiveInput?.seed });
+      return buildHighlightsReelFromReel(fullReel, {
+        seed: effectiveInput?.seed,
+        targetDurationSec,
+      });
     }
     return fullReel;
-  }, [fullReel, theaterCut, effectiveInput?.seed]);
+  }, [fullReel, theaterCut, effectiveInput?.seed, targetDurationSec]);
 
   // Playback state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -601,13 +624,20 @@ export function WarMoviePlayer({
             time. Connect your Torn API key and load a live or recent Ranked War to watch the full
             hit-by-hit movie — or try the sample movie right now.
           </p>
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               className={`btn btn-primary min-h-11 ${tableControlFocus}`}
-              onClick={() => setUseDemoReel(true)}
+              onClick={() => setUseDemoReel('small')}
             >
               Play Sample Demo Reel
+            </button>
+            <button
+              type="button"
+              className={`btn btn-outline min-h-11 ${tableControlFocus}`}
+              onClick={() => setUseDemoReel('diamond24k')}
+            >
+              Play 24k-Hit Diamond War Demo (100v100)
             </button>
           </div>
         </div>
@@ -628,7 +658,11 @@ export function WarMoviePlayer({
               ? `Highlights (${reel.totalWarHits.toLocaleString('en-US')} of ${fullReel.totalWarHits.toLocaleString('en-US')} hits)`
               : `${reel.totalWarHits.toLocaleString('en-US')} War Hits`}{' '}
             · {reel.cards.length} Title Cards
-            {useDemoReel && !movieInput ? ' · Sample Demo Reel' : ''}
+            {useDemoReel !== 'none' && !movieInput
+              ? useDemoReel === 'diamond24k'
+                ? ' · 24k-Hit 100v100 Mock War'
+                : ' · Sample Demo Reel'
+              : ''}
           </p>
         </div>
 
@@ -1152,14 +1186,20 @@ export function WarMoviePlayer({
                   {card.kind === 'opening'
                     ? 'Opening'
                     : card.kind === 'finale'
-                      ? 'Finale'
-                      : card.kind === 'lead-change'
-                        ? 'Lead Change'
-                        : card.kind === 'gap'
-                          ? 'Intermission'
-                          : card.kind === 'blitz'
-                            ? 'Blitz'
-                            : 'Final Act'}
+                      ? 'Verdict'
+                      : card.kind === 'tug-of-war-graph'
+                        ? 'Tug-of-War Graph'
+                        : card.kind === 'accolades-credits'
+                          ? 'Accolades Credits'
+                          : card.kind === 'lead-change'
+                            ? 'Lead Change'
+                            : card.kind === 'chain-break'
+                              ? 'Chain Break'
+                              : card.kind === 'gap'
+                                ? 'Intermission'
+                                : card.kind === 'blitz'
+                                  ? 'Blitz'
+                                  : 'Final Act'}
                 </button>
               ))}
             </div>
@@ -1203,6 +1243,25 @@ export function WarMoviePlayer({
                 } ${tableControlFocus}`}
               >
                 {speed}×
+              </button>
+            ))}
+          </div>
+
+          {/* Movie Length Selector */}
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Movie length">
+            <span className="news-byline mr-1">Length</span>
+            {MOVIE_LENGTH_OPTIONS.map(opt => (
+              <button
+                key={opt.label}
+                type="button"
+                disabled={isRecording}
+                aria-pressed={targetDurationSec === opt.targetSec}
+                onClick={() => setTargetDurationSec(opt.targetSec)}
+                className={`btn btn-xs min-h-9 ledger-num ${
+                  targetDurationSec === opt.targetSec ? 'btn-primary' : 'btn-outline'
+                } ${tableControlFocus}`}
+              >
+                {opt.label}
               </button>
             ))}
           </div>

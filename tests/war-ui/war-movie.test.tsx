@@ -152,8 +152,14 @@ test('buildWarMovieReel compiles chronological war hits, stealthed incoming stri
   assert.equal(reel.winnerName, 'Midnight Press');
   assert.equal(reel.mvpName, 'Vesper');
   assert.equal(reel.cards[0].kind, 'opening');
-  assert.equal(reel.cards[reel.cards.length - 1].kind, 'finale');
-  assert.match(reel.cards[reel.cards.length - 1].headline, /VICTORY FOR MIDNIGHT PRESS/);
+  const finaleCard = reel.cards.find(c => c.kind === 'finale');
+  assert.ok(finaleCard, 'Expected finale verdict card');
+  assert.match(finaleCard.headline, /VICTORY FOR MIDNIGHT PRESS/);
+  assert.ok(reel.cards.some(c => c.kind === 'tug-of-war-graph'), 'Expected closing Tug-of-War graph card');
+  assert.ok(reel.tugOfWarSeries.length >= 2, 'Expected sampled Tug-of-War series points');
+  assert.equal(reel.tugOfWarSeries[reel.tugOfWarSeries.length - 1].rope, -1);
+  assert.ok(reel.accolades.length >= 1, 'Expected derived accolade credits');
+  assert.equal(reel.cards[reel.cards.length - 1].kind, 'accolades-credits');
 });
 
 test('createDemoWarMovieInput produces multi-scene reel with quiet-gap and lead-change intertitles and deterministic sampling', () => {
@@ -179,12 +185,37 @@ test('createDemoWarMovieInput produces multi-scene reel with quiet-gap and lead-
   assert.ok(midFrame.ropePosition >= -1 && midFrame.ropePosition <= 1);
   assert.ok(midFrame.landedHitCount >= midHit.index);
 
-  // End frame lands on finale card with final scores
+  // Closing sequence steps cleanly through finale -> tug-of-war-graph -> accolades-credits
+  const demoFinale = reel.cards.find(c => c.kind === 'finale');
+  const demoGraph = reel.cards.find(c => c.kind === 'tug-of-war-graph');
+  const demoCredits = reel.cards.find(c => c.kind === 'accolades-credits');
+  assert.ok(demoFinale && demoGraph && demoCredits, 'Expected finale, graph, and accolades credits cards');
+  assert.equal(sampleWarMovieFrame(reel, demoFinale.startSec + 0.5).activeCard?.kind, 'finale');
+  assert.equal(sampleWarMovieFrame(reel, demoGraph.startSec + 0.5).activeCard?.kind, 'tug-of-war-graph');
+
+  // End frame lands on closing accolades credits card with final scores and tug-of-war pulled all the way to winner (-1)
   const endFrame = sampleWarMovieFrame(reel, reel.totalDurationSec);
-  assert.equal(endFrame.activeCard?.kind, 'finale');
+  assert.equal(endFrame.activeCard?.kind, 'accolades-credits');
   assert.equal(endFrame.landedHitCount, reel.totalWarHits);
   assert.equal(endFrame.ourScore, reel.finalOurScore);
   assert.equal(endFrame.theirScore, reel.finalTheirScore);
+  assert.equal(endFrame.ropePosition, -1);
+
+  // Opponent victory must pull the tug-of-war all the way to the right end (+1) by the final hit
+  const defeatReel = buildWarMovieReel({
+    attacks: [
+      makeAttack({ id: 1, ended: 1760400010, attacker_faction_id: 1000, defender_faction_id: 2000, respect_gain: 5 }),
+      makeAttack({ id: 2, ended: 1760400030, attacker_faction_id: 2000, defender_faction_id: 1000, respect_gain: 18 }),
+    ],
+    ourFactionId: 1000,
+    ourFactionName: 'Midnight Press',
+    opposingFactionId: 2000,
+    opposingFactionName: 'Iron Alibi',
+    warTarget: 5000,
+    warResult: 'defeat',
+  });
+  const defeatEnd = sampleWarMovieFrame(defeatReel, defeatReel.totalDurationSec);
+  assert.equal(defeatEnd.ropePosition, 1);
 });
 
 test('buildWarMovieReel handles empty wars safely without NaN durations', () => {

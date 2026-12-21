@@ -57,6 +57,7 @@ import {
   extractMovieDataFromHash,
   type DecodedSharedWarMovie,
 } from '../../lib/war-movie-share';
+import { createDiamond24kMockWarMovieInput } from '../../lib/war-movie-timeline';
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
 import {
   buildTornScopedApiKeyUrl,
@@ -660,6 +661,20 @@ export function WarLedgerApp({
     if (typeof window === 'undefined') return;
     let cancelled = false;
     const tryDecodeSpecialHash = (): boolean => {
+      const normalizedHash = window.location.hash.trim().toLowerCase();
+      if (normalizedHash === '#demo=24k' || normalizedHash === '#demo=diamond24k') {
+        const mockInput = createDiamond24kMockWarMovieInput();
+        setSharedMovieError(null);
+        setSharedSnapshot(null);
+        setSharedMovie({
+          movieInput: mockInput,
+          originalHitCount: mockInput.attacks.length,
+          includedHitCount: mockInput.attacks.length,
+          isHighlightsEdition: false,
+        });
+        return true;
+      }
+
       const moviePayload = extractMovieDataFromHash(window.location.hash);
       if (moviePayload) {
         setSharedMovieError(null);
@@ -1577,8 +1592,8 @@ export function WarLedgerApp({
           baseUrl={baseUrl}
           sharedNotice={
             sharedMovie.isHighlightsEdition
-              ? `Viewing a shared QR Highlights War Movie (${sharedMovie.includedHitCount.toLocaleString('en-US')} of ${sharedMovie.originalHitCount.toLocaleString('en-US')} hits compressed to fit a scannable QR code).`
-              : `Viewing a shared War Movie link (${sharedMovie.includedHitCount.toLocaleString('en-US')} hits decoded directly from the URL — no API key needed).`
+              ? `Watching a shared Highlights War Movie (${sharedMovie.includedHitCount.toLocaleString('en-US')} of ${sharedMovie.originalHitCount.toLocaleString('en-US')} hits).`
+              : `Watching a shared War Movie (${sharedMovie.includedHitCount.toLocaleString('en-US')} hits — no Torn API key needed).`
           }
         />
       </div>
@@ -2557,6 +2572,15 @@ export function WarLedgerApp({
                         warTarget: wars.find(w => w.warId === rawDataset.warId)?.target ?? null,
                         warResult: rawDataset.warResult,
                         isLive: rawDataset.isLive,
+                        accolades: accolades.flatMap(member =>
+                          member.assigned.map(acc => ({
+                            id: `${acc.id}-${member.memberId}`,
+                            title: acc.title,
+                            memberName: member.memberName,
+                            metricLabel: acc.metric,
+                            tagline: acc.description,
+                          })),
+                        ),
                       }
                     : null
                 }

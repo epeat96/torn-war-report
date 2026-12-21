@@ -1653,7 +1653,7 @@ export function buildReelFromDecodedMovie(decoded: DecodedSharedWarMovie): WarMo
  */
 export function buildHighlightsReelFromReel(
   fullReel: WarMovieReel,
-  options?: { maxHits?: number; seed?: number },
+  options?: { maxHits?: number; seed?: number; targetDurationSec?: number | null },
 ): WarMovieReel {
   if (fullReel.hits.length <= 24) return fullReel;
   const targetHits =
@@ -1716,5 +1716,7 @@ export function buildHighlightsReelFromReel(
     warResult,
     isLive: fullReel.winnerSide === 'ongoing',
     seed: options?.seed ?? ((Number(fullReel.warId) || 1924) ^ fullReel.totalWarHits),
+    targetDurationSec: options?.targetDurationSec,
+    accolades: fullReel.accolades,
   });
 }

@@ -8,9 +8,12 @@ export type WarMovieCardKind =
   | 'opening'
   | 'gap'
   | 'lead-change'
+  | 'chain-break'
   | 'blitz'
   | 'climax'
-  | 'finale';
+  | 'finale'
+  | 'tug-of-war-graph'
+  | 'accolades-credits';
 
 export interface WarMovieHitEvent {
   id: number;
@@ -43,6 +46,26 @@ export interface WarMovieIntertitleCard {
   subtext?: string;
 }
 
+export interface WarMovieRopeSample {
+  /** Normalized progress across war hits in [0, 1]. */
+  progress: number;
+  /** Tug-of-war rope position in [-1, 1] (-1 = our win end, +1 = opponent win end). */
+  rope: number;
+  /** Raw score lead (ours - theirs) at this point. */
+  lead: number;
+  /** 1-based hit index. */
+  hitIndex: number;
+  timestamp: number;
+}
+
+export interface WarMovieAccoladeCredit {
+  id: string;
+  title: string;
+  memberName: string;
+  metricLabel: string;
+  tagline: string;
+}
+
 export interface WarMovieReel {
   ourFactionId: number;
   ourFactionName: string;
@@ -66,6 +89,10 @@ export interface WarMovieReel {
   mvpRespect: number;
   hits: WarMovieHitEvent[];
   cards: WarMovieIntertitleCard[];
+  /** Pre-sampled Tug-of-War curve from start to final blow for the ending graph scene. */
+  tugOfWarSeries: WarMovieRopeSample[];
+  /** Accolade winners shot out one by one in the closing credits scene. */
+  accolades: WarMovieAccoladeCredit[];
 }
 
 export interface WarMovieActiveHit {
@@ -107,13 +134,21 @@ export interface BuildWarMovieReelInput {
   isLive?: boolean;
   /** Deterministic PRNG seed for selecting silent-film intertitle phrases. */
   seed?: number;
+  /** Optional target combat duration in seconds (omitted/null = smart auto-scaling by war size). */
+  targetDurationSec?: number | null;
+  /** Optional pre-computed war accolades (e.g. from the full war report); auto-derived from war hits if omitted. */
+  accolades?: readonly WarMovieAccoladeCredit[] | null;
 }
 
 // ── Constants & Silent-Cinema Phrase Banks ──────────────────────────────────
 
 export const OPENING_CARD_SEC = 3.4;
 export const INTERTITLE_CARD_SEC = 2.3;
-export const FINALE_CARD_SEC = 4.8;
+export const FINALE_CARD_SEC = 4.2;
+export const TUG_OF_WAR_GRAPH_CARD_SEC = 5.6;
+export const CREDITS_INTRO_SEC = 1.4;
+export const CREDITS_PER_ACCOLADE_SEC = 2.3;
+export const CREDITS_OUTRO_SEC = 2.2;
 export const HIT_ANIM_DURATION_SEC = 0.72;
 const GAP_THRESHOLD_REAL_SEC = 30 * 60; // 30 minutes of real war silence triggers an intertitle card
 const MIN_GAP_BETWEEN_CARDS_SEC = 6.0;
@@ -144,6 +179,13 @@ const BLITZ_PHRASES = [
   'NO MERCY SHOWN AS THE CHAIN IGNITES!',
   'CHAOS UNLEASHED — HOSPITAL BEDS OVERFLOW!',
   'A RELENTLESS ONSLAUGHT SHAKES THE LEDGER!',
+] as const;
+
+const CHAIN_BREAK_PHRASES = [
+  'THE CHAIN SNAPS! CHAOS BREAKS OUT IN THE RANKS!',
+  'HEARTBREAK ON THE WIRE — {FACTION} DROPS A MASSIVE CHAIN!',
+  'SILENCE ON THE CHAIN CLOCK — {FACTION} MUST REBUILD FROM SCRATCH!',
+  'A CRUSHING BLOW! {FACTION}\'S CHAIN SHATTERS AT {CHAIN}!',
 ] as const;
 
 const CLIMAX_PHRASES = [
@@ -354,6 +396,8 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
       mvpRespect: 0,
       hits: [],
       cards,
+      tugOfWarSeries: [],
+      accolades: [],
     };
   }
 
@@ -368,12 +412,17 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
   interface PendingEvent extends Omit<WarMovieHitEvent, 'movieTimeSec'> {
     realGapBeforeSec: number;
     triggeredLeadChangeTo: WarMovieSide | null;
+    triggeredChainBreak: { side: WarMovieSide; brokenChain: number } | null;
+    triggeredMilestone: number;
     triggeredBlitz: boolean;
   }
 
   const pending: PendingEvent[] = [];
   let prevLeader: WarMovieSide | null = null;
   let recentWindowStartIdx = 0;
+  let lastOurChain = 0;
+  let lastTheirChain = 0;
+  let maxObservedChain = 0;
 
   for (let i = 0; i < warAttacks.length; i++) {
     const { attack, side, timestamp } = warAttacks[i];
@@ -400,8 +449,10 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
       maxLeadMagnitude = Math.abs(leadAfter);
     }
 
+    // Hysteresis scales slightly on giant wars so tiny fluctuations don't spam lead-change cards
+    const leadThreshold = warAttacks.length >= 2000 ? 75 : warAttacks.length >= 400 ? 20 : 5;
     const currentLeader: WarMovieSide | null =
-      leadAfter >= 5 ? 'ours' : leadAfter <= -5 ? 'theirs' : null;
+      leadAfter >= leadThreshold ? 'ours' : leadAfter <= -leadThreshold ? 'theirs' : null;
     const triggeredLeadChangeTo =
       currentLeader !== null && prevLeader !== null && currentLeader !== prevLeader
         ? currentLeader
@@ -410,14 +461,41 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
       prevLeader = currentLeader;
     }
 
-    // Track burst intensity: >= 8 hits within 60 real seconds OR chain milestone 25/50/100/250
+    // Track burst intensity, chain milestones, and broken chains
     while (recentWindowStartIdx < i && timestamp - warAttacks[recentWindowStartIdx].timestamp > 60) {
       recentWindowStartIdx++;
     }
     const burstCount = i - recentWindowStartIdx + 1;
-    const chain = typeof attack.chain === 'number' && Number.isFinite(attack.chain) ? attack.chain : 0;
-    const isChainMilestone = chain === 25 || chain === 50 || chain === 100 || chain === 250 || chain === 500;
-    const triggeredBlitz = isChainMilestone || (burstCount === 12 && i > 10);
+    const chain = typeof attack.chain === 'number' && Number.isFinite(attack.chain) ? Math.round(attack.chain) : 0;
+    if (chain > maxObservedChain) maxObservedChain = chain;
+
+    let triggeredChainBreak: { side: WarMovieSide; brokenChain: number } | null = null;
+    if (chain > 0) {
+      if (side === 'ours') {
+        if (lastOurChain >= 25 && chain <= 2) {
+          triggeredChainBreak = { side: 'ours', brokenChain: lastOurChain };
+        }
+        lastOurChain = chain;
+      } else {
+        if (lastTheirChain >= 25 && chain <= 2) {
+          triggeredChainBreak = { side: 'theirs', brokenChain: lastTheirChain };
+        }
+        lastTheirChain = chain;
+      }
+    }
+
+    const isChainMilestone =
+      chain === 25 ||
+      chain === 50 ||
+      chain === 100 ||
+      chain === 250 ||
+      chain === 500 ||
+      chain === 1000 ||
+      chain === 2500 ||
+      chain === 5000 ||
+      chain === 10000;
+    const triggeredMilestone = isChainMilestone ? chain : 0;
+    const triggeredBlitz = burstCount === 12 && i > 10;
 
     const isStealth = attack.attacker_id == null || !attack.attacker_name?.trim();
     const attackerName = isStealth
@@ -454,63 +532,81 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
       leadAfter: Math.round(leadAfter * 100) / 100,
       realGapBeforeSec,
       triggeredLeadChangeTo,
+      triggeredChainBreak,
+      triggeredMilestone,
       triggeredBlitz,
     });
   }
 
   // 4. Smart compressed timeline allocation:
-  // Active combat target duration scales gracefully with war size (~32s for small wars up to ~90s for huge wars)
-  const targetCombatSec = clamp(24 + Math.sqrt(pending.length) * 2.4, 28, 88);
+  // Auto-scales duration smoothly so even 10k–24k+ hit Diamond wars play as a rich feature film
+  // (~42s for 70 hits, ~85s for 500 hits, ~135s for 2k hits, ~220s for 10k hits, ~300s for 24k hits)
+  const autoCombatSec = clamp(24 + Math.sqrt(pending.length) * 1.85, 28, 300);
+  const targetCombatSec =
+    typeof input.targetDurationSec === 'number' && Number.isFinite(input.targetDurationSec) && input.targetDurationSec > 0
+      ? clamp(input.targetDurationSec, 25, 600)
+      : autoCombatSec;
 
   // Assign compressed weights to each step between consecutive hits (logarithmic compression of real delta)
   const stepWeights: number[] = pending.map((ev, idx) => {
     if (idx === 0) return 0;
     if (ev.realGapBeforeSec >= GAP_THRESHOLD_REAL_SEC) {
-      // Quiet gap handled by an intertitle card; small breathing pad after the card
       return 0.35;
     }
-    // Preserve burst rhythm: rapid hits stay tight, moderate pauses stretch slightly
     return 0.22 + Math.log1p(ev.realGapBeforeSec / 8) * 0.38;
   });
 
   const totalWeight = stepWeights.reduce((sum, w) => sum + w, 0) || 1;
   const secPerWeight = targetCombatSec / totalWeight;
 
-  const hits: WarMovieHitEvent[] = [];
-  let cursorSec = OPENING_CARD_SEC + 0.35;
-  let lastCardEndSec = OPENING_CARD_SEC;
-  let climaxInserted = false;
-  let midCardCount = 0;
-  const maxMidCards = Math.min(8, Math.max(2, Math.floor(targetCombatSec / 11)));
+  // 4b. Pre-select balanced dramatic intertitles across the FULL war (prevents early blitz spam!)
+  const rawCombatTimes = new Float64Array(pending.length);
+  let rawCursor = 0;
+  for (let i = 1; i < pending.length; i++) {
+    rawCursor += stepWeights[i] * secPerWeight;
+    rawCombatTimes[i] = rawCursor;
+  }
 
-  for (let i = 0; i < pending.length; i++) {
+  const maxMidCards = clamp(Math.floor(targetCombatSec / 11), 3, 12);
+  const minSpacingSec = Math.max(MIN_GAP_BETWEEN_CARDS_SEC, targetCombatSec / (maxMidCards + 2.5));
+  const minMilestoneToCelebrate =
+    maxObservedChain >= 1000 ? 250 : maxObservedChain >= 250 ? 100 : 25;
+  const minBreakToCelebrate =
+    maxObservedChain >= 500 ? 100 : 25;
+
+  interface CandidateCard {
+    hitIdx: number;
+    rawTime: number;
+    priority: number;
+    card: Omit<WarMovieIntertitleCard, 'startSec' | 'endSec'>;
+  }
+
+  const candidates: CandidateCard[] = [];
+  let climaxCandidateIdx = -1;
+
+  for (let i = 3; i < pending.length - 3; i++) {
     const ev = pending[i];
-    if (i > 0) {
-      cursorSec += stepWeights[i] * secPerWeight;
-    }
+    const rt = rawCombatTimes[i];
 
-    const elapsedSinceLastCard = cursorSec - lastCardEndSec;
-    const canInsertMidCard =
-      midCardCount < maxMidCards &&
-      i > 2 &&
-      i < pending.length - 3 &&
-      (elapsedSinceLastCard >= MIN_GAP_BETWEEN_CARDS_SEC ||
-        (ev.triggeredLeadChangeTo !== null && elapsedSinceLastCard >= MIN_GAP_FOR_LEAD_CHANGE_SEC));
-
-    if (canInsertMidCard) {
-      let newCard: Omit<WarMovieIntertitleCard, 'startSec' | 'endSec'> | null = null;
-
-      if (ev.realGapBeforeSec >= GAP_THRESHOLD_REAL_SEC) {
-        newCard = {
+    if (ev.realGapBeforeSec >= GAP_THRESHOLD_REAL_SEC) {
+      candidates.push({
+        hitIdx: i,
+        rawTime: rt,
+        priority: 100 + Math.min(20, ev.realGapBeforeSec / 1800),
+        card: {
           id: `card-gap-${i}`,
           kind: 'gap',
           kicker: `INTERMISSION · ${formatDurationGap(ev.realGapBeforeSec).toUpperCase()}`,
           headline: pickPhrase(GAP_PHRASES, rng, usedPhrases),
-        };
-      } else if (ev.triggeredLeadChangeTo) {
-        const leaderName =
-          ev.triggeredLeadChangeTo === 'ours' ? ourFactionName : opponent.name;
-        newCard = {
+        },
+      });
+    } else if (ev.triggeredLeadChangeTo) {
+      const leaderName = ev.triggeredLeadChangeTo === 'ours' ? ourFactionName : opponent.name;
+      candidates.push({
+        hitIdx: i,
+        rawTime: rt,
+        priority: 95,
+        card: {
           id: `card-lead-${i}`,
           kind: 'lead-change',
           kicker: 'BREAKING WIRE · LEAD CHANGE',
@@ -519,32 +615,100 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
             leaderName.toUpperCase(),
           ),
           subtext: `${ourFactionName}: ${Math.round(ev.ourScoreAfter).toLocaleString('en-US')} — ${opponent.name}: ${Math.round(ev.theirScoreAfter).toLocaleString('en-US')}`,
-        };
-      } else if (!climaxInserted && i >= Math.floor(pending.length * 0.8)) {
-        climaxInserted = true;
-        newCard = {
-          id: `card-climax-${i}`,
-          kind: 'climax',
-          kicker: 'FINAL ACT',
-          headline: pickPhrase(CLIMAX_PHRASES, rng, usedPhrases),
-        };
-      } else if (ev.triggeredBlitz) {
-        newCard = {
+        },
+      });
+    } else if (ev.triggeredChainBreak && ev.triggeredChainBreak.brokenChain >= minBreakToCelebrate) {
+      const brokenFaction =
+        ev.triggeredChainBreak.side === 'ours' ? ourFactionName : opponent.name;
+      const brokenCount = ev.triggeredChainBreak.brokenChain;
+      candidates.push({
+        hitIdx: i,
+        rawTime: rt,
+        priority: 90 + Math.min(10, brokenCount / 250),
+        card: {
+          id: `card-break-${i}`,
+          kind: 'chain-break',
+          kicker: `CHAIN BROKEN AT ${brokenCount.toLocaleString('en-US')}`,
+          headline: pickPhrase(CHAIN_BREAK_PHRASES, rng, usedPhrases)
+            .replace('{FACTION}', brokenFaction.toUpperCase())
+            .replace('{CHAIN}', brokenCount.toLocaleString('en-US')),
+        },
+      });
+    } else if (ev.triggeredMilestone >= minMilestoneToCelebrate) {
+      candidates.push({
+        hitIdx: i,
+        rawTime: rt,
+        priority: 70 + Math.log10(ev.triggeredMilestone) * 6,
+        card: {
           id: `card-blitz-${i}`,
           kind: 'blitz',
-          kicker: ev.chain >= 25 ? `CHAIN MILESTONE · ${ev.chain} HITS` : 'FLASH DISPATCH',
+          kicker: `CHAIN MILESTONE · ${ev.triggeredMilestone.toLocaleString('en-US')} HITS`,
           headline: pickPhrase(BLITZ_PHRASES, rng, usedPhrases),
-        };
-      }
+        },
+      });
+    } else if (ev.triggeredBlitz) {
+      candidates.push({
+        hitIdx: i,
+        rawTime: rt,
+        priority: 40,
+        card: {
+          id: `card-blitz-${i}`,
+          kind: 'blitz',
+          kicker: 'FLASH DISPATCH',
+          headline: pickPhrase(BLITZ_PHRASES, rng, usedPhrases),
+        },
+      });
+    }
 
-      if (newCard) {
-        const startSec = cursorSec + 0.2;
-        const endSec = startSec + INTERTITLE_CARD_SEC;
-        cards.push({ ...newCard, startSec, endSec });
-        cursorSec = endSec + 0.35;
-        lastCardEndSec = endSec;
-        midCardCount++;
-      }
+    if (climaxCandidateIdx < 0 && i >= Math.floor(pending.length * 0.82)) {
+      climaxCandidateIdx = i;
+    }
+  }
+
+  if (climaxCandidateIdx >= 0) {
+    candidates.push({
+      hitIdx: climaxCandidateIdx,
+      rawTime: rawCombatTimes[climaxCandidateIdx],
+      priority: 88,
+      card: {
+        id: `card-climax-${climaxCandidateIdx}`,
+        kind: 'climax',
+        kicker: 'FINAL ACT',
+        headline: pickPhrase(CLIMAX_PHRASES, rng, usedPhrases),
+      },
+    });
+  }
+
+  // Pick highest-priority non-overlapping scenes evenly paced across the full movie
+  candidates.sort((a, b) => b.priority - a.priority || a.hitIdx - b.hitIdx);
+  const chosenCards = new Map<number, Omit<WarMovieIntertitleCard, 'startSec' | 'endSec'>>();
+  const chosenTimes: number[] = [];
+
+  for (const cand of candidates) {
+    if (chosenCards.size >= maxMidCards) break;
+    const minDist = cand.card.kind === 'lead-change' ? MIN_GAP_FOR_LEAD_CHANGE_SEC : minSpacingSec;
+    const tooClose = chosenTimes.some(t => Math.abs(t - cand.rawTime) < minDist);
+    if (tooClose) continue;
+    chosenCards.set(cand.hitIdx, cand.card);
+    chosenTimes.push(cand.rawTime);
+  }
+
+  // Build final chronological hit timeline with selected intertitle cards inserted
+  const hits: WarMovieHitEvent[] = [];
+  let cursorSec = OPENING_CARD_SEC + 0.35;
+
+  for (let i = 0; i < pending.length; i++) {
+    const ev = pending[i];
+    if (i > 0) {
+      cursorSec += stepWeights[i] * secPerWeight;
+    }
+
+    const newCard = chosenCards.get(i);
+    if (newCard) {
+      const startSec = cursorSec + 0.2;
+      const endSec = startSec + INTERTITLE_CARD_SEC;
+      cards.push({ ...newCard, startSec, endSec });
+      cursorSec = endSec + 0.35;
     }
 
     hits.push({
@@ -629,15 +793,61 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
     kind: 'finale',
     startSec: finaleStart,
     endSec: finaleEnd,
-    kicker: winnerSide === 'ongoing' ? 'TO BE CONTINUED · LIVE WAR' : 'FINAL EDITION · THE END',
+    kicker: winnerSide === 'ongoing' ? 'TO BE CONTINUED · LIVE WAR' : 'FINAL EDITION · THE VERDICT',
     headline: finaleHeadline,
     subtext: finaleSubtextParts.join(' · '),
   });
 
-  const targetScale =
-    input.warTarget && input.warTarget > 0
-      ? Math.max(maxLeadMagnitude, input.warTarget)
-      : Math.max(maxLeadMagnitude, 10);
+  const peakLeadMagnitude = Math.max(maxLeadMagnitude, 1);
+
+  // 6. Pre-sample the Tug-of-War graph curve (up to 140 points from 0 -> final blow)
+  const tugOfWarSeries = buildTugOfWarSeries({
+    hits,
+    winnerSide,
+    finalOurScore,
+    finalTheirScore,
+    maxLeadMagnitude: peakLeadMagnitude,
+    warTarget: input.warTarget ?? null,
+    warStart,
+  });
+
+  // 7. Build Accolades Cast Credits (use pre-computed report accolades when passed, else derive from hits)
+  const accolades: WarMovieAccoladeCredit[] =
+    input.accolades && input.accolades.length > 0
+      ? [...input.accolades]
+      : deriveMovieAccoladesFromHits(hits, winnerSide !== 'theirs');
+
+  // Append Closing Scene 1: Animated Tug-of-War Graph Card
+  const graphStart = finaleEnd;
+  const graphEnd = Math.round((graphStart + TUG_OF_WAR_GRAPH_CARD_SEC) * 1000) / 1000;
+  cards.push({
+    id: 'card-tug-of-war-graph',
+    kind: 'tug-of-war-graph',
+    startSec: graphStart,
+    endSec: graphEnd,
+    kicker: 'THE WAR IN INK · TUG-OF-WAR GRAPH',
+    headline: `${ourFactionName.toUpperCase()} vs. ${opponent.name.toUpperCase()}`,
+    subtext: `Final Score ${Math.round(finalOurScore).toLocaleString('en-US')} — ${Math.round(finalTheirScore).toLocaleString('en-US')}`,
+  });
+
+  // Append Closing Scene 2: Animated Accolades Credits ("shot out" one by one)
+  let totalEndSec = graphEnd;
+  if (accolades.length > 0) {
+    const creditsDuration =
+      CREDITS_INTRO_SEC + accolades.length * CREDITS_PER_ACCOLADE_SEC + CREDITS_OUTRO_SEC;
+    const creditsStart = graphEnd;
+    const creditsEnd = Math.round((creditsStart + creditsDuration) * 1000) / 1000;
+    cards.push({
+      id: 'card-accolades-credits',
+      kind: 'accolades-credits',
+      startSec: creditsStart,
+      endSec: creditsEnd,
+      kicker: `STARRING · ${ourFactionName.toUpperCase()} HONORS`,
+      headline: 'WAR ACCOLADES & CREDITS',
+      subtext: `${accolades.length} ${accolades.length === 1 ? 'Honor' : 'Honors'} Awarded`,
+    });
+    totalEndSec = creditsEnd;
+  }
 
   return {
     ourFactionId: input.ourFactionId,
@@ -650,8 +860,8 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
     warTarget: input.warTarget ?? null,
     winnerSide,
     winnerName,
-    totalDurationSec: Math.round(finaleEnd * 1000) / 1000,
-    maxLeadMagnitude: targetScale,
+    totalDurationSec: Math.round(totalEndSec * 1000) / 1000,
+    maxLeadMagnitude: peakLeadMagnitude,
     finalOurScore,
     finalTheirScore,
     totalWarHits: hits.length,
@@ -662,7 +872,341 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
     mvpRespect,
     hits,
     cards,
+    tugOfWarSeries,
+    accolades,
   };
+}
+
+// ── Tug-of-War Rope Calibration & Series Sampler ────────────────────────────
+
+function computeRopePositionAtHit(params: {
+  hitIdx: number;
+  totalHits: number;
+  lead: number;
+  winnerSide: WarMovieReel['winnerSide'];
+  finalOurScore: number;
+  finalTheirScore: number;
+  maxLeadMagnitude: number;
+  warTarget: number | null;
+}): number {
+  const {
+    hitIdx,
+    totalHits,
+    lead,
+    winnerSide,
+    finalOurScore,
+    finalTheirScore,
+    maxLeadMagnitude,
+    warTarget,
+  } = params;
+
+  if (hitIdx < 0 || totalHits <= 0) return 0;
+
+  if (winnerSide === 'ours' || winnerSide === 'theirs') {
+    const targetEnd = winnerSide === 'ours' ? -1 : 1;
+    const finalLead = finalOurScore - finalTheirScore;
+    const hitProgress = clamp((hitIdx + 1) / totalHits, 0, 1);
+    const matchesWinnerSign =
+      (winnerSide === 'ours' && finalLead > 0) ||
+      (winnerSide === 'theirs' && finalLead < 0);
+
+    if (matchesWinnerSign) {
+      const finalMag = Math.abs(finalLead);
+      const earlyScale = Math.max(finalMag * 1.08, maxLeadMagnitude * 1.08, 1);
+      const dynamicScale = earlyScale + (finalMag - earlyScale) * hitProgress * hitProgress;
+      return hitIdx === totalHits - 1
+        ? targetEnd
+        : lead === 0
+          ? 0
+          : clamp(-lead / Math.max(1e-6, dynamicScale), -1, 1);
+    }
+
+    const naturalRope =
+      lead === 0 ? 0 : clamp(-lead / Math.max(1, maxLeadMagnitude * 1.08), -0.92, 0.92);
+    const pullBlend = hitProgress * hitProgress * hitProgress;
+    return hitIdx === totalHits - 1
+      ? targetEnd
+      : clamp(naturalRope + (targetEnd - naturalRope) * pullBlend, -1, 1);
+  }
+
+  const ongoingScale =
+    winnerSide === 'ongoing' && warTarget && warTarget > 0
+      ? Math.max(maxLeadMagnitude, warTarget)
+      : Math.max(1, maxLeadMagnitude);
+  return lead === 0 ? 0 : clamp(-lead / ongoingScale, -1, 1);
+}
+
+function buildTugOfWarSeries(params: {
+  hits: readonly WarMovieHitEvent[];
+  winnerSide: WarMovieReel['winnerSide'];
+  finalOurScore: number;
+  finalTheirScore: number;
+  maxLeadMagnitude: number;
+  warTarget: number | null;
+  warStart: number;
+}): WarMovieRopeSample[] {
+  const { hits, winnerSide, finalOurScore, finalTheirScore, maxLeadMagnitude, warTarget, warStart } = params;
+  if (hits.length === 0) return [];
+
+  const maxPoints = 140;
+  const series: WarMovieRopeSample[] = [
+    { progress: 0, rope: 0, lead: 0, hitIndex: 0, timestamp: warStart },
+  ];
+
+  const total = hits.length;
+  const sampleCount = Math.min(total, maxPoints);
+  let prevIdx = -1;
+  for (let s = 0; s < sampleCount; s++) {
+    const hitIdx =
+      s === sampleCount - 1
+        ? total - 1
+        : Math.min(total - 1, Math.floor(((s + 1) / sampleCount) * total) - 1);
+    if (hitIdx < 0 || hitIdx === prevIdx) continue;
+    prevIdx = hitIdx;
+    const h = hits[hitIdx];
+    const rope = computeRopePositionAtHit({
+      hitIdx,
+      totalHits: total,
+      lead: h.leadAfter,
+      winnerSide,
+      finalOurScore,
+      finalTheirScore,
+      maxLeadMagnitude,
+      warTarget,
+    });
+    series.push({
+      progress: (hitIdx + 1) / total,
+      rope,
+      lead: h.leadAfter,
+      hitIndex: h.index,
+      timestamp: h.timestamp,
+    });
+  }
+
+  return series;
+}
+
+// ── War Movie Accolade Credit Derivation (Works for Live, Shared & Mock Wars) ─
+
+function deriveMovieAccoladesFromHits(
+  hits: readonly WarMovieHitEvent[],
+  isVictory: boolean,
+): WarMovieAccoladeCredit[] {
+  interface FighterStats {
+    name: string;
+    wins: number;
+    respect: number;
+    losses: number;
+    hitsTaken: number;
+    hospitalizations: number;
+    mugs: number;
+    assists: number;
+    retaliations: number;
+    groupHits: number;
+    stalemates: number;
+    chainBonuses: number;
+  }
+
+  const statsMap = new Map<string, FighterStats>();
+  const ensureFighter = (name: string): FighterStats => {
+    let entry = statsMap.get(name);
+    if (!entry) {
+      entry = {
+        name,
+        wins: 0,
+        respect: 0,
+        losses: 0,
+        hitsTaken: 0,
+        hospitalizations: 0,
+        mugs: 0,
+        assists: 0,
+        retaliations: 0,
+        groupHits: 0,
+        stalemates: 0,
+        chainBonuses: 0,
+      };
+      statsMap.set(name, entry);
+    }
+    return entry;
+  };
+
+  for (const h of hits) {
+    if (h.side === 'ours') {
+      if (h.isStealth) continue;
+      const f = ensureFighter(h.attackerName);
+      if (h.isWin) {
+        f.wins++;
+        f.respect += h.respectGain;
+        const lower = h.result.toLowerCase();
+        if (lower.includes('hosp')) f.hospitalizations++;
+        else if (lower.includes('mug')) f.mugs++;
+        if (h.isRetaliation) f.retaliations++;
+        if (h.isGroup) f.groupHits++;
+        if (
+          h.chain === 10 ||
+          h.chain === 25 ||
+          h.chain === 50 ||
+          h.chain === 100 ||
+          h.chain === 250 ||
+          h.chain === 500 ||
+          h.chain === 1000 ||
+          h.chain === 2500 ||
+          h.chain === 5000 ||
+          h.chain === 10000
+        ) {
+          f.chainBonuses++;
+        }
+      } else if (h.result.toLowerCase() === 'assist') {
+        f.assists++;
+      } else if (h.result.toLowerCase().includes('stale')) {
+        f.stalemates++;
+      } else {
+        f.losses++;
+      }
+    } else {
+      // Enemy attacked our defender
+      const f = ensureFighter(h.defenderName);
+      if (h.isWin) f.hitsTaken++;
+    }
+  }
+
+  const fighters = Array.from(statsMap.values());
+  if (fighters.length === 0) return [];
+
+  interface AccoladeRule {
+    id: string;
+    title: string;
+    tagline: string;
+    score: (f: FighterStats) => number;
+    format: (f: FighterStats) => string;
+    isMin?: boolean;
+    minThreshold: number;
+  }
+
+  const rules: AccoladeRule[] = [
+    {
+      id: isVictory ? 'sweatlord' : 'violinist_on_titanic',
+      title: isVictory ? 'Sweatlord' : 'Violinist on the Titanic',
+      tagline: isVictory
+        ? 'Topped the war charts and carried the frontline.'
+        : 'Went down swinging until the very final bell.',
+      score: f => f.respect,
+      format: f => `${Math.round(f.respect).toLocaleString('en-US')} Respect · ${f.wins.toLocaleString('en-US')} Wins`,
+      minThreshold: 1,
+    },
+    {
+      id: 'the-warmonger',
+      title: 'The Warmonger',
+      tagline: 'Most winning war blows landed on the enemy.',
+      score: f => f.wins,
+      format: f => `${f.wins.toLocaleString('en-US')} War Wins`,
+      minThreshold: 1,
+    },
+    {
+      id: 'chain_smoking_hero',
+      title: 'Chain-Smoking Hero',
+      tagline: 'Struck right on the big chain bonus milestones.',
+      score: f => f.chainBonuses,
+      format: f => `${f.chainBonuses.toLocaleString('en-US')} Chain Bonus ${f.chainBonuses === 1 ? 'Hit' : 'Hits'}`,
+      minThreshold: 1,
+    },
+    {
+      id: isVictory ? 'petty_avenger' : 'spite_machine',
+      title: isVictory ? 'Petty Avenger' : 'Spite Machine',
+      tagline: 'Made sure every enemy hit paid an immediate price.',
+      score: f => f.retaliations,
+      format: f => `${f.retaliations.toLocaleString('en-US')} Retaliations`,
+      minThreshold: 1,
+    },
+    {
+      id: 'the-hospitalizer',
+      title: 'The Hospitalizer',
+      tagline: 'Filled the Torn City hospital beds all war long.',
+      score: f => f.hospitalizations,
+      format: f => `${f.hospitalizations.toLocaleString('en-US')} Hospitalizations`,
+      minThreshold: 2,
+    },
+    {
+      id: isVictory ? 'war_profiteer' : 'the_silver_lining',
+      title: isVictory ? 'War Profiteer' : 'The Silver Lining',
+      tagline: 'Turned a faction war into a personal payday.',
+      score: f => f.mugs,
+      format: f => `${f.mugs.toLocaleString('en-US')} Mugs`,
+      minThreshold: 1,
+    },
+    {
+      id: 'coward_in_numbers',
+      title: 'Jump Squad Leader',
+      tagline: 'Led the pack on coordinated group attacks.',
+      score: f => f.groupHits,
+      format: f => `${f.groupHits.toLocaleString('en-US')} Group Attacks`,
+      minThreshold: 1,
+    },
+    {
+      id: 'the-wingman',
+      title: 'The Wingman',
+      tagline: 'Always there to back up teammates in the thick of it.',
+      score: f => f.assists,
+      format: f => `${f.assists.toLocaleString('en-US')} Assists`,
+      minThreshold: 1,
+    },
+    {
+      id: isVictory ? 'free_respect_dispenser' : 'tactical_decoy',
+      title: isVictory ? 'Free Respect Dispenser' : 'Tactical Decoy',
+      tagline: 'Soaked up enemy attacks so the rest could keep hitting.',
+      score: f => f.losses + f.hitsTaken,
+      format: f => `${(f.losses + f.hitsTaken).toLocaleString('en-US')} Hits Absorbed`,
+      minThreshold: 2,
+    },
+    {
+      id: isVictory ? 'pillow_fighter' : 'the_brick_wall',
+      title: isVictory ? 'Pillow Fighter' : 'The Brick Wall',
+      tagline: 'Refused to go down in grueling 25-turn stalemates.',
+      score: f => f.stalemates,
+      format: f => `${f.stalemates.toLocaleString('en-US')} Stalemates`,
+      minThreshold: 1,
+    },
+    {
+      id: isVictory ? 'the_hitchhiker' : 'the_ghost',
+      title: isVictory ? 'The Hitchhiker' : 'The Ghost',
+      tagline: 'Did just enough to get their name on the cast list.',
+      score: f => f.wins,
+      format: f => `${f.wins} War ${f.wins === 1 ? 'Win' : 'Wins'}`,
+      isMin: true,
+      minThreshold: 1,
+    },
+  ];
+
+  // Spread honors across distinct stars (max 2 accolades per member when possible so more teammates shine!)
+  const memberWinCount = new Map<string, number>();
+  const credits: WarMovieAccoladeCredit[] = [];
+
+  for (const rule of rules) {
+    const eligible = fighters
+      .filter(f => rule.score(f) >= rule.minThreshold)
+      .sort((a, b) => {
+        const diff = rule.isMin ? rule.score(a) - rule.score(b) : rule.score(b) - rule.score(a);
+        if (diff !== 0) return diff;
+        if (b.respect !== a.respect) return b.respect - a.respect;
+        return a.name.localeCompare(b.name);
+      });
+
+    if (eligible.length === 0) continue;
+    // Prefer a winner with fewer than 2 accolades already so the credits spotlight many faction members
+    const chosen =
+      eligible.find(f => (memberWinCount.get(f.name) ?? 0) < 2) ?? eligible[0];
+
+    memberWinCount.set(chosen.name, (memberWinCount.get(chosen.name) ?? 0) + 1);
+    credits.push({
+      id: rule.id,
+      title: rule.title,
+      memberName: chosen.name,
+      metricLabel: rule.format(chosen),
+      tagline: rule.tagline,
+    });
+  }
+
+  return credits;
 }
 
 // ── O(log N) Frame Sampler ──────────────────────────────────────────────────
@@ -675,13 +1219,15 @@ export function sampleWarMovieFrame(reel: WarMovieReel, rawTimeSec: number): War
   const timeSec = clamp(rawTimeSec, 0, reel.totalDurationSec);
   const progressRatio = reel.totalDurationSec > 0 ? timeSec / reel.totalDurationSec : 1;
 
-  // Check if an intertitle / opening / finale card is currently displayed
+  // Check if an intertitle / opening / finale / graph / credits card is currently displayed
   let activeCard: (WarMovieIntertitleCard & { progress: number }) | null = null;
-  for (const card of reel.cards) {
-    const inCard =
-      card.kind === 'finale'
-        ? timeSec >= card.startSec
-        : timeSec >= card.startSec && timeSec <= card.endSec;
+  const lastCardIdx = reel.cards.length - 1;
+  for (let ci = 0; ci < reel.cards.length; ci++) {
+    const card = reel.cards[ci];
+    const isVeryLastCard = ci === lastCardIdx;
+    const inCard = isVeryLastCard
+      ? timeSec >= card.startSec
+      : timeSec >= card.startSec && timeSec < card.endSec;
     if (inCard) {
       const span = Math.max(0.001, card.endSec - card.startSec);
       activeCard = {
@@ -713,25 +1259,108 @@ export function sampleWarMovieFrame(reel: WarMovieReel, rawTimeSec: number): War
   const theirScore = lastHit ? lastHit.theirScoreAfter : 0;
   const lead = lastHit ? lastHit.leadAfter : 0;
 
-  // Rope offset in [-1, 1]: negative pulls toward Our Faction (left), positive pulls toward Opponent (right)
-  const ropePosition = lead === 0 ? 0 : clamp(-lead / Math.max(1, reel.maxLeadMagnitude), -1, 1);
+  const ropePosition = computeRopePositionAtHit({
+    hitIdx: lastIdx,
+    totalHits: reel.totalWarHits,
+    lead,
+    winnerSide: reel.winnerSide,
+    finalOurScore: reel.finalOurScore,
+    finalTheirScore: reel.finalTheirScore,
+    maxLeadMagnitude: reel.maxLeadMagnitude,
+    warTarget: reel.warTarget,
+  });
 
-  // Collect up to MAX_CONCURRENT_ACTIVE_HITS currently animating in flight
+  // Collect up to MAX_CONCURRENT_ACTIVE_HITS currently animating in flight.
+  // For sparse wars: animate every hit directly on its exact movieTimeSec.
+  // For high-density barrages (e.g. 2k–24k+ hits): use staggered deterministic lane slots so
+  // each featured strike glides smoothly across the full 0 -> 1 arc without mid-flight flicker!
   const activeHits: WarMovieActiveHit[] = [];
   if (lastIdx >= 0) {
-    for (let i = lastIdx; i >= 0 && activeHits.length < MAX_CONCURRENT_ACTIVE_HITS; i--) {
-      const h = hits[i];
-      const elapsed = timeSec - h.movieTimeSec;
-      if (elapsed > HIT_ANIM_DURATION_SEC) break;
-      if (elapsed >= 0) {
-        activeHits.push({
-          event: h,
-          progress: clamp(elapsed / HIT_ANIM_DURATION_SEC, 0, 1),
-          lane: h.index % MAX_CONCURRENT_ACTIVE_HITS,
-        });
+    const windowMinTime = timeSec - HIT_ANIM_DURATION_SEC;
+    // Binary search for first hit with movieTimeSec >= windowMinTime
+    let wLo = 0;
+    let wHi = lastIdx;
+    let windowStartIdx = lastIdx + 1;
+    while (wLo <= wHi) {
+      const mid = (wLo + wHi) >>> 1;
+      if (hits[mid].movieTimeSec >= windowMinTime) {
+        windowStartIdx = mid;
+        wHi = mid - 1;
+      } else {
+        wLo = mid + 1;
       }
     }
-    activeHits.reverse();
+
+    const inWindowCount = lastIdx - windowStartIdx + 1;
+    if (inWindowCount > 0 && inWindowCount <= MAX_CONCURRENT_ACTIVE_HITS) {
+      for (let i = windowStartIdx; i <= lastIdx; i++) {
+        const h = hits[i];
+        const elapsed = timeSec - h.movieTimeSec;
+        if (elapsed >= 0 && elapsed <= HIT_ANIM_DURATION_SEC) {
+          activeHits.push({
+            event: h,
+            progress: clamp(elapsed / HIT_ANIM_DURATION_SEC, 0, 1),
+            lane: h.index % MAX_CONCURRENT_ACTIVE_HITS,
+          });
+        }
+      }
+    } else if (inWindowCount > MAX_CONCURRENT_ACTIVE_HITS) {
+      const laneStep = HIT_ANIM_DURATION_SEC / MAX_CONCURRENT_ACTIVE_HITS;
+
+      const findFirstAtOrAfter = (t: number): number => {
+        let a = 0;
+        let b = lastIdx;
+        let res = lastIdx + 1;
+        while (a <= b) {
+          const mid = (a + b) >>> 1;
+          if (hits[mid].movieTimeSec >= t) {
+            res = mid;
+            b = mid - 1;
+          } else {
+            a = mid + 1;
+          }
+        }
+        return res;
+      };
+
+      const hitDramaScore = (h: WarMovieHitEvent): number =>
+        (h.isWin ? 10 : 1) +
+        h.respectGain +
+        (h.isRetaliation ? 8 : 0) +
+        (h.chain >= 25 && (h.chain % 25 === 0 || h.chain % 100 === 0) ? 12 : 0);
+
+      for (let lane = 0; lane < MAX_CONCURRENT_ACTIVE_HITS; lane++) {
+        const phase = lane * laneStep;
+        const slotStart =
+          Math.floor((timeSec - phase) / HIT_ANIM_DURATION_SEC) * HIT_ANIM_DURATION_SEC + phase;
+        const progress = clamp((timeSec - slotStart) / HIT_ANIM_DURATION_SEC, 0, 1);
+        if (slotStart < OPENING_CARD_SEC || progress < 0 || progress > 1) continue;
+
+        // Pick the single most notable hit from the already-completed [slotStart - laneStep, slotStart] bucket
+        // so the animated hit is 100% locked from progress 0.0 -> 1.0 with zero mid-flight flickering.
+        const bucketStart = slotStart - laneStep;
+        const startIdx = findFirstAtOrAfter(bucketStart);
+        let bestHit: WarMovieHitEvent | null = null;
+        let bestScore = -1;
+        for (let i = startIdx; i <= lastIdx; i++) {
+          const h = hits[i];
+          if (h.movieTimeSec > slotStart) break;
+          const sc = hitDramaScore(h);
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestHit = h;
+          }
+        }
+        if (bestHit) {
+          activeHits.push({
+            event: bestHit,
+            progress,
+            lane,
+          });
+        }
+      }
+      activeHits.sort((a, b) => a.progress - b.progress);
+    }
   }
 
   const recentStart = Math.max(0, lastIdx - 3);
@@ -891,5 +1520,205 @@ export function createDemoWarMovieInput(): BuildWarMovieReelInput {
     warResult: 'victory',
     isLive: false,
     seed: 1927,
+  };
+}
+
+// ── 24,000-Hit 100v100 Diamond Slugfest Mock Generator ──────────────────────
+
+const MOCK_PREFIXES_OURS = [
+  'Corvo', 'Vesper', 'Marlowe', 'Sable', 'Hollis', 'Vance', 'Rowan', 'Dante', 'Kira', 'Milo',
+  'Nolan', 'Tessa', 'Gideon', 'Freya', 'Bram', 'Cora', 'Jude', 'Iris', 'Orson', 'Vera',
+] as const;
+
+const MOCK_PREFIXES_THEIRS = [
+  'Blackthorn', 'Rook', 'Kestrel', 'Vane', 'Marrow', 'Graves', 'Thorne', 'Vex', 'Slate', 'Cinder',
+  'Draven', 'Nyx', 'Bane', 'Krag', 'Sloan', 'Riven', 'Frost', 'Talon', 'Cross', 'Wraith',
+] as const;
+
+const MOCK_SUFFIXES = ['Prime', 'IX', 'Red', 'Zero', 'Ace'] as const;
+
+function buildMockRoster(
+  prefixes: readonly string[],
+  startId: number,
+  count: number,
+): Array<{ id: number; name: string }> {
+  const roster: Array<{ id: number; name: string }> = [];
+  for (let i = 0; i < count; i++) {
+    const base = prefixes[i % prefixes.length];
+    const tier = Math.floor(i / prefixes.length);
+    const suffix = tier === 0 ? '' : `_${MOCK_SUFFIXES[tier - 1] ?? tier}`;
+    roster.push({ id: startId + i, name: `${base}${suffix}` });
+  }
+  return roster;
+}
+
+/**
+ * Generates a realistic 24,000-hit, 100-vs-100 Diamond Ranked War slugfest spanning ~48 hours
+ * with power-law heavy hitters, waves, quiet overnight lulls, big chains (up to 2,500),
+ * broken chains, lead changes, retaliations, and stealth strikes.
+ */
+export function createDiamond24kMockWarMovieInput(): BuildWarMovieReelInput {
+  const TOTAL_HITS = 24_000;
+  const ourFactionId = 90001;
+  const opposingFactionId = 90002;
+  const ourRoster = buildMockRoster(MOCK_PREFIXES_OURS, 100_001, 100);
+  const enemyRoster = buildMockRoster(MOCK_PREFIXES_THEIRS, 200_001, 100);
+
+  const baseTs = 1760400000; // 2025-10-14 00:00:00 TCT
+  let ts = baseTs;
+  let rng = 24_000_100;
+  const nextRand = () => {
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    return rng;
+  };
+  const pickZipf = (size: number) => {
+    const u = (nextRand() % 10_000) / 10_000;
+    return Math.min(size - 1, Math.floor(Math.pow(u, 2.0) * size));
+  };
+
+  const attacks: RawAttack[] = new Array(TOTAL_HITS);
+  let ourChain = 0;
+  let theirChain = 0;
+
+  // Burst trackers so realistic Torn players land 2–6 hits in a row
+  let burstAttOurs = 0;
+  let burstLeftOurs = 0;
+  let burstAttTheirs = 0;
+  let burstLeftTheirs = 0;
+
+  for (let i = 0; i < TOTAL_HITS; i++) {
+    const r = nextRand();
+
+    // Realistic 6-act Diamond war pacing across ~48 hours:
+    // - Act 1 (0..4,000): Opponent surges ahead early
+    // - Overnight lull at hit 4,000 (1.5 hours)
+    // - Act 2 (4,000..9,000): Midnight Press rallies & steals lead (2,500 chain!)
+    // - Chain break at hit 9,000
+    // - Act 3 (9,000..14,500): Iron Syndicate storms back into the lead
+    // - Overnight lull at hit 14,500 (2 hours)
+    // - Act 4 (14,500..19,500): Midnight Press counter-wave retakes lead
+    // - Act 5 (19,500..24,000): Explosive climax sealing Midnight Press victory
+    let dt = 2 + (r % 11);
+    if (i === 4_000) {
+      dt = 5400; // 1.5h overnight lull
+      ourChain = 0;
+      theirChain = 0;
+    } else if (i === 14_500) {
+      dt = 7200; // 2.0h quiet intermission
+      ourChain = 0;
+      theirChain = 0;
+    } else if (i === 9_000) {
+      dt = 420; // Dramatic broken chain!
+      ourChain = 0;
+    } else if (i === 12_200) {
+      dt = 380; // Enemy chain breaks!
+      theirChain = 0;
+    } else if (i === 19_500) {
+      dt = 2400; // 40-min calm before final push
+      theirChain = 0;
+    } else if (r % 900 === 0) {
+      dt = 35 + (r % 120);
+    }
+    ts += dt;
+
+    let ourWinBiasPct = 52;
+    if (i < 4_000) ourWinBiasPct = 42;
+    else if (i < 9_000) ourWinBiasPct = 61;
+    else if (i < 14_500) ourWinBiasPct = 41;
+    else if (i < 19_500) ourWinBiasPct = 59;
+    else ourWinBiasPct = 56;
+
+    const isOurs = (r % 100) < ourWinBiasPct;
+
+    let attIdx: number;
+    if (isOurs) {
+      if (burstLeftOurs <= 0) {
+        burstAttOurs = pickZipf(100);
+        burstLeftOurs = 1 + (nextRand() % 5);
+      }
+      burstLeftOurs--;
+      attIdx = burstAttOurs;
+    } else {
+      if (burstLeftTheirs <= 0) {
+        burstAttTheirs = pickZipf(100);
+        burstLeftTheirs = 1 + (nextRand() % 5);
+      }
+      burstLeftTheirs--;
+      attIdx = burstAttTheirs;
+    }
+    const defIdx = pickZipf(100);
+
+    const att = isOurs ? ourRoster[attIdx] : enemyRoster[attIdx];
+    const def = isOurs ? enemyRoster[defIdx] : ourRoster[defIdx];
+
+    const roll = nextRand() % 100;
+    let result = 'Hospitalized';
+    if (roll < 78) result = 'Hospitalized';
+    else if (roll < 86) result = 'Attacked';
+    else if (roll < 90) result = 'Mugged';
+    else if (roll < 96) result = 'Lost';
+    else if (roll < 99) result = 'Assist';
+    else result = 'Stalemate';
+
+    const isWin = result === 'Hospitalized' || result === 'Attacked' || result === 'Mugged';
+    const isStealth = !isOurs && (nextRand() % 14 === 0);
+    const isGroup = isWin && (nextRand() % 12 === 0);
+    const isRetaliation = isWin && (nextRand() % 25 === 0);
+
+    let chainVal = 0;
+    if (isWin) {
+      if (isOurs) {
+        ourChain++;
+        chainVal = ourChain;
+      } else {
+        theirChain++;
+        chainVal = theirChain;
+      }
+    }
+
+    const baseRespect = isWin
+      ? 3.2 + ((nextRand() % 380) / 100) + (isRetaliation ? 3.5 : 0) + (isGroup ? 0.8 : 0)
+      : 0;
+    const respectGain = Math.round(baseRespect * 100) / 100;
+
+    attacks[i] = {
+      id: 900_001 + i,
+      started: ts - 4,
+      ended: ts,
+      attacker_id: isStealth ? null : att.id,
+      attacker_name: isStealth ? null : att.name,
+      attacker_faction_id: isStealth ? null : isOurs ? ourFactionId : opposingFactionId,
+      defender_id: def.id,
+      defender_name: def.name,
+      defender_faction_id: isOurs ? opposingFactionId : ourFactionId,
+      defender_faction_name: isOurs ? 'The Iron Syndicate' : 'Midnight Press',
+      is_ranked_war: true,
+      is_interrupted: false,
+      is_raid: false,
+      mod_war: 2,
+      chain: chainVal,
+      result,
+      respect_gain: respectGain,
+      mod_fair_fight: 2.5,
+      mod_group: isGroup ? 1.25 : 1,
+      mod_retaliation: isRetaliation ? 1.5 : 1,
+      mod_overseas: 1,
+      mod_chain: 1,
+    };
+  }
+
+  return {
+    attacks,
+    ourFactionId,
+    ourFactionName: 'Midnight Press',
+    opposingFactionId,
+    opposingFactionName: 'The Iron Syndicate',
+    warId: 99420,
+    warStart: baseTs,
+    warEnd: ts,
+    warTarget: 50_000,
+    warResult: 'victory',
+    isLive: false,
+    seed: 99420,
   };
 }

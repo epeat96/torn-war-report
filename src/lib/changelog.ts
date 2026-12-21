@@ -51,6 +51,33 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.5',
+    date: '2026-12-21',
+    headline: 'War Movie Grand Finale: Animated Tug-of-War Graph, Accolades Credits & Big-War Pacing',
+    summary:
+      'Every War Movie now finishes with an animated Tug-of-War graph and one-by-one Accolades Credits, pulls the Tug-of-War ribbon all the way to the winning side on the final blow, and scales smoothly for massive 24,000-hit wars.',
+    entries: [
+      {
+        category: 'new',
+        title: 'Animated Tug-of-War Graph & One-by-One Accolades Credits Ending',
+        summary:
+          'At the end of every War Movie, watch an animated graph trace how the war swung from start to finish, followed by a Cast of Honors credits scene that shoots out each accolade winner one by one before closing on a full cast poster.',
+      },
+      {
+        category: 'updated',
+        title: 'Movie Length picker, smoother big-war animations & Chain Break title cards',
+        summary:
+          'Huge wars now automatically scale to a longer movie length (plus a new Auto / 1m / 2m / 4m / 8m Length picker), keep all 6 hit lanes flying smoothly across the screen even at thousands of hits, and add dramatic Chain Break title cards.',
+      },
+      {
+        category: 'updated',
+        title: 'Tug-of-War ribbon finishes on the winning post & 24k-hit Diamond War demo',
+        summary:
+          'Calibrated the Tug-of-War meter so the final attack always pulls the ribbon all the way to the winning side\'s finish post, and added a 24,000-hit 100-vs-100 Diamond War demo reel so anyone can test a giant war movie.',
+      },
+    ],
+  },
+  {
     version: '0.3.4',
     date: '2026-12-21',
     headline: 'Watch War Movie Highlights Right in the Theater & Simpler Language Across Every Page',
