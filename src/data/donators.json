@@ -9,9 +9,96 @@
     "name": "Xanax"
   },
   "syncState": {
-    "lastSyncedAt": null,
-    "latestLogTimestamp": null,
-    "seenLogIds": []
+    "lastSyncedAt": 1797864555,
+    "latestLogTimestamp": 1797863474,
+    "seenLogIds": [
+      "88DuBYBEARVS28umvXib",
+      "BKg1nCqU5xnQSWFAeO6x",
+      "CXzIX0iwGr8MDELgBJvu",
+      "DHO04GIYINRlWyGDhfLw",
+      "DsdtH7Tq2LERHqZ5fxB8",
+      "F14xyBYTRj0HBrpwGtQD",
+      "K06BNir6RTVSnGEGiQB8",
+      "RAFyVnQw9oSP5FkGzi7G",
+      "SVqOOLA48r2OjUmG3iyv",
+      "al7tIpwmUx0IIKmyKWGo",
+      "fEMhJI6ZOojjWh1aiPdC",
+      "hKeEuvOQWo6gmpSDYxeR",
+      "keETju0pOlyiR2EWthD9",
+      "pEIpBnuE2dAFEafv9sNz",
+      "ssQxWoWu57aSoVohkP7y"
+    ]
   },
-  "donators": []
+  "donators": [
+    {
+      "tornId": 2623743,
+      "name": "Woodywoodall1",
+      "xanaxCount": 124,
+      "firstDonatedAt": 1753897687,
+      "lastDonatedAt": 1759248962
+    },
+    {
+      "tornId": 4397591,
+      "name": "hexyyyy",
+      "xanaxCount": 21,
+      "firstDonatedAt": 1795836554,
+      "lastDonatedAt": 1795836554
+    },
+    {
+      "tornId": 2166829,
+      "name": "CrazyPanda",
+      "xanaxCount": 15,
+      "firstDonatedAt": 1792168827,
+      "lastDonatedAt": 1792168827
+    },
+    {
+      "tornId": 4018367,
+      "name": "That_bitch",
+      "xanaxCount": 15,
+      "firstDonatedAt": 1792453557,
+      "lastDonatedAt": 1792453557
+    },
+    {
+      "tornId": 3198903,
+      "name": "Jordanski",
+      "xanaxCount": 12,
+      "firstDonatedAt": 1749573243,
+      "lastDonatedAt": 1749573243
+    },
+    {
+      "tornId": 3799420,
+      "name": "seeuentee",
+      "xanaxCount": 6,
+      "firstDonatedAt": 1760971790,
+      "lastDonatedAt": 1760971790
+    },
+    {
+      "tornId": 3615327,
+      "name": "DonDonnes",
+      "xanaxCount": 5,
+      "firstDonatedAt": 1775749367,
+      "lastDonatedAt": 1775749367
+    },
+    {
+      "tornId": 3408502,
+      "name": "JPSteph13",
+      "xanaxCount": 4,
+      "firstDonatedAt": 1743802810,
+      "lastDonatedAt": 1743802810
+    },
+    {
+      "tornId": 3878378,
+      "name": "Darckujan",
+      "xanaxCount": 2,
+      "firstDonatedAt": 1754672973,
+      "lastDonatedAt": 1755288094
+    },
+    {
+      "tornId": 3416165,
+      "name": "NNescio",
+      "xanaxCount": 1,
+      "firstDonatedAt": 1797863474,
+      "lastDonatedAt": 1797863474
+    }
+  ]
 }
