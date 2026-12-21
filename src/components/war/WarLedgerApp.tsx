@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type KeyboardEvent,
   type SyntheticEvent,
 } from 'react';
 import { AccoladeMark, Icon } from '../ui/Icon';
@@ -77,7 +78,16 @@ import {
 import { PrivacyStorageControls } from './PrivacyStorageControls';
 import { ReportCharts } from './ReportCharts';
 import { ReportFactions } from './ReportFactions';
-import { navigateWarSection } from './report-navigation';
+import {
+  DEFAULT_WAR_REPORT_TAB,
+  WAR_REPORT_TABS,
+  getWarReportPanelElementId,
+  getWarReportTabElementId,
+  parseWarReportTabHash,
+  resolveNextWarReportTab,
+  syncWarReportTabHash,
+  type WarReportTabId,
+} from './report-navigation';
 import { RevivesTable } from './RevivesTable';
 import { ScoringRulesPanel } from './ScoringRulesPanel';
 import type { MemberAttackMetrics, ReportData } from './types';
@@ -110,6 +120,8 @@ export interface WarLedgerAppProps {
   localDb?: LocalDb;
   /** Optional initial state of the Privacy & Storage drawer. */
   initialPrivacyOpen?: boolean;
+  /** Optional initial active report tab (defaults to 'overview'; client mount syncs URL hash). */
+  initialTab?: WarReportTabId;
 }
 
 export interface ReportKpiSummary {
@@ -127,13 +139,8 @@ export interface ReportKpiSummary {
   factionMeanValidScore: number;
 }
 
-export const REPORT_SECTIONS = [
-  { id: 'section-overview', label: 'Charts' },
-  { id: 'section-attacks', label: 'Attacks & Assists' },
-  { id: 'section-revives', label: 'Revives' },
-  { id: 'section-scoring', label: 'Scoring Rules' },
-  { id: 'section-payouts', label: 'Payouts' },
-] as const;
+export { DEFAULT_WAR_REPORT_TAB, WAR_REPORT_TABS, type WarReportTabId } from './report-navigation';
+export const REPORT_SECTIONS = WAR_REPORT_TABS;
 
 export function toScoringConfig(
   stored?: StoredScoringConfig | ScoringConfig | null,
@@ -409,6 +416,7 @@ export function WarLedgerApp({
   initialRawData = null,
   localDb: providedDb,
   initialPrivacyOpen = false,
+  initialTab = DEFAULT_WAR_REPORT_TAB,
 }: WarLedgerAppProps) {
   const dbRef = useRef<LocalDb | null>(providedDb ?? null);
   const getDb = useCallback((): LocalDb => {
@@ -488,6 +496,10 @@ export function WarLedgerApp({
   const [fetchProgress, setFetchProgress] = useState<FetchProgress | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  // ── Report tab navigation state ──
+  const [activeTab, setActiveTab] = useState<WarReportTabId>(initialTab);
+  const tabRefs = useRef<Partial<Record<WarReportTabId, HTMLButtonElement | null>>>({});
 
   // ── Accolades & Discord UI state ──
   const [accoladePreviewOutcome, setAccoladePreviewOutcome] = useState<'victory' | 'defeat'>('victory');
@@ -574,6 +586,57 @@ export function WarLedgerApp({
     }
     return { cachedWarIds: cachedSet, needsFinalRefreshWarIds: needsFinalSet };
   }, [session, wars, warCacheMap]);
+
+  // ── Accessible Tab Switching & URL Hash Sync ──
+  const activateTab = useCallback(
+    (nextTab: WarReportTabId, options?: { syncHash?: boolean; focusTab?: boolean }) => {
+      // Commit latest in-memory payout edits before unmounting/remounting the Payouts tab panel.
+      setPayoutInitialState(latestPayoutStateRef.current);
+      setActiveTab(nextTab);
+      if (options?.syncHash) {
+        syncWarReportTabHash(nextTab);
+      }
+      if (options?.focusTab) {
+        tabRefs.current[nextTab]?.focus();
+      }
+    },
+    [],
+  );
+
+  const handleSelectTab = useCallback(
+    (nextTab: WarReportTabId) => {
+      activateTab(nextTab, { syncHash: true });
+    },
+    [activateTab],
+  );
+
+  const handleTabKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>, currentTab: WarReportTabId) => {
+      const nextTab = resolveNextWarReportTab(currentTab, event.key);
+      if (!nextTab) return;
+      event.preventDefault();
+      activateTab(nextTab, { syncHash: true, focusTab: true });
+    },
+    [activateTab],
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const initialHashTab = parseWarReportTabHash(window.location.hash);
+    if (initialHashTab) {
+      setActiveTab(initialHashTab);
+    }
+    const onHashChange = () => {
+      const hashTab = parseWarReportTabHash(window.location.hash);
+      if (hashTab) {
+        activateTab(hashTab, { syncHash: false });
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, [activateTab]);
 
   // ── Hydrate local storage state on mount ──
   const refreshLocalIndex = useCallback(
@@ -761,6 +824,7 @@ export function WarLedgerApp({
     setSnapshotReport(null);
     setIsSnapshotSource(false);
     setPayoutInitialState(null);
+    latestPayoutStateRef.current = normalizeLocalPayoutState(null);
     setPayoutHydrationVersion(v => v + 1);
     setDeskNotice('All local IndexedDB caches, saved reports, preferences, and API keys have been cleared.');
   };
@@ -1677,432 +1741,482 @@ export function WarLedgerApp({
       {/* ── Front-Page Broadsheet Report Workspace ── */}
       {activeReport && kpis && (
         <article aria-label="War Dispatch Ledger">
-          {/* Front-Page Lead Story: Headline, Matchup, Box-Score, Exports & Honors */}
-          <section className="news-entry space-y-6">
-            <header className="space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0">
-                  <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-base-content">
-                    {activeFactionLabel} vs. {activeOpponentLabel}
-                  </h1>
-                  <p className="news-byline">
-                    {activeReportMeta.warId !== null ? `Ranked War #${String(activeReportMeta.warId)} · ` : ''}
-                    {formatEditionWindow(
-                      activeReportMeta.from,
-                      activeReportMeta.to,
-                      activeReportMeta.isLive,
-                    )}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {editionStampLabel && (
-                    <span
-                      className={
-                        editionStampLabel === 'LIVE'
-                          ? 'dispatch-stamp dispatch-stamp-solid'
-                          : 'dispatch-stamp'
-                      }
-                    >
-                      {editionStampLabel}
-                    </span>
+          {/* Compact War Headline & Matchup Banner (always visible above tabs) */}
+          <header className="news-entry space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1.5 min-w-0">
+                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-base-content">
+                  {activeFactionLabel} vs. {activeOpponentLabel}
+                </h1>
+                <p className="news-byline">
+                  {activeReportMeta.warId !== null ? `Ranked War #${String(activeReportMeta.warId)} · ` : ''}
+                  {formatEditionWindow(
+                    activeReportMeta.from,
+                    activeReportMeta.to,
+                    activeReportMeta.isLive,
                   )}
-                  {activeReport.warResult && activeReport.warResult !== 'unknown' && (
-                    <span
-                      className={`badge badge-sm font-semibold uppercase ${
-                        activeReport.warResult === 'victory' ? 'badge-success' : 'badge-warning'
-                      }`}
-                    >
-                      {activeReport.warResult}
-                    </span>
-                  )}
-                </div>
+                </p>
               </div>
 
-              <hr className="broadsheet-rule" />
-
-              <ReportFactions identity={activeReport.meta} />
-            </header>
-
-            {isSnapshotSource && (
-              <div
-                role="note"
-                className="news-clipping text-xs theme-text-muted"
-              >
-                Viewing an offline JSON snapshot. Exports, Discord Dispatch, and Local Payouts are fully interactive; connect with your Torn API key to re-fetch raw rows for live scoring rule recalculation.
-              </div>
-            )}
-
-            {/* Front-Page Newspaper Box-Score Ledger Band */}
-            <dl
-              aria-label="Front-page war summary figures"
-              className="news-box-score"
-            >
-              <div className="news-box-score-cell space-y-1">
-                <dt className="news-byline">War Wins</dt>
-                <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
-                  {kpis.warWins.toLocaleString()}
-                </dd>
-                <dd className="text-xs theme-text-muted ledger-num">
-                  {kpis.totalWarAttempts.toLocaleString()} war attempts
-                </dd>
-              </div>
-
-              <div className="news-box-score-cell space-y-1">
-                <dt className="news-byline">Verified Assists</dt>
-                <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
-                  {kpis.verifiedAssists.toLocaleString()}
-                </dd>
-                <dd className="text-xs theme-text-muted ledger-num">
-                  {kpis.unverifiedAssists.toLocaleString()} unverified
-                </dd>
-              </div>
-
-              <div className="news-box-score-cell space-y-1">
-                <dt className="news-byline">War Losses</dt>
-                <dd className="text-2xl sm:text-3xl font-bold text-error ledger-num">
-                  {kpis.warLosses.toLocaleString()}
-                </dd>
-                <dd className="text-xs theme-text-muted ledger-num">
-                  {kpis.enemyHitsTaken.toLocaleString()} hits taken
-                </dd>
-              </div>
-
-              <div className="news-box-score-cell space-y-1">
-                <dt className="news-byline">Valid Outside Hits</dt>
-                <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
-                  {kpis.validOutside.toLocaleString()}
-                </dd>
-                <dd className="text-xs theme-text-muted ledger-num">
-                  {kpis.invalidOutside.toLocaleString()} other outside
-                </dd>
-              </div>
-
-              <div className="news-box-score-cell space-y-1">
-                <dt className="news-byline">Friendly / Enemy Revives</dt>
-                <dd className="text-2xl sm:text-3xl font-bold text-success ledger-num">
-                  {kpis.friendlyRevives.toLocaleString()} / {kpis.enemyRevives.toLocaleString()}
-                </dd>
-                <dd className="text-xs theme-text-muted">Successful revives</dd>
-              </div>
-
-              <div className="news-box-score-cell space-y-1">
-                <dt className="news-byline">Effective Shares</dt>
-                <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
-                  {kpis.totalEffectiveShares.toFixed(2)}
-                </dd>
-                <dd className="text-xs theme-text-muted ledger-num">
-                  Mean {kpis.factionMeanValidScore.toFixed(1)} pts
-                </dd>
-              </div>
-            </dl>
-
-            {/* Support & Mean Score Summary + Score Explainer */}
-            <KpiTile meta={activeReport.meta} />
-
-            {/* Wire Room Export Desk */}
-            <div className="pt-5 border-t border-[var(--theme-separator)] space-y-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-3">
-                <h2 className="text-lg font-bold text-base-content">Share &amp; Export This Report</h2>
-                {discordDispatch && (
-                  <span className="news-byline">
-                    Discord dispatch: {discordDispatch.chunks.length === 1
-                      ? `${discordDispatch.chunks[0].length.toLocaleString()} / 2,000 chars`
-                      : `${discordDispatch.chunks.length} parts (each ≤ 2,000 chars)`}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {editionStampLabel && (
+                  <span
+                    className={
+                      editionStampLabel === 'LIVE'
+                        ? 'dispatch-stamp dispatch-stamp-solid'
+                        : 'dispatch-stamp'
+                    }
+                  >
+                    {editionStampLabel}
+                  </span>
+                )}
+                {activeReport.warResult && activeReport.warResult !== 'unknown' && (
+                  <span
+                    className={`badge badge-sm font-semibold uppercase ${
+                      activeReport.warResult === 'victory' ? 'badge-success' : 'badge-warning'
+                    }`}
+                  >
+                    {activeReport.warResult}
                   </span>
                 )}
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {discordDispatch && discordDispatch.chunks.length === 1 ? (
-                  <button
-                    type="button"
-                    className={`btn btn-primary btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
-                    onClick={() => void handleCopyDiscordChunk(0)}
-                  >
-                    <Icon name={copiedChunkIndex === 0 ? 'check' : 'letters'} />
-                    <span>{copiedChunkIndex === 0 ? 'Copied Dispatch!' : 'Copy Discord Dispatch'}</span>
-                  </button>
-                ) : (
-                  discordDispatch?.chunks.map((_, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      className={`btn btn-primary btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
-                      onClick={() => void handleCopyDiscordChunk(idx)}
-                    >
-                      <Icon name={copiedChunkIndex === idx ? 'check' : 'letters'} />
-                      <span>
-                        {copiedChunkIndex === idx
-                          ? `Copied Part ${idx + 1}/${discordDispatch.chunks.length}`
-                          : `Copy Part ${idx + 1}/${discordDispatch.chunks.length}`}
-                      </span>
-                    </button>
-                  ))
-                )}
-
-                {discordDispatch && (
-                  <button
-                    type="button"
-                    className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
-                    aria-expanded={discordPreviewOpen}
-                    onClick={() => setDiscordPreviewOpen(prev => !prev)}
-                  >
-                    {discordPreviewOpen ? 'Hide Discord Preview' : 'Preview Discord'}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className={`btn btn-outline btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
-                  onClick={handleExportAttacksCsv}
-                >
-                  <Icon name="download" />
-                  <span>Export Attacks CSV</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`btn btn-outline btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
-                  onClick={handleExportRevivesCsv}
-                >
-                  <Icon name="download" />
-                  <span>Export Revives CSV</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`btn btn-outline btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
-                  onClick={handleExportSnapshot}
-                >
-                  <Icon name="download" />
-                  <span>Export JSON Snapshot</span>
-                </button>
-
-                {storageOptedIn && (
-                  <button
-                    type="button"
-                    className={`btn btn-ghost btn-sm min-h-11 ${tableControlFocus}`}
-                    onClick={() => void handleSaveCurrentReport()}
-                  >
-                    Save Report Locally
-                  </button>
-                )}
-              </div>
-
-              {discordPreviewOpen && discordDispatch && (
-                <div className="space-y-3 pt-2">
-                  {discordDispatch.chunks.map((chunk, idx) => (
-                    <div
-                      key={idx}
-                      className="news-clipping space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2 news-byline">
-                        <span>
-                          Part {idx + 1} of {discordDispatch.chunks.length} ({chunk.length.toLocaleString()} chars)
-                        </span>
-                        <button
-                          type="button"
-                          className={`btn btn-xs btn-outline min-h-8 ${tableControlFocus}`}
-                          onClick={() => void handleCopyDiscordChunk(idx)}
-                        >
-                          {copiedChunkIndex === idx ? 'Copied!' : 'Copy'}
-                        </button>
-                      </div>
-                      <pre className="overflow-x-auto text-xs ledger-num whitespace-pre text-base-content leading-relaxed">
-                        {chunk}
-                      </pre>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
 
-            {/* Front-Page Honors & Editorial Briefs */}
-            {accolades.length > 0 && (
-              <div className="pt-5 border-t border-[var(--theme-separator)] space-y-3">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <h2 className="text-lg font-bold text-base-content">
-                      Front-Page War Awards ({effectiveAccoladeOutcome === 'victory' ? 'Victory' : 'Defeat'})
-                    </h2>
-                    <p className="news-deck text-sm">
-                      Top player awards based on war hits, assists, and revives.
-                    </p>
-                  </div>
+            <hr className="broadsheet-rule" />
 
-                  {(!activeReport.warResult || activeReport.warResult === 'unknown') && (
-                    <div className="join" role="group" aria-label="Preview accolades by war outcome">
-                      <button
-                        type="button"
-                        className={`btn btn-xs join-item min-h-9 ${
-                          accoladePreviewOutcome === 'victory' ? 'btn-primary' : 'btn-outline'
-                        }`}
-                        aria-pressed={accoladePreviewOutcome === 'victory'}
-                        onClick={() => setAccoladePreviewOutcome('victory')}
-                      >
-                        Victory Preview
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-xs join-item min-h-9 ${
-                          accoladePreviewOutcome === 'defeat' ? 'btn-warning' : 'btn-outline'
-                        }`}
-                        aria-pressed={accoladePreviewOutcome === 'defeat'}
-                        onClick={() => setAccoladePreviewOutcome('defeat')}
-                      >
-                        Defeat Preview
-                      </button>
-                    </div>
+            <ReportFactions identity={activeReport.meta} />
+          </header>
+
+          {/* Sticky Accessible Tab Bar */}
+          <div className="war-report-nav">
+            <div
+              role="tablist"
+              aria-label="War report sections"
+              className="grid grid-cols-2 sm:grid-cols-5 gap-px bg-[var(--theme-separator)] w-full"
+            >
+              {WAR_REPORT_TABS.map((tab, index) => {
+                const isActive = activeTab === tab.id;
+                const tabId = getWarReportTabElementId(tab.id);
+                const panelId = getWarReportPanelElementId(tab.id);
+                const isLast = index === WAR_REPORT_TABS.length - 1;
+                return (
+                  <button
+                    key={tab.id}
+                    ref={el => {
+                      tabRefs.current[tab.id] = el;
+                    }}
+                    type="button"
+                    role="tab"
+                    id={tabId}
+                    aria-selected={isActive}
+                    aria-controls={panelId}
+                    tabIndex={isActive ? 0 : -1}
+                    className={`flex items-center justify-center min-h-11 px-2.5 py-2 text-center font-[var(--theme-font-mono)] text-xs tracking-[0.04em] uppercase break-words [overflow-wrap:anywhere] min-w-0 cursor-pointer transition-colors duration-150 border-b-[3px] ${
+                      isLast ? 'col-span-2 sm:col-span-1' : ''
+                    } ${
+                      isActive
+                        ? 'bg-primary text-primary-content font-bold border-b-accent'
+                        : 'bg-base-100 text-base-content font-semibold border-b-transparent hover:bg-base-300'
+                    } ${tableControlFocus}`}
+                    onClick={() => handleSelectTab(tab.id)}
+                    onKeyDown={event => handleTabKeyDown(event, tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Tab Panel 1: Overview & Awards */}
+          {activeTab === 'overview' && (
+            <section
+              role="tabpanel"
+              id={getWarReportPanelElementId('overview')}
+              aria-labelledby={getWarReportTabElementId('overview')}
+              tabIndex={0}
+              className="news-entry border-t-0 space-y-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+            >
+              {isSnapshotSource && (
+                <div
+                  role="note"
+                  className="news-clipping text-xs theme-text-muted"
+                >
+                  Viewing an offline JSON snapshot. Exports, Discord Dispatch, and Local Payouts are fully interactive; connect with your Torn API key to re-fetch raw rows for live scoring rule recalculation.
+                </div>
+              )}
+
+              {/* Front-Page Newspaper Box-Score Ledger Band */}
+              <dl
+                aria-label="Front-page war summary figures"
+                className="news-box-score"
+              >
+                <div className="news-box-score-cell space-y-1">
+                  <dt className="news-byline">War Wins</dt>
+                  <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
+                    {kpis.warWins.toLocaleString()}
+                  </dd>
+                  <dd className="text-xs theme-text-muted ledger-num">
+                    {kpis.totalWarAttempts.toLocaleString()} war attempts
+                  </dd>
+                </div>
+
+                <div className="news-box-score-cell space-y-1">
+                  <dt className="news-byline">Verified Assists</dt>
+                  <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
+                    {kpis.verifiedAssists.toLocaleString()}
+                  </dd>
+                  <dd className="text-xs theme-text-muted ledger-num">
+                    {kpis.unverifiedAssists.toLocaleString()} unverified
+                  </dd>
+                </div>
+
+                <div className="news-box-score-cell space-y-1">
+                  <dt className="news-byline">War Losses</dt>
+                  <dd className="text-2xl sm:text-3xl font-bold text-error ledger-num">
+                    {kpis.warLosses.toLocaleString()}
+                  </dd>
+                  <dd className="text-xs theme-text-muted ledger-num">
+                    {kpis.enemyHitsTaken.toLocaleString()} hits taken
+                  </dd>
+                </div>
+
+                <div className="news-box-score-cell space-y-1">
+                  <dt className="news-byline">Valid Outside Hits</dt>
+                  <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
+                    {kpis.validOutside.toLocaleString()}
+                  </dd>
+                  <dd className="text-xs theme-text-muted ledger-num">
+                    {kpis.invalidOutside.toLocaleString()} other outside
+                  </dd>
+                </div>
+
+                <div className="news-box-score-cell space-y-1">
+                  <dt className="news-byline">Friendly / Enemy Revives</dt>
+                  <dd className="text-2xl sm:text-3xl font-bold text-success ledger-num">
+                    {kpis.friendlyRevives.toLocaleString()} / {kpis.enemyRevives.toLocaleString()}
+                  </dd>
+                  <dd className="text-xs theme-text-muted">Successful revives</dd>
+                </div>
+
+                <div className="news-box-score-cell space-y-1">
+                  <dt className="news-byline">Effective Shares</dt>
+                  <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
+                    {kpis.totalEffectiveShares.toFixed(2)}
+                  </dd>
+                  <dd className="text-xs theme-text-muted ledger-num">
+                    Mean {kpis.factionMeanValidScore.toFixed(1)} pts
+                  </dd>
+                </div>
+              </dl>
+
+              {/* Support & Mean Score Summary + Score Explainer */}
+              <KpiTile meta={activeReport.meta} />
+
+              {/* Wire Room Export Desk */}
+              <div className="pt-5 border-t border-[var(--theme-separator)] space-y-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-3">
+                  <h2 className="text-lg font-bold text-base-content">Share &amp; Export This Report</h2>
+                  {discordDispatch && (
+                    <span className="news-byline">
+                      Discord dispatch: {discordDispatch.chunks.length === 1
+                        ? `${discordDispatch.chunks[0].length.toLocaleString()} / 2,000 chars`
+                        : `${discordDispatch.chunks.length} parts (each ≤ 2,000 chars)`}
+                    </span>
                   )}
                 </div>
 
-                <div className="news-briefs-grid">
-                  {displayedAccolades.map(member => {
-                    const topAward = member.assigned[0] ?? member.applicable[0];
-                    if (!topAward) return null;
-                    return (
-                      <div
-                        key={member.memberId}
-                        className="news-brief flex items-start gap-3"
+                <div className="flex flex-wrap items-center gap-2">
+                  {discordDispatch && discordDispatch.chunks.length === 1 ? (
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
+                      onClick={() => void handleCopyDiscordChunk(0)}
+                    >
+                      <Icon name={copiedChunkIndex === 0 ? 'check' : 'letters'} />
+                      <span>{copiedChunkIndex === 0 ? 'Copied Dispatch!' : 'Copy Discord Dispatch'}</span>
+                    </button>
+                  ) : (
+                    discordDispatch?.chunks.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className={`btn btn-primary btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
+                        onClick={() => void handleCopyDiscordChunk(idx)}
                       >
-                        <AccoladeMark accoladeId={topAward.id} />
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <h3 className="text-base font-bold text-base-content leading-snug">
-                              {topAward.title}
-                            </h3>
-                            <span className="news-byline shrink-0">
-                              {member.memberName}
-                            </span>
-                          </div>
-                          <p className="text-xs ledger-num theme-text-muted">{topAward.metric}</p>
-                          <p className="theme-prose text-sm text-base-content/95 leading-snug">
-                            {topAward.description}
-                          </p>
-                          {member.assigned.length > 1 && (
-                            <div className="flex flex-wrap gap-1 pt-1">
-                              {member.assigned.slice(1).map(extra => (
-                                <span key={extra.id} className="badge badge-outline badge-xs">
-                                  +{extra.title}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                        <Icon name={copiedChunkIndex === idx ? 'check' : 'letters'} />
+                        <span>
+                          {copiedChunkIndex === idx
+                            ? `Copied Part ${idx + 1}/${discordDispatch.chunks.length}`
+                            : `Copy Part ${idx + 1}/${discordDispatch.chunks.length}`}
+                        </span>
+                      </button>
+                    ))
+                  )}
 
-                {accolades.length > 6 && (
+                  {discordDispatch && (
+                    <button
+                      type="button"
+                      className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
+                      aria-expanded={discordPreviewOpen}
+                      onClick={() => setDiscordPreviewOpen(prev => !prev)}
+                    >
+                      {discordPreviewOpen ? 'Hide Discord Preview' : 'Preview Discord'}
+                    </button>
+                  )}
+
                   <button
                     type="button"
-                    className={`btn btn-xs btn-ghost min-h-9 ${tableControlFocus}`}
-                    onClick={() => setShowAllAccolades(prev => !prev)}
+                    className={`btn btn-outline btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
+                    onClick={handleExportAttacksCsv}
                   >
-                    {showAllAccolades
-                      ? 'Show fewer accolades'
-                      : `Show all ${accolades.length} recipients`}
+                    <Icon name="download" />
+                    <span>Export Attacks CSV</span>
                   </button>
+
+                  <button
+                    type="button"
+                    className={`btn btn-outline btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
+                    onClick={handleExportRevivesCsv}
+                  >
+                    <Icon name="download" />
+                    <span>Export Revives CSV</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`btn btn-outline btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
+                    onClick={handleExportSnapshot}
+                  >
+                    <Icon name="download" />
+                    <span>Export JSON Snapshot</span>
+                  </button>
+
+                  {storageOptedIn && (
+                    <button
+                      type="button"
+                      className={`btn btn-ghost btn-sm min-h-11 ${tableControlFocus}`}
+                      onClick={() => void handleSaveCurrentReport()}
+                    >
+                      Save Report Locally
+                    </button>
+                  )}
+                </div>
+
+                {discordPreviewOpen && discordDispatch && (
+                  <div className="space-y-3 pt-2">
+                    {discordDispatch.chunks.map((chunk, idx) => (
+                      <div
+                        key={idx}
+                        className="news-clipping space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 news-byline">
+                          <span>
+                            Part {idx + 1} of {discordDispatch.chunks.length} ({chunk.length.toLocaleString()} chars)
+                          </span>
+                          <button
+                            type="button"
+                            className={`btn btn-xs btn-outline min-h-8 ${tableControlFocus}`}
+                            onClick={() => void handleCopyDiscordChunk(idx)}
+                          >
+                            {copiedChunkIndex === idx ? 'Copied!' : 'Copy'}
+                          </button>
+                        </div>
+                        <pre className="overflow-x-auto text-xs ledger-num whitespace-pre text-base-content leading-relaxed">
+                          {chunk}
+                        </pre>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
-            )}
-          </section>
 
-          {/* Sticky Broadsheet Section Index Bar */}
-          <nav
-            aria-label="Report sections"
-            className="war-report-nav"
-          >
-            <div className="grid grid-cols-2 sm:grid-cols-5 w-full">
-              {REPORT_SECTIONS.map(section => (
-                <button
-                  key={section.id}
-                  type="button"
-                  className={`war-section-link cursor-pointer ${tableControlFocus}`}
-                  onClick={() => navigateWarSection(section.id)}
-                >
-                  {section.label}
-                </button>
-              ))}
-            </div>
-          </nav>
+              {/* Front-Page Honors & Editorial Briefs */}
+              {accolades.length > 0 && (
+                <div className="pt-5 border-t border-[var(--theme-separator)] space-y-3">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <h2 className="text-lg font-bold text-base-content">
+                        Front-Page War Awards ({effectiveAccoladeOutcome === 'victory' ? 'Victory' : 'Defeat'})
+                      </h2>
+                      <p className="news-deck text-sm">
+                        Top player awards based on war hits, assists, and revives.
+                      </p>
+                    </div>
 
-          {/* News Entry: Overview & Charts */}
-          <section
-            id="section-overview"
-            tabIndex={-1}
-            className="war-section-target news-entry space-y-5"
-          >
-            <div className="news-entry-header">
-              <div className="space-y-1">
-                <h2 className="theme-section-title">War Charts</h2>
-                <p className="news-byline">Scores vs. Faction Average &amp; Enemy Hits Taken</p>
+                    {(!activeReport.warResult || activeReport.warResult === 'unknown') && (
+                      <div className="join" role="group" aria-label="Preview accolades by war outcome">
+                        <button
+                          type="button"
+                          className={`btn btn-xs join-item min-h-9 ${
+                            accoladePreviewOutcome === 'victory' ? 'btn-primary' : 'btn-outline'
+                          }`}
+                          aria-pressed={accoladePreviewOutcome === 'victory'}
+                          onClick={() => setAccoladePreviewOutcome('victory')}
+                        >
+                          Victory Preview
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-xs join-item min-h-9 ${
+                            accoladePreviewOutcome === 'defeat' ? 'btn-warning' : 'btn-outline'
+                          }`}
+                          aria-pressed={accoladePreviewOutcome === 'defeat'}
+                          onClick={() => setAccoladePreviewOutcome('defeat')}
+                        >
+                          Defeat Preview
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="news-briefs-grid">
+                    {displayedAccolades.map(member => {
+                      const topAward = member.assigned[0] ?? member.applicable[0];
+                      if (!topAward) return null;
+                      return (
+                        <div
+                          key={member.memberId}
+                          className="news-brief flex items-start gap-3"
+                        >
+                          <AccoladeMark accoladeId={topAward.id} />
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <h3 className="text-base font-bold text-base-content leading-snug">
+                                {topAward.title}
+                              </h3>
+                              <span className="news-byline shrink-0">
+                                {member.memberName}
+                              </span>
+                            </div>
+                            <p className="text-xs ledger-num theme-text-muted">{topAward.metric}</p>
+                            <p className="theme-prose text-sm text-base-content/95 leading-snug">
+                              {topAward.description}
+                            </p>
+                            {member.assigned.length > 1 && (
+                              <div className="flex flex-wrap gap-1 pt-1">
+                                {member.assigned.slice(1).map(extra => (
+                                  <span key={extra.id} className="badge badge-outline badge-xs">
+                                    +{extra.title}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {accolades.length > 6 && (
+                    <button
+                      type="button"
+                      className={`btn btn-xs btn-ghost min-h-9 ${tableControlFocus}`}
+                      onClick={() => setShowAllAccolades(prev => !prev)}
+                    >
+                      {showAllAccolades
+                        ? 'Show fewer accolades'
+                        : `Show all ${accolades.length} recipients`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Tab Panel 2: Charts */}
+          {activeTab === 'charts' && (
+            <section
+              role="tabpanel"
+              id={getWarReportPanelElementId('charts')}
+              aria-labelledby={getWarReportTabElementId('charts')}
+              tabIndex={0}
+              className="news-entry border-t-0 space-y-5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+            >
+              <div className="news-entry-header">
+                <div className="space-y-1">
+                  <h2 className="theme-section-title">War Charts</h2>
+                  <p className="news-byline">Scores vs. Faction Average &amp; Enemy Hits Taken</p>
+                </div>
               </div>
-            </div>
-            <ReportCharts members={activeReport.attacks.members} meta={activeReport.meta} />
-          </section>
+              <ReportCharts members={activeReport.attacks.members} meta={activeReport.meta} />
+            </section>
+          )}
 
-          {/* News Entry: Attacks & Assists Ledger */}
-          <section
-            id="section-attacks"
-            tabIndex={-1}
-            className="war-section-target news-entry"
-          >
-            <AttacksTable
-              members={activeReport.attacks.members}
-              onExportCsv={handleExportAttacksCsv}
-              scoringConfig={scoringConfig}
-            />
-          </section>
+          {/* Tab Panel 3: Attacks & Assists Ledger */}
+          {activeTab === 'attacks' && (
+            <section
+              role="tabpanel"
+              id={getWarReportPanelElementId('attacks')}
+              aria-labelledby={getWarReportTabElementId('attacks')}
+              tabIndex={0}
+              className="news-entry border-t-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+            >
+              <AttacksTable
+                members={activeReport.attacks.members}
+                onExportCsv={handleExportAttacksCsv}
+                scoringConfig={scoringConfig}
+              />
+            </section>
+          )}
 
-          {/* News Entry: Medical / Revives Dispatch */}
-          <section
-            id="section-revives"
-            tabIndex={-1}
-            className="war-section-target news-entry"
-          >
-            <RevivesTable
-              members={activeReport.revives.members}
-              onExportCsv={handleExportRevivesCsv}
-            />
-          </section>
+          {/* Tab Panel 4: Medical / Revives Dispatch */}
+          {activeTab === 'revives' && (
+            <section
+              role="tabpanel"
+              id={getWarReportPanelElementId('revives')}
+              aria-labelledby={getWarReportTabElementId('revives')}
+              tabIndex={0}
+              className="news-entry border-t-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+            >
+              <RevivesTable
+                members={activeReport.revives.members}
+                onExportCsv={handleExportRevivesCsv}
+              />
+            </section>
+          )}
 
-          {/* News Entry: Editorial Scoring Rate Sheet */}
-          <section
-            id="section-scoring"
-            tabIndex={-1}
-            className="war-section-target news-entry space-y-4"
-          >
-            {isSnapshotSource && (
-              <p className="news-clipping text-xs theme-text-muted">
-                Snapshot mode: rule changes here are saved with future exports, while live score recalculation requires raw war rows fetched from Torn API v2.
-              </p>
-            )}
-            <ScoringRulesPanel
-              config={scoringConfig}
-              rosterPositions={rosterPositions}
-              onChange={handleScoringConfigChange}
-              onReset={handleResetScoringConfig}
-            />
-          </section>
+          {/* Tab Panel 5: Treasury, Local Payouts & Scoring Rules */}
+          {activeTab === 'payouts' && (
+            <section
+              role="tabpanel"
+              id={getWarReportPanelElementId('payouts')}
+              aria-labelledby={getWarReportTabElementId('payouts')}
+              tabIndex={0}
+              className="news-entry border-t-0 space-y-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+            >
+              <LocalPayoutSection
+                key={payoutContextKey}
+                factionId={activeReport.meta.ourFactionId}
+                roster={payoutRoster}
+                initialState={payoutInitialState}
+                onStateChange={handlePayoutStateChange}
+                storageOptedIn={storageOptedIn}
+              />
 
-          {/* News Entry: Treasury & Local Payouts Ledger */}
-          <section
-            id="section-payouts"
-            tabIndex={-1}
-            className="war-section-target news-entry"
-          >
-            <LocalPayoutSection
-              key={payoutContextKey}
-              factionId={activeReport.meta.ourFactionId}
-              roster={payoutRoster}
-              initialState={payoutInitialState}
-              onStateChange={handlePayoutStateChange}
-              storageOptedIn={storageOptedIn}
-            />
-          </section>
+              <details className="war-disclosure war-disclosure-inset">
+                <summary className={tableControlFocus}>
+                  <span className="war-disclosure-title">Scoring Rules &amp; Share Tiers</span>
+                  <span className="war-disclosure-hint">
+                    Customize point weights, share tier multipliers, and rank floors to recalculate shares live.
+                  </span>
+                </summary>
+                <div className="war-disclosure-body space-y-4">
+                  {isSnapshotSource && (
+                    <p className="news-clipping text-xs theme-text-muted">
+                      Snapshot mode: rule changes here are saved with future exports, while live score recalculation requires raw war rows fetched from Torn API v2.
+                    </p>
+                  )}
+                  <ScoringRulesPanel
+                    config={scoringConfig}
+                    rosterPositions={rosterPositions}
+                    onChange={handleScoringConfigChange}
+                    onReset={handleResetScoringConfig}
+                  />
+                </div>
+              </details>
+            </section>
+          )}
         </article>
       )}
     </div>
