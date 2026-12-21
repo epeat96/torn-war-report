@@ -1,13 +1,48 @@
-export const CREATOR_NAME = 'Epeat';
-export const CREATOR_TORN_ID = 3633222;
+import donatorsJson from '../data/donators.json';
+
+export const CREATOR_NAME = donatorsJson.recipient.name;
+export const CREATOR_TORN_ID = donatorsJson.recipient.tornId;
+export const XANAX_ITEM_ID = donatorsJson.item.id;
 
 export type DonatorTier = 'founding' | 'benefactor' | 'patron' | 'supporter';
+
+export interface DonatorSyncState {
+  readonly lastSyncedAt: number | null;
+  readonly latestLogTimestamp: number | null;
+  readonly seenLogIds: readonly string[];
+}
+
+export interface StoredDonatorRecord {
+  readonly tornId: number;
+  readonly name: string;
+  readonly xanaxCount: number;
+  readonly firstDonatedAt?: number;
+  readonly lastDonatedAt?: number;
+  readonly note?: string;
+  readonly tier?: DonatorTier;
+}
+
+export interface DonatorsDataFile {
+  readonly version: number;
+  readonly recipient: {
+    readonly name: string;
+    readonly tornId: number;
+  };
+  readonly item: {
+    readonly id: number;
+    readonly name: string;
+  };
+  readonly syncState: DonatorSyncState;
+  readonly donators: readonly StoredDonatorRecord[];
+}
 
 export interface DonatorEntry {
   rank?: number;
   name: string;
   tornId: number;
   xanaxCount: number;
+  firstDonatedAt?: number;
+  lastDonatedAt?: number;
   note?: string;
   tier?: DonatorTier;
   since?: string;
@@ -45,10 +80,43 @@ export function formatTornProfileUrl(tornId: number | string): string {
 export const CREATOR_TORN_PROFILE_URL = formatTornProfileUrl(CREATOR_TORN_ID);
 
 /**
- * Verified Xanax supporters featured on the /thank-you Honor Roll.
- * Intentionally empty until real community donations are recorded — never populate with placeholder data.
+ * Formats a Unix timestamp (seconds) as a short UTC month/year string for the Honor Roll.
  */
-export const TOP_DONATORS: readonly DonatorEntry[] = [];
+export function formatDonationSince(unixSeconds?: number): string | undefined {
+  if (typeof unixSeconds !== 'number' || !Number.isFinite(unixSeconds) || unixSeconds <= 0) {
+    return undefined;
+  }
+  const date = new Date(unixSeconds * 1000);
+  if (Number.isNaN(date.getTime())) return undefined;
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+}
+
+/**
+ * Static patronage leaderboard & sync metadata imported from src/data/donators.json.
+ * Zero runtime API calls in the browser — updated locally via scripts/sync-donators.mjs.
+ */
+export const DONATORS_DATA: DonatorsDataFile = donatorsJson as DonatorsDataFile;
+
+/**
+ * Verified Xanax supporters featured on the /thank-you Honor Roll.
+ * Populated statically from src/data/donators.json (empty until real donations are synced).
+ */
+export const TOP_DONATORS: readonly DonatorEntry[] = DONATORS_DATA.donators.map((record) => ({
+  name: record.name,
+  tornId: record.tornId,
+  xanaxCount: record.xanaxCount,
+  ...(record.firstDonatedAt !== undefined ? { firstDonatedAt: record.firstDonatedAt } : {}),
+  ...(record.lastDonatedAt !== undefined ? { lastDonatedAt: record.lastDonatedAt } : {}),
+  ...(record.note ? { note: record.note } : {}),
+  ...(record.tier ? { tier: record.tier } : {}),
+  ...(record.firstDonatedAt !== undefined
+    ? { since: formatDonationSince(record.firstDonatedAt) }
+    : {}),
+}));
 
 /**
  * Sorts donators by Xanax donated (descending), then alphabetically by Torn name (case-insensitive),

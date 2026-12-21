@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "recipient": {
+    "name": "Epeat",
+    "tornId": 3633222
+  },
+  "item": {
+    "id": 206,
+    "name": "Xanax"
+  },
+  "syncState": {
+    "lastSyncedAt": null,
+    "latestLogTimestamp": null,
+    "seenLogIds": []
+  },
+  "donators": []
+}
