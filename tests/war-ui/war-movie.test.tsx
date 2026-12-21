@@ -8,6 +8,7 @@ import {
   loadWhereItAllStartedMovie,
   WHERE_IT_ALL_STARTED_PAYLOAD,
 } from '../../src/lib/easter-egg-where-it-all-started';
+import { formatWarResultVerb } from '../../src/lib/war-movie-renderer';
 import {
   getMovieExtensionForMime,
   sanitizeMovieFilename,
@@ -340,6 +341,11 @@ test('WarMoviePlayer renders 1080p sepia cinema stage, controls, transcript, and
   assert.match(html, /When should I use Highlights vs\. Full War\?/);
   assert.match(html, /Share \/ QR Code/);
   assert.match(html, /Shuffle Intertitles/);
+  assert.match(html, /Battle Length/);
+  assert.match(html, /Keys: Space play\/pause/);
+  assert.match(html, /Opening Title/);
+  assert.match(html, /Graph/);
+  assert.match(html, /Credits/);
   assert.match(html, /Projector/);
   assert.match(html, /Ragtime Piano/);
   assert.match(html, /Mute/);
@@ -347,6 +353,17 @@ test('WarMoviePlayer renders 1080p sepia cinema stage, controls, transcript, and
   assert.match(html, /Accessible Reel Transcript/);
   assert.match(html, /Work With Sounds/);
   assert.match(html, /Scott Joplin/);
+});
+
+test('formatWarResultVerb produces natural past-tense phrasing for Torn attack results', () => {
+  assert.equal(formatWarResultVerb('Escape'), 'escaped from');
+  assert.equal(formatWarResultVerb('Stalemate'), 'stalemated with');
+  assert.equal(formatWarResultVerb('Timeout'), 'timed out against');
+  assert.equal(formatWarResultVerb('Lost'), 'lost to');
+  assert.equal(formatWarResultVerb('Assist'), 'assisted against');
+  assert.equal(formatWarResultVerb('Hospitalized'), 'hospitalized');
+  assert.equal(formatWarResultVerb('Mugged'), 'mugged');
+  assert.equal(formatWarResultVerb('Attacked'), 'attacked');
 });
 
 test('WarMoviePlayer renders sample demo CTA when loaded without raw attack timestamps', () => {

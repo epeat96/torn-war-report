@@ -51,6 +51,39 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.8',
+    date: '2026-12-21',
+    headline: 'Sharper War Movie Theater, Clearer Graph & Keyboard Shortcuts',
+    summary:
+      'Polished the silent-cinema War Movie screen from top to bottom—fixing missing star/diamond symbols, brightening the opening card, fitting the whole player cleanly on desktop screens, and adding keyboard shortcuts and timeline tooltips.',
+    entries: [
+      {
+        category: 'fixed',
+        title: 'Crisp Drawn Stars & Ornaments on Every Title Card',
+        summary:
+          'Replaced missing symbol boxes on the Opening, Blitz, Tug-of-War Graph, Cast of Honors, and Cinema Ticket cards with clean drawn stars, diamonds, and arrows.',
+      },
+      {
+        category: 'fixed',
+        title: 'Bright Opening Frame & Clean Chapter Jumps While Paused',
+        summary:
+          'The opening title card now loads bright and ready right away, and clicking Graph or Credits while paused jumps straight to a clear frame instead of a dim fade-in.',
+      },
+      {
+        category: 'updated',
+        title: 'Full Faction Names & Numbered Axis on the Tug-of-War Graph',
+        summary:
+          'Moved both faction names onto full horizontal banners above and below the chart so long names never get cut off, and added clear score lead numbers along the left side.',
+      },
+      {
+        category: 'updated',
+        title: 'One-Screen Desktop Fit, Numbered Chapters & Keyboard Controls',
+        summary:
+          'Sized the theater screen and toolbar so the movie, Start button, and timeline fit together on desktop. Chapter buttons now show numbers and Torn times with hover tooltips, Battle Length explains total runtime clearly, and you can use Space, Left/Right arrows, Shift + arrows, M, and F to control playback.',
+      },
+    ],
+  },
+  {
     version: '0.3.7',
     date: '2026-12-21',
     headline: 'A Secret Reel in the Pressroom Vault',

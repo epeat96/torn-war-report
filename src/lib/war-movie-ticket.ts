@@ -185,14 +185,29 @@ async function renderCinemaTicketCanvas(
   // ── Main Ticket Body Typography ──
   const mainCenterX = leftInset + mainW / 2;
 
-  // Top marquee header strip
+  // Top marquee header strip (drawn vector stars — zero missing font glyphs!)
   ctx.fillStyle = TICKET_COLORS.ink;
   ctx.fillRect(leftInset + 6, ty + 24, mainW - 12, 36);
   ctx.font = '700 14px "IBM Plex Mono", ui-monospace, monospace';
   ctx.fillStyle = TICKET_COLORS.paper;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('★  THE TORN PAGES BIJOU CINEMA  ·  ADMIT ONE  ★', mainCenterX, ty + 42);
+  const marqueeText = 'THE TORN PAGES BIJOU CINEMA  ·  ADMIT ONE';
+  ctx.fillText(marqueeText, mainCenterX, ty + 42);
+  const marqueeHalfW = ctx.measureText(marqueeText).width / 2;
+  for (const starX of [mainCenterX - marqueeHalfW - 18, mainCenterX + marqueeHalfW + 18]) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 6 : 2.6;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const px = starX + Math.cos(a) * r;
+      const py = ty + 42 + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // Edition & Date sub-strip
   ctx.font = '600 13px "IBM Plex Mono", ui-monospace, monospace';

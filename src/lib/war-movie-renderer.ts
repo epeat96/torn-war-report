@@ -107,6 +107,118 @@ function wrapTextLines(
   return lines;
 }
 
+export function formatWarResultVerb(result: string): string {
+  const lower = result.trim().toLowerCase();
+  if (lower === 'escape' || lower === 'escaped') return 'escaped from';
+  if (lower === 'stalemate') return 'stalemated with';
+  if (lower === 'timeout') return 'timed out against';
+  if (lower === 'lost') return 'lost to';
+  if (lower === 'assist') return 'assisted against';
+  if (lower === 'interrupted') return 'was interrupted vs';
+  if (lower === 'hospitalized') return 'hospitalized';
+  if (lower === 'mugged') return 'mugged';
+  if (lower === 'attacked') return 'attacked';
+  return lower || 'attacked';
+}
+
+function drawVectorStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+  fillStyle: string,
+): void {
+  ctx.save();
+  ctx.fillStyle = fillStyle;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const px = cx + Math.cos(angle) * r;
+    const py = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawDiamondOrnament(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  fillStyle: string,
+): void {
+  ctx.save();
+  ctx.fillStyle = fillStyle;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r);
+  ctx.lineTo(cx + r * 0.85, cy);
+  ctx.lineTo(cx, cy + r);
+  ctx.lineTo(cx - r * 0.85, cy);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawVectorTriangle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  direction: 'up' | 'down' | 'left' | 'right',
+  fillStyle: string,
+): void {
+  ctx.save();
+  ctx.fillStyle = fillStyle;
+  ctx.beginPath();
+  if (direction === 'up') {
+    ctx.moveTo(cx, cy - size);
+    ctx.lineTo(cx + size, cy + size * 0.75);
+    ctx.lineTo(cx - size, cy + size * 0.75);
+  } else if (direction === 'down') {
+    ctx.moveTo(cx, cy + size);
+    ctx.lineTo(cx + size, cy - size * 0.75);
+    ctx.lineTo(cx - size, cy - size * 0.75);
+  } else if (direction === 'right') {
+    ctx.moveTo(cx + size, cy);
+    ctx.lineTo(cx - size * 0.75, cy - size);
+    ctx.lineTo(cx - size * 0.75, cy + size);
+  } else {
+    ctx.moveTo(cx - size, cy);
+    ctx.lineTo(cx + size * 0.75, cy - size);
+    ctx.lineTo(cx + size * 0.75, cy + size);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawOrnamentedCenteredText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  cy: number,
+  ornament: 'diamond' | 'star',
+  ornamentColor: string,
+): void {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, cy);
+  const halfW = ctx.measureText(text).width / 2;
+  const gap = 18;
+  if (ornament === 'star') {
+    drawVectorStar(ctx, cx - halfW - gap, cy, 6.5, 2.8, ornamentColor);
+    drawVectorStar(ctx, cx + halfW + gap, cy, 6.5, 2.8, ornamentColor);
+  } else {
+    drawDiamondOrnament(ctx, cx - halfW - gap, cy, 5.5, ornamentColor);
+    drawDiamondOrnament(ctx, cx + halfW + gap, cy, 5.5, ornamentColor);
+  }
+}
+
 function actionTagForHit(result: string, isWin: boolean, isStealth: boolean): string {
   const lower = result.toLowerCase();
   if (isStealth && isWin) return 'STEALTH!';
@@ -729,16 +841,13 @@ function drawSidewalkOutsideAmbush(
   ctx.fill();
   ctx.stroke();
 
-  // Spinning dizzy stars orbiting the outsider's head during rapid combos!
+  // Spinning dizzy stars orbiting the outsider's head during rapid combos! (Vector stars — zero font tofu!)
   if (sidewalk.comboCount >= 2 && !reducedMotion) {
     for (let s = 0; s < 3; s++) {
       const ang = timeSec * 7 * dir + (s * Math.PI * 2) / 3;
       const sx = Math.cos(ang) * 17;
       const sy = -25 + Math.sin(ang) * 5;
-      ctx.font = '700 11px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillStyle = SEPIA.amber;
-      ctx.textAlign = 'center';
-      ctx.fillText('★', sx, sy);
+      drawVectorStar(ctx, sx, sy, 5, 2.2, SEPIA.amber);
     }
   }
   ctx.restore();
@@ -820,9 +929,9 @@ function drawBottomChronicle(
           ? SEPIA.parchment
           : SEPIA.midSepia;
 
-      const verb = hit.result.toLowerCase();
+      const verb = formatWarResultVerb(hit.result);
       const scoreText = hit.isWin && hit.respectGain > 0 ? ` (+${hit.respectGain.toFixed(2)})` : '';
-      const sideMarker = hit.side === 'ours' ? '▶' : '◀';
+      const sideMarker = hit.side === 'ours' ? '>' : '<';
       const line = `${sideMarker} [${formatShortTime(hit.timestamp)} TCT] ${hit.attackerName} ${verb} ${hit.defenderName}${scoreText}`;
       ctx.fillText(truncateLabel(line, 104), 48, y);
     });
@@ -883,14 +992,22 @@ function drawIntertitleCard(
 ): void {
   const w = WAR_MOVIE_WIDTH;
   const h = WAR_MOVIE_HEIGHT;
+  const durationSec = Math.max(0.2, card.endSec - card.startSec);
+  const elapsedSec = card.progress * durationSec;
+  const remainSec = (1 - card.progress) * durationSec;
 
-  // Smooth fade in and out
+  // Opening card starts at 100% brightness on t=0 (never a blank black initial screen!).
+  // Other cards use a crisp 0.22s real-time fade so chapter jumps are always immediately legible.
   const fade =
-    card.progress < 0.14
-      ? card.progress / 0.14
-      : card.progress > 0.86 && !isLastCard
-        ? Math.max(0, (1 - card.progress) / 0.14)
-        : 1;
+    card.kind === 'opening'
+      ? remainSec < 0.28 && !isLastCard
+        ? Math.max(0, remainSec / 0.28)
+        : 1
+      : elapsedSec < 0.22
+        ? Math.max(0.2, elapsedSec / 0.22)
+        : remainSec < 0.25 && !isLastCard
+          ? Math.max(0, remainSec / 0.25)
+          : 1;
 
   ctx.save();
   drawCinemaCardFrame(ctx, fade);
@@ -933,10 +1050,14 @@ function drawIntertitleCard(
     });
   }
 
-  // Classic cinema endmark flourish
+  // Classic cinema endmark flourish (vector diamonds — zero missing Unicode glyphs!)
   ctx.font = '600 15px "IBM Plex Mono", ui-monospace, monospace';
   ctx.fillStyle = SEPIA.midSepia;
-  ctx.fillText(isLastCard ? '— FIN —' : '✦  THE TORN PAGES  ✦', w / 2, h - 104);
+  if (isLastCard) {
+    ctx.fillText('— FIN —', w / 2, h - 104);
+  } else {
+    drawOrnamentedCenteredText(ctx, 'THE TORN PAGES', w / 2, h - 104, 'diamond', SEPIA.amber);
+  }
 
   ctx.restore();
 }
@@ -952,11 +1073,14 @@ function drawTugOfWarGraphCard(
 ): void {
   const w = WAR_MOVIE_WIDTH;
   const h = WAR_MOVIE_HEIGHT;
+  const durationSec = Math.max(0.2, card.endSec - card.startSec);
+  const elapsedSec = card.progress * durationSec;
+  const remainSec = (1 - card.progress) * durationSec;
   const fade =
-    card.progress < 0.1
-      ? card.progress / 0.1
-      : card.progress > 0.9 && !isLastCard
-        ? Math.max(0, (1 - card.progress) / 0.1)
+    elapsedSec < 0.22
+      ? Math.max(0.25, elapsedSec / 0.22)
+      : remainSec < 0.25 && !isLastCard
+        ? Math.max(0, remainSec / 0.25)
         : 1;
 
   ctx.save();
@@ -967,25 +1091,47 @@ function drawTugOfWarGraphCard(
   ctx.textBaseline = 'middle';
   ctx.font = '600 16px "IBM Plex Mono", ui-monospace, monospace';
   ctx.fillStyle = SEPIA.amber;
-  ctx.fillText(card.kicker, w / 2, 106);
+  ctx.fillText(card.kicker, w / 2, 100);
 
-  ctx.font = '800 32px "Newsreader", Georgia, serif';
+  ctx.font = '800 30px "Newsreader", Georgia, serif';
   ctx.fillStyle = SEPIA.cream;
   ctx.fillText(
     truncateLabel(`${reel.ourFactionName} vs. ${reel.opposingFactionName}`, 52),
     w / 2,
-    148,
+    138,
   );
 
-  // Plot arena box
-  const plotLeft = 170;
-  const plotRight = w - 120;
-  const plotTop = 196;
-  const plotBottom = 556;
+  // Plot arena box (generous left margin for numeric lead ticks; full faction labels placed horizontally above/below rails!)
+  const plotLeft = 166;
+  const plotRight = w - 110;
+  const plotTop = 204;
+  const plotBottom = 532;
   const plotW = plotRight - plotLeft;
   const plotH = plotBottom - plotTop;
   const midY = plotTop + plotH / 2;
-  const halfH = plotH / 2 - 22;
+  const halfH = plotH / 2 - 20;
+  const topWinY = midY - halfH;
+  const botWinY = midY + halfH;
+
+  // Full untruncated faction zone headers above top edge & below bottom edge
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 13px "IBM Plex Mono", ui-monospace, monospace';
+  drawVectorTriangle(ctx, plotLeft + 8, plotTop - 16, 5, 'up', SEPIA.cream);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = SEPIA.cream;
+  ctx.fillText(
+    `${truncateLabel(reel.ourFactionName.toUpperCase(), 38)} LEAD`,
+    plotLeft + 20,
+    plotTop - 16,
+  );
+
+  drawVectorTriangle(ctx, plotLeft + 8, plotBottom + 18, 5, 'down', SEPIA.crimsonBright);
+  ctx.fillStyle = SEPIA.crimsonBright;
+  ctx.fillText(
+    `${truncateLabel(reel.opposingFactionName.toUpperCase(), 38)} LEAD`,
+    plotLeft + 20,
+    plotBottom + 18,
+  );
 
   // Dark ledger graph backdrop
   ctx.fillStyle = '#120d08';
@@ -994,9 +1140,11 @@ function drawTugOfWarGraphCard(
   ctx.lineWidth = 1.5;
   ctx.strokeRect(plotLeft, plotTop, plotW, plotH);
 
-  // Top & bottom victory finish rails
-  const topWinY = midY - halfH;
-  const botWinY = midY + halfH;
+  // Numeric Y-axis scale derived from peak war lead
+  const peakTick = Math.max(10, Math.round(reel.maxLeadMagnitude));
+  const halfTick = Math.round(peakTick / 2);
+
+  // Horizontal gridlines (victory rails + ±50% ticks + centerline)
   ctx.save();
   ctx.setLineDash([6, 6]);
   ctx.lineWidth = 1.25;
@@ -1006,13 +1154,23 @@ function drawTugOfWarGraphCard(
   ctx.lineTo(plotRight, topWinY);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(181, 77, 56, 0.5)';
+  ctx.strokeStyle = 'rgba(181, 77, 56, 0.50)';
   ctx.beginPath();
   ctx.moveTo(plotLeft, botWinY);
   ctx.lineTo(plotRight, botWinY);
   ctx.stroke();
 
-  // Horizontal dashed equilibrium centerline
+  // Faint ±50% horizontal guide ticks
+  ctx.strokeStyle = 'rgba(200, 166, 110, 0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(plotLeft, midY - halfH * 0.5);
+  ctx.lineTo(plotRight, midY - halfH * 0.5);
+  ctx.moveTo(plotLeft, midY + halfH * 0.5);
+  ctx.lineTo(plotRight, midY + halfH * 0.5);
+  ctx.stroke();
+
+  // Equilibrium centerline
   ctx.strokeStyle = SEPIA.amber;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -1021,33 +1179,35 @@ function drawTugOfWarGraphCard(
   ctx.stroke();
   ctx.restore();
 
-  // Y-axis faction labels
+  // Numeric Y-axis lead tick labels (clean, zero clipped names!)
   ctx.textAlign = 'right';
-  ctx.font = '700 12px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.font = '600 12px "IBM Plex Mono", ui-monospace, monospace';
   ctx.fillStyle = SEPIA.cream;
-  ctx.fillText(`▲ ${truncateLabel(reel.ourFactionName.toUpperCase(), 13)}`, plotLeft - 14, topWinY + 4);
+  ctx.fillText(`+${peakTick.toLocaleString('en-US')}`, plotLeft - 12, topWinY);
+  ctx.fillStyle = SEPIA.parchment;
+  ctx.fillText(`+${halfTick.toLocaleString('en-US')}`, plotLeft - 12, midY - halfH * 0.5);
   ctx.fillStyle = SEPIA.amber;
-  ctx.fillText('EVEN', plotLeft - 14, midY);
+  ctx.fillText('0 (EVEN)', plotLeft - 12, midY);
+  ctx.fillStyle = SEPIA.parchment;
+  ctx.fillText(`-${halfTick.toLocaleString('en-US')}`, plotLeft - 12, midY + halfH * 0.5);
   ctx.fillStyle = SEPIA.crimsonBright;
-  ctx.fillText(`▼ ${truncateLabel(reel.opposingFactionName.toUpperCase(), 13)}`, plotLeft - 14, botWinY - 4);
+  ctx.fillText(`-${peakTick.toLocaleString('en-US')}`, plotLeft - 12, botWinY);
 
   // Animated left-to-right trace of the Tug-of-War series
   const series = reel.tugOfWarSeries;
   const drawRatio = reducedMotion
     ? 1
-    : Math.max(0, Math.min(1, (card.progress - 0.08) / 0.62));
+    : Math.max(0, Math.min(1, (card.progress - 0.05) / 0.62));
 
   if (series.length >= 2) {
     const headX = plotLeft + drawRatio * plotW;
 
-    // Build screen-space points (-rope maps our win -1 -> TOP, opponent win +1 -> BOTTOM)
     const pts = series.map(s => ({
       x: plotLeft + s.progress * plotW,
       y: midY + s.rope * halfH,
       rope: s.rope,
     }));
 
-    // Clip shaded areas + line to the live animated drawing head
     ctx.save();
     ctx.beginPath();
     ctx.rect(plotLeft, plotTop, Math.max(0, headX - plotLeft) + 2, plotH);
@@ -1094,7 +1254,6 @@ function drawTugOfWarGraphCard(
     ctx.stroke();
     ctx.restore();
 
-    // Compute interpolated head point for live pen-tip spark / final victory stamp
     let tipX = pts[pts.length - 1].x;
     let tipY = pts[pts.length - 1].y;
     for (let i = 1; i < pts.length; i++) {
@@ -1107,7 +1266,6 @@ function drawTugOfWarGraphCard(
       }
     }
 
-    // Glowing pen-tip / final victory marker
     ctx.beginPath();
     ctx.arc(tipX, tipY, drawRatio >= 1 ? 8 : 6, 0, Math.PI * 2);
     ctx.fillStyle = reel.winnerSide === 'theirs' ? SEPIA.crimsonBright : SEPIA.cream;
@@ -1128,21 +1286,28 @@ function drawTugOfWarGraphCard(
   // Bottom X-axis labels & final score summary
   ctx.font = '600 12px "IBM Plex Mono", ui-monospace, monospace';
   ctx.fillStyle = SEPIA.parchment;
-  ctx.textAlign = 'left';
-  ctx.fillText('WAR START', plotLeft, plotBottom + 24);
-  ctx.textAlign = 'center';
-  ctx.fillText(
-    `FINAL SCORE: ${Math.round(reel.finalOurScore).toLocaleString('en-US')} — ${Math.round(reel.finalTheirScore).toLocaleString('en-US')}`,
-    (plotLeft + plotRight) / 2,
-    plotBottom + 24,
-  );
   ctx.textAlign = 'right';
-  ctx.fillText(`FINAL BLOW (${reel.totalWarHits.toLocaleString('en-US')} HITS)`, plotRight, plotBottom + 24);
+  ctx.fillText(
+    `FINAL SCORE: ${Math.round(reel.finalOurScore).toLocaleString('en-US')} — ${Math.round(reel.finalTheirScore).toLocaleString('en-US')} (${reel.totalWarHits.toLocaleString('en-US')} HITS)`,
+    plotRight,
+    plotBottom + 18,
+  );
 
   ctx.textAlign = 'center';
   ctx.font = '600 14px "IBM Plex Mono", ui-monospace, monospace';
   ctx.fillStyle = SEPIA.midSepia;
-  ctx.fillText(isLastCard ? '— FIN —' : '✦  NEXT: CAST OF HONORS & ACCOLADES  ✦', w / 2, h - 84);
+  if (isLastCard) {
+    ctx.fillText('— FIN —', w / 2, h - 84);
+  } else {
+    drawOrnamentedCenteredText(
+      ctx,
+      'NEXT: CAST OF HONORS & ACCOLADES',
+      w / 2,
+      h - 84,
+      'diamond',
+      SEPIA.amber,
+    );
+  }
 
   ctx.restore();
 }
@@ -1162,7 +1327,8 @@ function drawAccoladesCreditsCard(
   const accolades = reel.accolades;
   const count = accolades.length;
 
-  const introFade = card.progress < 0.04 ? card.progress / 0.04 : 1;
+  // Quick 0.20s real-time fade-in so jumping directly to Accolades Credits is NEVER dim!
+  const introFade = elapsed < 0.2 ? Math.max(0.35, elapsed / 0.2) : 1;
 
   ctx.save();
   drawCinemaCardFrame(ctx, introFade);
@@ -1170,15 +1336,22 @@ function drawAccoladesCreditsCard(
   // Phase 1: Opening Credits Title Beat
   if (elapsed < CREDITS_INTRO_SEC || count === 0) {
     const localT = Math.min(1, elapsed / Math.max(0.1, CREDITS_INTRO_SEC));
-    const beatAlpha = localT > 0.85 && count > 0 ? Math.max(0, (1 - localT) / 0.15) : 1;
+    const beatAlpha = localT > 0.88 && count > 0 ? Math.max(0, (1 - localT) / 0.12) : 1;
     ctx.globalAlpha = introFade * beatAlpha;
+
+    ctx.font = '600 18px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.fillStyle = SEPIA.amber;
+    drawOrnamentedCenteredText(
+      ctx,
+      `${reel.ourFactionName.toUpperCase()} PRESENTS`,
+      w / 2,
+      h / 2 - 74,
+      'star',
+      SEPIA.amber,
+    );
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '600 18px "IBM Plex Mono", ui-monospace, monospace';
-    ctx.fillStyle = SEPIA.amber;
-    ctx.fillText(`★  ${reel.ourFactionName.toUpperCase()} PRESENTS  ★`, w / 2, h / 2 - 74);
-
     ctx.font = '800 54px "Newsreader", Georgia, serif';
     ctx.fillStyle = SEPIA.cream;
     ctx.fillText('CAST OF HONORS', w / 2, h / 2 - 8);
@@ -1193,7 +1366,7 @@ function drawAccoladesCreditsCard(
 
     ctx.font = '600 14px "IBM Plex Mono", ui-monospace, monospace';
     ctx.fillStyle = SEPIA.midSepia;
-    ctx.fillText('✦  ROLLING CREDITS  ✦', w / 2, h - 100);
+    drawOrnamentedCenteredText(ctx, 'ROLLING CREDITS', w / 2, h - 100, 'diamond', SEPIA.amber);
     ctx.restore();
     return;
   }
@@ -1207,7 +1380,6 @@ function drawAccoladesCreditsCard(
     const localT = (spotlightElapsed - idx * CREDITS_PER_ACCOLADE_SEC) / CREDITS_PER_ACCOLADE_SEC;
     const acc = accolades[idx];
 
-    // Snappy "shot out" entrance animation: fires in from alternating left/right with spring overshoot & starburst!
     const fromDir = idx % 2 === 0 ? -1 : 1;
     let offsetX = 0;
     let scale = 1;
@@ -1219,7 +1391,7 @@ function drawAccoladesCreditsCard(
         const t = localT / 0.18;
         const ease = 1 - Math.pow(1 - t, 3);
         offsetX = fromDir * (1 - ease) * 340;
-        scale = 0.68 + ease * 0.37; // slight punch overshoot to 1.05
+        scale = 0.68 + ease * 0.37;
         cardAlpha = Math.min(1, t * 2.2);
       } else if (localT < 0.28) {
         const settle = (localT - 0.18) / 0.10;
@@ -1236,7 +1408,6 @@ function drawAccoladesCreditsCard(
       cardAlpha = Math.max(0, (1 - localT) / 0.1);
     }
 
-    // Header bar
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '600 15px "IBM Plex Mono", ui-monospace, monospace';
@@ -1247,7 +1418,6 @@ function drawAccoladesCreditsCard(
       118,
     );
 
-    // Vintage radial ink starburst flash when the accolade shoots into place
     if (burstStrength > 0.02) {
       ctx.save();
       ctx.translate(w / 2, h / 2 - 12);
@@ -1266,13 +1436,11 @@ function drawAccoladesCreditsCard(
       ctx.restore();
     }
 
-    // Animated spotlight plaque
     ctx.save();
     ctx.globalAlpha = introFade * cardAlpha;
     ctx.translate(w / 2 + offsetX, h / 2 - 12);
     ctx.scale(scale, scale);
 
-    // Framed parchment-on-dark accolade card
     const boxW = 860;
     const boxH = 330;
     ctx.fillStyle = '#22180e';
@@ -1284,24 +1452,30 @@ function drawAccoladesCreditsCard(
     ctx.lineWidth = 1;
     ctx.strokeRect(-boxW / 2 + 8, -boxH / 2 + 8, boxW - 16, boxH - 16);
 
-    // Top Accolade Title Ribbon
+    // Top Accolade Title Ribbon with vector stars (zero font tofu!)
     ctx.fillStyle = SEPIA.parchment;
     ctx.fillRect(-boxW / 2 + 24, -boxH / 2 + 24, boxW - 48, 46);
     ctx.font = '700 20px "IBM Plex Mono", ui-monospace, monospace';
     ctx.fillStyle = SEPIA.darkInk;
-    ctx.fillText(`★   ${acc.title.toUpperCase()}   ★`, 0, -boxH / 2 + 47);
+    drawOrnamentedCenteredText(
+      ctx,
+      acc.title.toUpperCase(),
+      0,
+      -boxH / 2 + 47,
+      'star',
+      SEPIA.darkInk,
+    );
 
-    // Winner Member Name (Star billing!)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     ctx.font = '800 58px "Newsreader", Georgia, serif';
     ctx.fillStyle = SEPIA.cream;
     ctx.fillText(truncateLabel(acc.memberName, 26), 0, -4);
 
-    // Stat Pill
     ctx.font = '700 18px "IBM Plex Mono", ui-monospace, monospace';
     ctx.fillStyle = SEPIA.amber;
     ctx.fillText(acc.metricLabel.toUpperCase(), 0, 56);
 
-    // Witty tagline
     ctx.font = 'italic 20px "Newsreader", Georgia, serif';
     ctx.fillStyle = SEPIA.parchment;
     const tagLines = wrapTextLines(ctx, `“${acc.tagline}”`, boxW - 100, 2);
@@ -1311,7 +1485,6 @@ function drawAccoladesCreditsCard(
 
     ctx.restore();
 
-    // Bottom roll-call progress dots (fills one by one as each star is shot out)
     const dotGap = Math.min(28, 560 / Math.max(1, count));
     const dotsStartX = w / 2 - ((count - 1) * dotGap) / 2;
     const dotsY = h - 106;
@@ -1534,13 +1707,15 @@ export function renderWarMovieFrame(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Side camp watermarks
+    // Side camp watermarks (vector triangles — zero missing glyphs!)
     ctx.font = '700 13px "IBM Plex Mono", ui-monospace, monospace';
     ctx.fillStyle = 'rgba(231, 213, 177, 0.42)';
+    drawVectorTriangle(ctx, 60, 199, 4.5, 'left', 'rgba(231, 213, 177, 0.45)');
     ctx.textAlign = 'left';
-    ctx.fillText(`◀ ${truncateLabel(reel.ourFactionName.toUpperCase(), 26)}`, 56, 200);
+    ctx.fillText(truncateLabel(reel.ourFactionName.toUpperCase(), 26), 72, 200);
+    drawVectorTriangle(ctx, w - 60, 199, 4.5, 'right', 'rgba(231, 213, 177, 0.45)');
     ctx.textAlign = 'right';
-    ctx.fillText(`${truncateLabel(reel.opposingFactionName.toUpperCase(), 26)} ▶`, w - 56, 200);
+    ctx.fillText(truncateLabel(reel.opposingFactionName.toUpperCase(), 26), w - 72, 200);
     ctx.restore();
 
     // Top Tug-of-War Score Arena

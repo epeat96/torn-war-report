@@ -11,7 +11,10 @@ import {
   type WarMovieRecorderHandle,
   type WarMovieRecordingQuality,
 } from '../../lib/war-movie-recorder';
-import { renderWarMovieFrame } from '../../lib/war-movie-renderer';
+import {
+  formatWarResultVerb,
+  renderWarMovieFrame,
+} from '../../lib/war-movie-renderer';
 import {
   buildHighlightsReelFromReel,
   buildShareableWarMovieLinks,
@@ -28,11 +31,15 @@ import {
   buildWarMovieReel,
   createDemoWarMovieInput,
   createDiamond24kMockWarMovieInput,
+  CREDITS_INTRO_SEC,
+  CREDITS_PER_ACCOLADE_SEC,
   pickDefaultDurationSecForHits,
   sampleWarMovieFrame,
   WAR_MOVIE_DURATION_PRESETS,
   type BuildWarMovieReelInput,
+  type WarMovieCardKind,
   type WarMovieFrameState,
+  type WarMovieIntertitleCard,
   type WarMovieReel,
 } from '../../lib/war-movie-timeline';
 
@@ -62,6 +69,120 @@ function formatTctCompact(tsSec: number): string {
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
   const ss = String(d.getUTCSeconds()).padStart(2, '0');
   return `${hh}:${mm}:${ss} TCT`;
+}
+
+function formatTctHm(tsSec?: number): string | null {
+  if (!tsSec || !Number.isFinite(tsSec) || tsSec <= 0) return null;
+  const d = new Date(tsSec * 1000);
+  if (Number.isNaN(d.getTime())) return null;
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function describeTimelinePhase(
+  reel: WarMovieReel,
+  frame: WarMovieFrameState,
+  timeSec: number,
+): string {
+  const card = frame.activeCard;
+  if (card?.kind === 'opening') return 'Opening Title';
+  if (card?.kind === 'finale') {
+    return `Verdict · ${reel.totalWarHits.toLocaleString('en-US')} hits`;
+  }
+  if (card?.kind === 'tug-of-war-graph') return 'Tug-of-War Graph';
+  if (card?.kind === 'accolades-credits') {
+    const elapsed = Math.max(0, timeSec - card.startSec);
+    const totalAccolades = reel.accolades.length;
+    if (elapsed < CREDITS_INTRO_SEC) return 'Credits · Intro';
+    if (totalAccolades > 0 && elapsed < CREDITS_INTRO_SEC + totalAccolades * CREDITS_PER_ACCOLADE_SEC) {
+      const idx = Math.min(
+        totalAccolades - 1,
+        Math.floor((elapsed - CREDITS_INTRO_SEC) / CREDITS_PER_ACCOLADE_SEC),
+      );
+      return `Credits · Honor ${idx + 1} / ${totalAccolades}`;
+    }
+    return 'Credits · Cast Roll';
+  }
+  return `Hit ${frame.landedHitCount.toLocaleString('en-US')} / ${reel.totalWarHits.toLocaleString('en-US')}`;
+}
+
+interface ChapterNavItem {
+  card: WarMovieIntertitleCard;
+  label: string;
+  tooltip: string;
+}
+
+function buildChapterNavItems(cards: WarMovieIntertitleCard[]): ChapterNavItem[] {
+  const totals: Partial<Record<WarMovieCardKind, number>> = {};
+  for (const card of cards) {
+    totals[card.kind] = (totals[card.kind] ?? 0) + 1;
+  }
+  const seen: Partial<Record<WarMovieCardKind, number>> = {};
+
+  return cards.map(card => {
+    const ord = (seen[card.kind] ?? 0) + 1;
+    seen[card.kind] = ord;
+    const total = totals[card.kind] ?? 1;
+    const tct = formatTctHm(card.warTimestamp);
+    const clock = formatClockMmSs(card.startSec);
+
+    let label: string;
+    let fullName: string;
+
+    switch (card.kind) {
+      case 'opening':
+        label = 'Opening';
+        fullName = 'Opening Title';
+        break;
+      case 'gap':
+        label = tct
+          ? total > 1
+            ? `Break #${ord} · ${tct}`
+            : `Break · ${tct}`
+          : total > 1
+            ? `Break #${ord}`
+            : 'Break';
+        fullName = total > 1 ? `Intermission #${ord}` : 'Intermission';
+        break;
+      case 'lead-change':
+        label = total > 1 ? `Lead #${ord}` : 'Lead Change';
+        fullName = total > 1 ? `Lead Change #${ord}` : 'Lead Change';
+        break;
+      case 'chain-break':
+        label = total > 1 ? `Chain Break #${ord}` : 'Chain Break';
+        fullName = total > 1 ? `Chain Break #${ord}` : 'Chain Break';
+        break;
+      case 'blitz':
+        label = total > 1 ? `Blitz #${ord}` : 'Blitz';
+        fullName = total > 1 ? `Blitz #${ord}` : 'Blitz';
+        break;
+      case 'climax':
+        label = 'Final Act';
+        fullName = 'Final Act';
+        break;
+      case 'finale':
+        label = 'Verdict';
+        fullName = 'Final Verdict';
+        break;
+      case 'tug-of-war-graph':
+        label = 'Graph';
+        fullName = 'Tug-of-War Graph';
+        break;
+      case 'accolades-credits':
+        label = 'Credits';
+        fullName = 'Accolades Credits';
+        break;
+      default:
+        label = card.kicker || 'Scene';
+        fullName = card.kicker || 'Scene';
+        break;
+    }
+
+    const timeNote = tct ? `${clock} (${tct} TCT)` : clock;
+    const tooltip = `${fullName} · ${timeNote}`;
+    return { card, label, tooltip };
+  });
 }
 
 function formatTicketDateline(tsSec: number): string {
@@ -146,6 +267,7 @@ export function WarMoviePlayer({
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [hasStartedOnce, setHasStartedOnce] = useState(false);
+  const [scrubberHover, setScrubberHover] = useState<{ sec: number; pct: number } | null>(null);
 
   // Audio controls state
   const [projectorEnabled, setProjectorEnabled] = useState(true);
@@ -403,9 +525,9 @@ export function WarMoviePlayer({
     };
   }, [isPlaying, reel, drawAtTime, finishRecordingIfActive]);
 
-  const handleTogglePlay = async () => {
+  const handleTogglePlay = useCallback(async () => {
     if (!reel) return;
-    if (isPlaying) {
+    if (isPlayingRef.current) {
       setIsPlaying(false);
       audioRef.current?.pause();
       return;
@@ -420,7 +542,7 @@ export function WarMoviePlayer({
     setHasStartedOnce(true);
     setIsPlaying(true);
     await audioRef.current?.start();
-  };
+  }, [reel]);
 
   const handleRestart = async () => {
     if (!reel) return;
@@ -433,12 +555,43 @@ export function WarMoviePlayer({
     await audioRef.current?.start();
   };
 
-  const handleScrub = (nextSec: number) => {
-    if (!reel) return;
-    timeRef.current = nextSec;
-    setCurrentTimeSec(nextSec);
-    drawAtTime(reel, nextSec, true);
-  };
+  const handleScrub = useCallback(
+    (nextSec: number) => {
+      if (!reel) return;
+      const clamped = Math.max(0, Math.min(reel.totalDurationSec, nextSec));
+      timeRef.current = clamped;
+      setCurrentTimeSec(clamped);
+      drawAtTime(reel, clamped, true);
+    },
+    [reel, drawAtTime],
+  );
+
+  const handleJumpToChapter = useCallback(
+    (card: WarMovieIntertitleCard) => {
+      if (!reel) return;
+      let targetSec: number;
+      if (card.kind === 'opening') {
+        targetSec = 0;
+      } else if (card.kind === 'tug-of-war-graph') {
+        // When paused, jump straight to a fully drawn graph so it's immediately readable
+        targetSec = isPlayingRef.current
+          ? card.startSec + 0.25
+          : card.startSec + (card.endSec - card.startSec) * 0.78;
+      } else if (card.kind === 'accolades-credits') {
+        // When paused, land directly on Honor #1 cleanly centered instead of a dim fade-in
+        targetSec = isPlayingRef.current
+          ? card.startSec + 0.25
+          : reel.accolades.length > 0
+            ? Math.min(card.endSec - 0.5, card.startSec + CREDITS_INTRO_SEC + 0.85)
+            : Math.min(card.endSec - 0.3, card.startSec + 0.45);
+      } else {
+        targetSec = Math.min(card.endSec - 0.25, card.startSec + 0.35);
+      }
+      setHasStartedOnce(true);
+      handleScrub(targetSec);
+    },
+    [reel, handleScrub],
+  );
 
   const handleStartRecording = async () => {
     if (!reel || !canvasRef.current) return;
@@ -577,7 +730,7 @@ export function WarMoviePlayer({
     }
   };
 
-  const handleToggleFullscreen = async () => {
+  const handleToggleFullscreen = useCallback(async () => {
     if (typeof document === 'undefined' || !stageRef.current) return;
     const doc = document as Document & {
       webkitFullscreenElement?: Element | null;
@@ -603,12 +756,94 @@ export function WarMoviePlayer({
     } catch {
       // Browser declined fullscreen request (e.g., restricted iframe); fail silently.
     }
-  };
+  }, []);
+
+  // Keyboard shortcuts: Space play/pause, Left/Right skip 5s, Shift+Left/Right jump chapters, M mute, F fullscreen
+  useEffect(() => {
+    if (!reel || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isRecordingRef.current) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isTextInput =
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(target?.isContentEditable) ||
+        (tag === 'INPUT' && (target as HTMLInputElement).type !== 'range');
+      if (isTextInput) return;
+
+      if (e.code === 'Space') {
+        if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return;
+        e.preventDefault();
+        void handleTogglePlay();
+        return;
+      }
+
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (tag === 'INPUT' && !e.shiftKey) return;
+        e.preventDefault();
+        if (e.shiftKey && reel.cards.length > 0) {
+          const t = timeRef.current;
+          if (e.key === 'ArrowRight') {
+            const next = reel.cards.find(c => c.startSec > t + 0.45);
+            handleJumpToChapter(next ?? reel.cards[reel.cards.length - 1]);
+          } else {
+            let prev = reel.cards[0];
+            for (const c of reel.cards) {
+              if (c.startSec < t - 1.2) prev = c;
+              else break;
+            }
+            handleJumpToChapter(prev);
+          }
+        } else {
+          const delta = e.key === 'ArrowRight' ? 5 : -5;
+          setHasStartedOnce(true);
+          handleScrub(timeRef.current + delta);
+        }
+        return;
+      }
+
+      if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        setMuted(prev => !prev);
+        return;
+      }
+
+      if ((e.key === 'f' || e.key === 'F') && fullscreenSupported) {
+        e.preventDefault();
+        void handleToggleFullscreen();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [reel, fullscreenSupported, handleTogglePlay, handleScrub, handleJumpToChapter, handleToggleFullscreen]);
 
   const currentFrame: WarMovieFrameState | null = useMemo(
     () => (reel ? sampleWarMovieFrame(reel, currentTimeSec) : null),
     [reel, currentTimeSec],
   );
+
+  const chapterItems = useMemo<ChapterNavItem[]>(
+    () => (reel ? buildChapterNavItems(reel.cards) : []),
+    [reel],
+  );
+
+  const scrubberHoverLabel = useMemo(() => {
+    if (!reel || !scrubberHover) return null;
+    const hoverFrame = sampleWarMovieFrame(reel, scrubberHover.sec);
+    return `${formatClockMmSs(scrubberHover.sec)} · ${describeTimelinePhase(reel, hoverFrame, scrubberHover.sec)}`;
+  }, [reel, scrubberHover]);
+
+  const displayedSharedNotice = useMemo(() => {
+    if (!sharedNotice) return null;
+    if (theaterCut === 'highlights' && fullReel && reel) {
+      return `Showing Highlights (${reel.totalWarHits.toLocaleString('en-US')} of ${fullReel.totalWarHits.toLocaleString('en-US')} hits) — keeping big chains, broken chains, lead swings, and the exact final score. Switch back to Full War anytime.`;
+    }
+    return sharedNotice;
+  }, [sharedNotice, theaterCut, fullReel, reel]);
 
   // Offline summary-only snapshot state (no raw attack timestamps loaded)
   if (!reel) {
@@ -655,9 +890,9 @@ export function WarMoviePlayer({
   }
 
   return (
-    <section aria-labelledby={`${idPrefix}-heading`} className="space-y-5">
-      <div className="news-entry-header">
-        <div className="space-y-1">
+    <section aria-labelledby={`${idPrefix}-heading`} className="space-y-3">
+      <div className="space-y-2.5 pb-3 border-b border-[var(--theme-border)]">
+        <div className="space-y-0.5">
           <h2 id={`${idPrefix}-heading`} className="theme-section-title">
             War Movie — Silent Sepia Newsreel
           </h2>
@@ -675,69 +910,71 @@ export function WarMoviePlayer({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canSwitchToHighlights && (
-            <div
-              className="inline-flex items-center gap-1"
-              role="group"
-              aria-label="Choose Full War or Highlights cut"
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canSwitchToHighlights && (
+              <div
+                className="inline-flex items-center gap-1"
+                role="group"
+                aria-label="Choose Full War or Highlights cut"
+              >
+                <button
+                  type="button"
+                  disabled={isRecording}
+                  aria-pressed={theaterCut === 'full'}
+                  onClick={() => {
+                    setTheaterCut('full');
+                    setShareMode('auto');
+                    setCustomDurationSec(null);
+                  }}
+                  className={`btn btn-sm min-h-10 ${
+                    theaterCut === 'full' ? 'btn-primary' : 'btn-outline'
+                  } ${tableControlFocus}`}
+                >
+                  Full War
+                </button>
+                <button
+                  type="button"
+                  disabled={isRecording}
+                  aria-pressed={theaterCut === 'highlights'}
+                  onClick={() => {
+                    setTheaterCut('highlights');
+                    setShareMode('highlights');
+                    setCustomDurationSec(null);
+                  }}
+                  className={`btn btn-sm min-h-10 ${
+                    theaterCut === 'highlights' ? 'btn-primary' : 'btn-outline'
+                  } ${tableControlFocus}`}
+                  title="Watch just the best moments: big chains, broken chains, lead swings, and top hits"
+                >
+                  Highlights
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              aria-expanded={shareOpen}
+              className={`btn btn-outline btn-sm min-h-10 ${tableControlFocus}`}
+              disabled={isRecording}
+              onClick={() => setShareOpen(prev => !prev)}
             >
-              <button
-                type="button"
-                disabled={isRecording}
-                aria-pressed={theaterCut === 'full'}
-                onClick={() => {
-                  setTheaterCut('full');
-                  setShareMode('auto');
-                  setCustomDurationSec(null);
-                }}
-                className={`btn btn-sm min-h-11 ${
-                  theaterCut === 'full' ? 'btn-primary' : 'btn-outline'
-                } ${tableControlFocus}`}
-              >
-                Full War
-              </button>
-              <button
-                type="button"
-                disabled={isRecording}
-                aria-pressed={theaterCut === 'highlights'}
-                onClick={() => {
-                  setTheaterCut('highlights');
-                  setShareMode('highlights');
-                  setCustomDurationSec(null);
-                }}
-                className={`btn btn-sm min-h-11 ${
-                  theaterCut === 'highlights' ? 'btn-primary' : 'btn-outline'
-                } ${tableControlFocus}`}
-                title="Watch just the best moments: big chains, broken chains, lead swings, and top hits"
-              >
-                Highlights
-              </button>
-            </div>
-          )}
+              {shareOpen ? 'Hide Share / QR' : 'Share / QR Code'}
+            </button>
 
-          <button
-            type="button"
-            aria-expanded={shareOpen}
-            className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
-            disabled={isRecording}
-            onClick={() => setShareOpen(prev => !prev)}
-          >
-            {shareOpen ? 'Hide Share / QR' : 'Share / QR Code'}
-          </button>
-
-          <button
-            type="button"
-            className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
-            disabled={isRecording}
-            onClick={() => setPhraseSeedOffset(n => n + 1)}
-            title="Pick a fresh set of random silent-cinema intertitle phrases"
-          >
-            Shuffle Intertitles
-          </button>
+            <button
+              type="button"
+              className={`btn btn-outline btn-sm min-h-10 ${tableControlFocus}`}
+              disabled={isRecording}
+              onClick={() => setPhraseSeedOffset(n => n + 1)}
+              title="Pick a fresh set of random silent-cinema intertitle phrases"
+            >
+              Shuffle Intertitles
+            </button>
+          </div>
 
           {recordingSupported && !isRecording && (
-            <>
+            <div className="inline-flex flex-nowrap items-center gap-1.5">
               <label htmlFor={`${idPrefix}-quality`} className="sr-only">
                 Recording quality
               </label>
@@ -746,25 +983,25 @@ export function WarMoviePlayer({
                 value={recordingQuality}
                 onChange={e => setRecordingQuality(e.target.value as WarMovieRecordingQuality)}
                 aria-label="Recording video quality"
-                className={`select select-bordered select-sm min-h-11 ledger-num text-xs ${tableControlFocus}`}
+                className={`select select-bordered select-sm min-h-10 ledger-num text-xs ${tableControlFocus}`}
               >
                 <option value="high">{WAR_MOVIE_QUALITY_PRESETS.high.label}</option>
                 <option value="discord">{WAR_MOVIE_QUALITY_PRESETS.discord.label}</option>
               </select>
               <button
                 type="button"
-                className={`btn btn-primary btn-sm min-h-11 ${tableControlFocus}`}
+                className={`btn btn-primary btn-sm min-h-10 whitespace-nowrap ${tableControlFocus}`}
                 onClick={() => void handleStartRecording()}
               >
                 Record &amp; Download .{preferredFormat}
               </button>
-            </>
+            </div>
           )}
 
           {isRecording && (
             <button
               type="button"
-              className={`btn btn-error btn-sm min-h-11 ${tableControlFocus}`}
+              className={`btn btn-error btn-sm min-h-10 ${tableControlFocus}`}
               onClick={handleCancelRecording}
             >
               Cancel Recording
@@ -773,9 +1010,9 @@ export function WarMoviePlayer({
         </div>
       </div>
 
-      {sharedNotice && (
+      {displayedSharedNotice && (
         <div role="note" className="news-clipping text-xs text-base-content">
-          {sharedNotice}
+          {displayedSharedNotice}
         </div>
       )}
 
@@ -1090,11 +1327,13 @@ export function WarMoviePlayer({
             : ''}
       </div>
 
-      {/* 16:9 Sepia Silent-Cinema Stage */}
+      {/* 16:9 Sepia Silent-Cinema Stage (constrained height on desktop so Start button & controls stay above the fold) */}
       <div
         ref={stageRef}
         className={`relative bg-[#120d08] border-2 border-[var(--theme-border)] overflow-hidden ${
-          isFullscreen ? 'flex items-center justify-center w-screen h-screen border-0' : ''
+          isFullscreen
+            ? 'flex items-center justify-center w-screen h-screen border-0'
+            : 'mx-auto w-full max-w-[min(100%,calc(54vh*16/9))]'
         }`}
       >
         <canvas
@@ -1144,11 +1383,11 @@ export function WarMoviePlayer({
         )}
 
         {!isPlaying && !hasStartedOnce && (
-          <div className="absolute inset-0 flex items-end justify-center pb-8 bg-gradient-to-t from-[#120d08]/80 via-transparent to-transparent">
+          <div className="absolute inset-0 flex items-end justify-center pb-5 bg-gradient-to-t from-[#120d08]/75 via-transparent to-transparent">
             <button
               type="button"
               onClick={() => void handleTogglePlay()}
-              className={`btn btn-primary btn-lg min-h-12 px-8 shadow-lg font-bold tracking-wide ${tableControlFocus}`}
+              className={`btn btn-primary btn-md sm:btn-lg min-h-11 px-7 shadow-lg font-bold tracking-wide ${tableControlFocus}`}
             >
               ▶ Start Projector
             </button>
@@ -1157,75 +1396,97 @@ export function WarMoviePlayer({
       </div>
 
       {/* Projection Booth Control Deck */}
-      <div className="news-rate-card space-y-4">
+      <div className="news-rate-card space-y-3">
         {/* Timeline Scrubber */}
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs ledger-num theme-text-muted">
             <label htmlFor={`${idPrefix}-scrubber`} className="font-semibold text-base-content">
               Reel Timeline
             </label>
-            <span>
+            <span title="Total runtime includes the battle footage plus title cards, Tug-of-War graph, and closing credits">
               {formatClockMmSs(currentTimeSec)} / {formatClockMmSs(reel.totalDurationSec)}
-              {currentFrame ? ` · Hit ${currentFrame.landedHitCount.toLocaleString('en-US')} / ${reel.totalWarHits.toLocaleString('en-US')}` : ''}
+              {reel.totalDurationSec > activeDurationSec + 10
+                ? ` (${Math.round(activeDurationSec / 60)}m battle + cards & credits)`
+                : ''}
+              {currentFrame
+                ? ` · ${describeTimelinePhase(reel, currentFrame, currentTimeSec)}`
+                : ''}
             </span>
           </div>
 
-          <input
-            id={`${idPrefix}-scrubber`}
-            type="range"
-            min={0}
-            max={reel.totalDurationSec}
-            step={0.05}
-            value={Math.min(currentTimeSec, reel.totalDurationSec)}
-            disabled={isRecording}
-            onChange={e => handleScrub(Number(e.target.value))}
-            aria-label="Scrub war movie timeline"
-            className={`w-full accent-[var(--color-primary)] cursor-pointer min-h-7 ${tableControlFocus}`}
-          />
+          <div
+            className="relative"
+            onMouseMove={e => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (rect.width <= 0) return;
+              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+              setScrubberHover({
+                sec: ratio * reel.totalDurationSec,
+                pct: ratio * 100,
+              });
+            }}
+            onMouseLeave={() => setScrubberHover(null)}
+          >
+            {scrubberHover && scrubberHoverLabel && (
+              <div
+                aria-hidden="true"
+                style={{ left: `${Math.max(8, Math.min(92, scrubberHover.pct))}%` }}
+                className="pointer-events-none absolute -top-7 -translate-x-1/2 z-10 whitespace-nowrap bg-[#1a130b] text-[#f5ead0] border border-[#c8a66e] px-2 py-0.5 text-[11px] ledger-num shadow-sm"
+              >
+                {scrubberHoverLabel}
+              </div>
+            )}
+            <input
+              id={`${idPrefix}-scrubber`}
+              type="range"
+              min={0}
+              max={reel.totalDurationSec}
+              step={0.05}
+              value={Math.min(currentTimeSec, reel.totalDurationSec)}
+              disabled={isRecording}
+              onChange={e => {
+                setHasStartedOnce(true);
+                handleScrub(Number(e.target.value));
+              }}
+              aria-label="Scrub war movie timeline"
+              className={`w-full accent-[var(--color-primary)] cursor-pointer min-h-7 ${tableControlFocus}`}
+            />
+          </div>
 
           {/* Quick Scene Chapter Markers */}
-          {reel.cards.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-1" aria-label="Movie scene chapters">
-              {reel.cards.map(card => (
-                <button
-                  key={card.id}
-                  type="button"
-                  disabled={isRecording}
-                  onClick={() => handleScrub(card.startSec + 0.15)}
-                  className={`btn btn-xs btn-outline min-h-8 ledger-num ${tableControlFocus}`}
-                >
-                  {card.kind === 'opening'
-                    ? 'Opening'
-                    : card.kind === 'finale'
-                      ? 'Verdict'
-                      : card.kind === 'tug-of-war-graph'
-                        ? 'Tug-of-War Graph'
-                        : card.kind === 'accolades-credits'
-                          ? 'Accolades Credits'
-                          : card.kind === 'lead-change'
-                            ? 'Lead Change'
-                            : card.kind === 'chain-break'
-                              ? 'Chain Break'
-                              : card.kind === 'gap'
-                                ? 'Intermission'
-                                : card.kind === 'blitz'
-                                  ? 'Blitz'
-                                  : 'Final Act'}
-                </button>
-              ))}
+          {chapterItems.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1 pt-0.5" aria-label="Movie scene chapters">
+              {chapterItems.map(({ card, label, tooltip }) => {
+                const isActiveChapter = currentFrame?.activeCard?.id === card.id;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    disabled={isRecording}
+                    title={tooltip}
+                    aria-current={isActiveChapter ? 'step' : undefined}
+                    onClick={() => handleJumpToChapter(card)}
+                    className={`btn btn-xs min-h-7 h-7 px-2 text-[11px] ledger-num ${
+                      isActiveChapter ? 'btn-primary' : 'btn-outline'
+                    } ${tableControlFocus}`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
 
         {/* Transport, Speed & Audio Booth Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-[var(--theme-separator)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-[var(--theme-separator)]">
           {/* Play / Pause / Restart */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={isRecording}
               onClick={() => void handleTogglePlay()}
-              className={`btn btn-primary btn-sm min-h-11 px-4 ${tableControlFocus}`}
+              className={`btn btn-primary btn-sm min-h-10 px-4 ${tableControlFocus}`}
             >
               {isPlaying ? '❚❚ Pause' : currentTimeSec >= reel.totalDurationSec - 0.1 ? '↻ Replay' : '▶ Play'}
             </button>
@@ -1233,7 +1494,7 @@ export function WarMoviePlayer({
               type="button"
               disabled={isRecording}
               onClick={() => void handleRestart()}
-              className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
+              className={`btn btn-outline btn-sm min-h-10 ${tableControlFocus}`}
             >
               Restart
             </button>
@@ -1249,7 +1510,7 @@ export function WarMoviePlayer({
                 disabled={isRecording}
                 aria-pressed={playbackSpeed === speed}
                 onClick={() => setPlaybackSpeed(speed)}
-                className={`btn btn-xs min-h-9 ledger-num ${
+                className={`btn btn-xs min-h-8 ledger-num ${
                   playbackSpeed === speed ? 'btn-primary' : 'btn-outline'
                 } ${tableControlFocus}`}
               >
@@ -1258,9 +1519,14 @@ export function WarMoviePlayer({
             ))}
           </div>
 
-          {/* Movie Length Selector (nearest threshold auto-selected, manually adjustable anytime) */}
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Movie length">
-            <span className="news-byline mr-1">Length</span>
+          {/* Battle Footage Length Selector (title cards, graph & credits add extra time after) */}
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Battle footage length"
+            title="How long the battle hits play (title cards, graph, and credits add extra time)"
+          >
+            <span className="news-byline mr-1">Battle Length</span>
             {WAR_MOVIE_DURATION_PRESETS.map(opt => (
               <button
                 key={opt.label}
@@ -1268,7 +1534,7 @@ export function WarMoviePlayer({
                 disabled={isRecording}
                 aria-pressed={activeDurationSec === opt.targetSec}
                 onClick={() => setCustomDurationSec(opt.targetSec)}
-                className={`btn btn-xs min-h-9 ledger-num ${
+                className={`btn btn-xs min-h-8 ledger-num ${
                   activeDurationSec === opt.targetSec ? 'btn-primary' : 'btn-outline'
                 } ${tableControlFocus}`}
               >
@@ -1305,7 +1571,7 @@ export function WarMoviePlayer({
               type="button"
               aria-pressed={muted}
               onClick={() => setMuted(prev => !prev)}
-              className={`btn btn-xs min-h-9 ${muted ? 'btn-warning' : 'btn-outline'} ${tableControlFocus}`}
+              className={`btn btn-xs min-h-8 ${muted ? 'btn-warning' : 'btn-outline'} ${tableControlFocus}`}
             >
               {muted ? 'Unmute' : 'Mute'}
             </button>
@@ -1315,13 +1581,17 @@ export function WarMoviePlayer({
                 type="button"
                 aria-pressed={isFullscreen}
                 onClick={() => void handleToggleFullscreen()}
-                className={`btn btn-xs btn-outline min-h-9 ${tableControlFocus}`}
+                className={`btn btn-xs btn-outline min-h-8 ${tableControlFocus}`}
               >
                 {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
               </button>
             )}
           </div>
         </div>
+
+        <p className="text-[11px] theme-text-muted ledger-num">
+          Keys: Space play/pause · Left/Right skip 5s · Shift + Left/Right skip chapters · M mute · F fullscreen
+        </p>
 
         {recordingStatus && (
           <p role="status" aria-live="polite" className="text-xs font-medium text-base-content">
@@ -1384,7 +1654,7 @@ export function WarMoviePlayer({
             {reel.hits.slice(0, 200).map(hit => (
               <li key={hit.id} className="border-b border-dotted border-[var(--theme-separator)] pb-1">
                 <span className="theme-text-muted">[{formatTctCompact(hit.timestamp)}]</span>{' '}
-                <strong>{hit.attackerName}</strong> {hit.result.toLowerCase()}{' '}
+                <strong>{hit.attackerName}</strong> {formatWarResultVerb(hit.result)}{' '}
                 <strong>{hit.defenderName}</strong>
                 {hit.isWin && hit.respectGain > 0 ? ` (+${hit.respectGain.toFixed(2)})` : ''}{' '}
                 <span className="theme-text-muted">

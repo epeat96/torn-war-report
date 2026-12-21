@@ -44,6 +44,8 @@ export interface WarMovieIntertitleCard {
   kicker: string;
   headline: string;
   subtext?: string;
+  /** Real Torn timestamp (Unix seconds) associated with this scene, for contextual chapter tooltips. */
+  warTimestamp?: number;
 }
 
 export interface WarMovieRopeSample {
@@ -454,6 +456,7 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
       subtext: warAttacks.length > 0
         ? `${warAttacks.length.toLocaleString('en-US')} war engagements captured on celluloid`
         : 'No war engagements recorded in this reel',
+      warTimestamp: warStart,
     },
   ];
 
@@ -696,6 +699,7 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
           kind: 'gap',
           kicker: `INTERMISSION · ${formatDurationGap(ev.realGapBeforeSec).toUpperCase()}`,
           headline: pickPhrase(GAP_PHRASES, rng, usedPhrases),
+          warTimestamp: ev.timestamp,
         },
       });
     } else if (ev.triggeredLeadChangeTo) {
@@ -713,6 +717,7 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
             leaderName.toUpperCase(),
           ),
           subtext: `${ourFactionName}: ${Math.round(ev.ourScoreAfter).toLocaleString('en-US')} — ${opponent.name}: ${Math.round(ev.theirScoreAfter).toLocaleString('en-US')}`,
+          warTimestamp: ev.timestamp,
         },
       });
     } else if (ev.triggeredChainBreak && ev.triggeredChainBreak.brokenChain >= minBreakToCelebrate) {
@@ -730,6 +735,7 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
           headline: pickPhrase(CHAIN_BREAK_PHRASES, rng, usedPhrases)
             .replace('{FACTION}', brokenFaction.toUpperCase())
             .replace('{CHAIN}', brokenCount.toLocaleString('en-US')),
+          warTimestamp: ev.timestamp,
         },
       });
     } else if (ev.triggeredMilestone >= minMilestoneToCelebrate) {
@@ -742,6 +748,7 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
           kind: 'blitz',
           kicker: `CHAIN MILESTONE · ${ev.triggeredMilestone.toLocaleString('en-US')} HITS`,
           headline: pickPhrase(BLITZ_PHRASES, rng, usedPhrases),
+          warTimestamp: ev.timestamp,
         },
       });
     } else if (ev.triggeredBlitz) {
@@ -754,6 +761,7 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
           kind: 'blitz',
           kicker: 'FLASH DISPATCH',
           headline: pickPhrase(BLITZ_PHRASES, rng, usedPhrases),
+          warTimestamp: ev.timestamp,
         },
       });
     }
@@ -773,22 +781,28 @@ export function buildWarMovieReel(input: BuildWarMovieReelInput): WarMovieReel {
         kind: 'climax',
         kicker: 'FINAL ACT',
         headline: pickPhrase(CLIMAX_PHRASES, rng, usedPhrases),
+        warTimestamp: pending[climaxCandidateIdx]?.timestamp,
       },
     });
   }
 
   // Pick highest-priority non-overlapping scenes evenly paced across the full movie
+  // (cap gap intermissions to <= 2 so chapter bars stay varied and never flood with duplicates)
   candidates.sort((a, b) => b.priority - a.priority || a.hitIdx - b.hitIdx);
   const chosenCards = new Map<number, Omit<WarMovieIntertitleCard, 'startSec' | 'endSec'>>();
   const chosenTimes: number[] = [];
+  let chosenGapCount = 0;
+  const maxGapCards = targetCombatSec >= 240 ? 3 : 2;
 
   for (const cand of candidates) {
     if (chosenCards.size >= maxMidCards) break;
+    if (cand.card.kind === 'gap' && chosenGapCount >= maxGapCards) continue;
     const minDist = cand.card.kind === 'lead-change' ? MIN_GAP_FOR_LEAD_CHANGE_SEC : minSpacingSec;
     const tooClose = chosenTimes.some(t => Math.abs(t - cand.rawTime) < minDist);
     if (tooClose) continue;
     chosenCards.set(cand.hitIdx, cand.card);
     chosenTimes.push(cand.rawTime);
+    if (cand.card.kind === 'gap') chosenGapCount++;
   }
 
   // Build final chronological hit timeline with selected intertitle cards inserted
