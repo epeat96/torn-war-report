@@ -93,7 +93,7 @@ test('AttacksTable and RevivesTable use singular/plural member counts and sticky
     onExportCsv() {},
   }));
   assert.match(twoAttacksHtml, /Report order\.\s+2 members\./);
-  assert.match(twoAttacksHtml, /<th[^>]*scope="col"[^>]*class="[^"]*sticky left-0 z-20 bg-base-100[^"]*"[^>]*>[\s\S]*?Member/);
+  assert.match(twoAttacksHtml, /<th[^>]*scope="col"[^>]*class="[^"]*\[overflow-wrap:normal\] break-normal[^"]*sticky left-0 z-20 bg-base-100[^"]*"[^>]*>[\s\S]*?Member/);
   assert.match(twoAttacksHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-100[^"]*"[^>]*>Kaladin<\/th>/);
   assert.match(twoAttacksHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-200[^"]*"[^>]*>Adolin<\/th>/);
 
@@ -114,7 +114,7 @@ test('AttacksTable and RevivesTable use singular/plural member counts and sticky
     onExportCsv() {},
   }));
   assert.match(twoRevivesHtml, /Report order\.\s+2 members\./);
-  assert.match(twoRevivesHtml, /<th[^>]*scope="col"[^>]*class="[^"]*sticky left-0 z-20 bg-base-300[^"]*"[^>]*>[\s\S]*?Member/);
+  assert.match(twoRevivesHtml, /<th[^>]*scope="col"[^>]*class="[^"]*\[overflow-wrap:normal\] break-normal[^"]*sticky left-0 z-20 bg-base-300[^"]*"[^>]*>[\s\S]*?Member/);
   assert.match(twoRevivesHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-300[^"]*"[^>]*>Lirin<\/th>/);
   assert.match(twoRevivesHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-200[^"]*"[^>]*>Renarin<\/th>/);
 });

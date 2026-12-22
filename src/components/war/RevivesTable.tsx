@@ -108,7 +108,7 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
                     key={col.key}
                     scope="col"
                     aria-sort={sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : undefined}
-                    className={`px-1.5 py-1 text-xs font-semibold align-bottom ${
+                    className={`px-1.5 py-1 text-xs font-semibold align-bottom [overflow-wrap:normal] break-normal ${
                       isMember
                         ? 'text-left whitespace-nowrap sticky left-0 z-20 bg-base-300 border-r border-[var(--theme-separator)]'
                         : 'text-right whitespace-normal leading-tight'
@@ -118,12 +118,12 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
                       type="button"
                       onClick={() => requestSort(col.key)}
                       aria-label={`${col.label}: sort ${sortConfig?.key === col.key && sortConfig.direction === 'asc' ? 'descending' : 'ascending'}`}
-                      className={`min-h-11 min-w-11 px-1.5 py-1 w-full cursor-pointer text-inherit normal-case tracking-normal leading-tight ${
-                        isMember ? 'text-left whitespace-nowrap' : 'text-right whitespace-normal'
+                      className={`inline-flex items-center gap-1 min-h-11 min-w-11 px-1.5 py-1 w-full cursor-pointer text-inherit normal-case tracking-normal leading-tight [overflow-wrap:normal] break-normal ${
+                        isMember ? 'justify-start text-left whitespace-nowrap' : 'justify-end text-right whitespace-normal'
                       } ${tableControlFocus}`}
                     >
-                      {col.label}
-                      <span aria-hidden="true" className="whitespace-nowrap">{sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? ' ↑' : ' ↓') : ' ↕'}</span>
+                      <span>{col.label}</span>
+                      <span aria-hidden="true" className="shrink-0 whitespace-nowrap">{sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? '↑' : '↓') : '↕'}</span>
                     </button>
                   </th>
                 );
