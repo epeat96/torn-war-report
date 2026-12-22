@@ -13,6 +13,9 @@ export interface PayoutAllocationBarProps {
   isExportingExcel?: boolean;
   onExportExcel?: () => void;
   onShareResults?: () => void;
+  discordChunksCount?: number;
+  copiedDiscordChunkIndex?: number | null;
+  onCopyDiscordSummary?: (chunkIndex: number) => void;
   onResetDefaults?: () => void;
   sticky?: boolean;
 }
@@ -36,6 +39,9 @@ export function PayoutAllocationBar({
   isExportingExcel = false,
   onExportExcel,
   onShareResults,
+  discordChunksCount = 1,
+  copiedDiscordChunkIndex = null,
+  onCopyDiscordSummary,
   onResetDefaults,
   sticky = false,
 }: PayoutAllocationBarProps) {
@@ -122,6 +128,37 @@ export function PayoutAllocationBar({
                 <span>Share Results</span>
               </button>
             )}
+            {onCopyDiscordSummary &&
+              (discordChunksCount <= 1 ? (
+                <button
+                  type="button"
+                  className={`btn btn-outline btn-xs sm:btn-sm min-h-9 gap-1.5 whitespace-nowrap ${tableControlFocus}`}
+                  onClick={() => onCopyDiscordSummary(0)}
+                >
+                  <Icon name={copiedDiscordChunkIndex === 0 ? 'check' : 'letters'} />
+                  <span>
+                    {copiedDiscordChunkIndex === 0 ? 'Copied!' : 'Copy Discord Payout Summary'}
+                  </span>
+                </button>
+              ) : (
+                Array.from({ length: discordChunksCount }, (_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`btn btn-outline btn-xs sm:btn-sm min-h-9 gap-1.5 whitespace-nowrap ${tableControlFocus}`}
+                    onClick={() => onCopyDiscordSummary(idx)}
+                  >
+                    <Icon name={copiedDiscordChunkIndex === idx ? 'check' : 'letters'} />
+                    <span>
+                      {copiedDiscordChunkIndex === idx
+                        ? `Copied Part ${idx + 1}/${discordChunksCount}!`
+                        : idx === 0
+                          ? `Copy Discord Payout Summary (1/${discordChunksCount})`
+                          : `Copy Discord Part ${idx + 1}/${discordChunksCount}`}
+                    </span>
+                  </button>
+                ))
+              ))}
             {onResetDefaults && (
               <div className="flex items-center gap-2 pl-2 border-l border-[var(--theme-separator)]">
                 {confirmingReset ? (

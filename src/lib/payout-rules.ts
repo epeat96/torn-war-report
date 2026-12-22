@@ -8,6 +8,7 @@
 export type RuleMetricKey =
   | 'warHits'
   | 'outsideHits'
+  | 'otherOutsideHits'
   | 'totalHits'
   | 'respect'
   | 'respectPerHit'
@@ -20,8 +21,10 @@ export type RuleMetricKey =
   | 'mugs'
   | 'friendlyRevives'
   | 'enemyRevives'
+  | 'outsideRevives'
   | 'defensiveHosps'
-  | 'lossesTaken';
+  | 'lossesTaken'
+  | 'armoryXanaxTaken';
 
 export type RuleOperator = '>=' | '>' | '<=' | '<' | '==';
 export type RuleEffectType = 'bonus' | 'penalty';
@@ -64,6 +67,7 @@ export interface RuleMemberMetrics {
   warHits: number;
   respect: number;
   outsideHits: number;
+  otherOutsideHits?: number;
   verifiedAssists: number;
   unverifiedAssists: number;
   warLosses: number;
@@ -71,9 +75,11 @@ export interface RuleMemberMetrics {
   hospitalizations: number;
   friendlyRevives: number;
   enemyRevives: number;
+  outsideRevives?: number;
   defensiveHosps: number;
   avgFairFight: number;
   lossesTaken: number;
+  armoryXanaxTaken?: number;
 }
 
 export interface EvaluatedRuleMatch {
@@ -120,6 +126,7 @@ export class PayoutRuleValidationError extends Error {
 export const RULE_METRIC_KEYS: readonly RuleMetricKey[] = [
   'warHits',
   'outsideHits',
+  'otherOutsideHits',
   'totalHits',
   'respect',
   'respectPerHit',
@@ -132,13 +139,16 @@ export const RULE_METRIC_KEYS: readonly RuleMetricKey[] = [
   'mugs',
   'friendlyRevives',
   'enemyRevives',
+  'outsideRevives',
   'defensiveHosps',
   'lossesTaken',
+  'armoryXanaxTaken',
 ] as const;
 
 export const RULE_METRIC_LABELS: Record<RuleMetricKey, string> = {
   warHits: 'War Hits',
   outsideHits: 'Outside Hits',
+  otherOutsideHits: 'Other Outside Hits (non-chain)',
   totalHits: 'Total Hits',
   respect: 'Respect',
   respectPerHit: 'Respect per Hit',
@@ -149,10 +159,12 @@ export const RULE_METRIC_LABELS: Record<RuleMetricKey, string> = {
   warLosses: 'War Losses',
   hospitalizations: 'Hospitalizations',
   mugs: 'Mugs',
-  friendlyRevives: 'Friendly Revives',
-  enemyRevives: 'Enemy Revives',
-  defensiveHosps: 'Defensive Hosps',
+  friendlyRevives: 'Defensive Revives',
+  enemyRevives: 'Offensive Revives',
+  outsideRevives: 'Outside Revives',
+  defensiveHosps: 'Friendly Hosps',
   lossesTaken: 'Losses Taken',
+  armoryXanaxTaken: 'Armory Xanax Taken',
 };
 
 export const RULE_OPERATORS: readonly RuleOperator[] = ['>=', '>', '<=', '<', '=='] as const;
@@ -308,6 +320,10 @@ export function getRuleMetricValue(member: RuleMemberMetrics, metric: RuleMetric
       return member.warHits;
     case 'outsideHits':
       return member.outsideHits;
+    case 'otherOutsideHits':
+      return typeof member.otherOutsideHits === 'number' && Number.isFinite(member.otherOutsideHits) && member.otherOutsideHits > 0
+        ? member.otherOutsideHits
+        : 0;
     case 'totalHits':
       return member.warHits + member.outsideHits;
     case 'respect':
@@ -334,10 +350,18 @@ export function getRuleMetricValue(member: RuleMemberMetrics, metric: RuleMetric
       return member.friendlyRevives;
     case 'enemyRevives':
       return member.enemyRevives;
+    case 'outsideRevives':
+      return typeof member.outsideRevives === 'number' && Number.isFinite(member.outsideRevives) && member.outsideRevives > 0
+        ? member.outsideRevives
+        : 0;
     case 'defensiveHosps':
       return member.defensiveHosps;
     case 'lossesTaken':
       return member.lossesTaken;
+    case 'armoryXanaxTaken':
+      return typeof member.armoryXanaxTaken === 'number' && Number.isFinite(member.armoryXanaxTaken) && member.armoryXanaxTaken > 0
+        ? member.armoryXanaxTaken
+        : 0;
   }
 }
 

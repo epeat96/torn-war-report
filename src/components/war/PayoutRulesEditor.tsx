@@ -29,6 +29,8 @@ export interface PayoutRulesEditorProps {
   activePresetId: string | null;
   isPresetDirty: boolean;
   draftStatusText?: string | null;
+  /** Whether Armory Xanax data has been loaded for this war. */
+  hasArmoryXanaxData?: boolean;
   onMinAttacksChange: (minAttacks: number, metric: MinAttacksMetric) => void;
   onPenaltyCapChange: (cap: PenaltyCap) => void;
   onRulesChange: (rules: PayoutRule[]) => void;
@@ -70,6 +72,7 @@ export function PayoutRulesEditor({
   activePresetId,
   isPresetDirty,
   draftStatusText,
+  hasArmoryXanaxData = true,
   onMinAttacksChange,
   onPenaltyCapChange,
   onRulesChange,
@@ -384,8 +387,13 @@ export function PayoutRulesEditor({
               Bonus &amp; Penalty Rules ({rules.length})
             </h4>
             <p className="text-xs theme-text-muted">
-              Supports decimal thresholds (e.g. Avg Fair Fight ≥ 2.25, Respect per Hit ≥ 1.2) with clean summaries.
+              Reward top fighters or deduct for wasted outside hits and armory Xanax (supports decimals like Avg Fair Fight ≥ 2.25).
             </p>
+            {!hasArmoryXanaxData && (
+              <p className="text-xs theme-text-muted mt-0.5">
+                Note: &ldquo;Armory Xanax Taken&rdquo; counts as 0 until Armory Xanax is loaded from the Charts or Armory tab.
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -459,7 +467,9 @@ export function PayoutRulesEditor({
                       >
                         {RULE_METRIC_KEYS.map(key => (
                           <option key={key} value={key}>
-                            {RULE_METRIC_LABELS[key]}
+                            {key === 'armoryXanaxTaken' && !hasArmoryXanaxData
+                              ? `${RULE_METRIC_LABELS[key]} (load Armory Xanax first)`
+                              : RULE_METRIC_LABELS[key]}
                           </option>
                         ))}
                       </select>
@@ -601,6 +611,11 @@ export function PayoutRulesEditor({
                       {formatRuleSummary(rule)}
                     </span>
                   </div>
+                  {rule.metric === 'armoryXanaxTaken' && !hasArmoryXanaxData && (
+                    <p className="text-xs text-warning">
+                      Armory Xanax is not loaded yet — load Armory Xanax from the Charts or Armory tab so this rule can count each member&rsquo;s Xanax taken.
+                    </p>
+                  )}
                 </div>
               );
             })}

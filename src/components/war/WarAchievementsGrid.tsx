@@ -80,10 +80,15 @@ export function WarAchievementsGrid({
         </section>
       )}
 
-      {/* 8 Per-War Achievement Cards */}
-      <section className="space-y-2.5" aria-label="Per-war achievements">
+      {/* 8 Bonus-Eligible War Awards */}
+      <section className="space-y-2.5" aria-label="Bonus-eligible war awards">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h4 className="font-bold text-sm text-base-content">Per-War Achievements</h4>
+          <div className="space-y-0.5">
+            <h4 className="font-bold text-sm text-base-content">Bonus-Eligible War Awards</h4>
+            <p className="text-xs theme-text-muted">
+              Matches the war-stat leaders from Overview&rsquo;s Front-Page Awards, paired with top payout to help you spot quick bonus winners.
+            </p>
+          </div>
           <span className="text-xs theme-text-muted">
             {achievements.filter(a => a.awarded).length} of {achievements.length} awarded
           </span>
