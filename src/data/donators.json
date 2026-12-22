@@ -10,8 +10,8 @@
   },
   "syncState": {
     "minLogTimestamp": 1797811200,
-    "lastSyncedAt": 1797864555,
-    "latestLogTimestamp": 1797863474,
+    "lastSyncedAt": 1797973854,
+    "latestLogTimestamp": 1797969417,
     "seenLogIds": [
       "88DuBYBEARVS28umvXib",
       "BKg1nCqU5xnQSWFAeO6x",
@@ -26,6 +26,7 @@
       "fEMhJI6ZOojjWh1aiPdC",
       "hKeEuvOQWo6gmpSDYxeR",
       "keETju0pOlyiR2EWthD9",
+      "naWc6ucIjGhckJA6RysC",
       "pEIpBnuE2dAFEafv9sNz",
       "ssQxWoWu57aSoVohkP7y"
     ]
