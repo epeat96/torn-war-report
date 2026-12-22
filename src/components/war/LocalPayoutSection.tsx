@@ -1048,6 +1048,9 @@ export function LocalPayoutSection({
         fullChainTotalRespect: warSummary?.fullChainTotalRespect,
         paidByMemberId: legacyState.paidByMemberId,
         vaultAction,
+        armoryXanaxMembers: memberMetrics?.filter(
+          (m): m is MemberAttackMetrics => 'attackerId' in m,
+        ),
       });
       setExportNotice(
         `Exported ${exported.filename} (${exported.sheetNames.length} sheets: ${exported.sheetNames.join(', ')}).`,

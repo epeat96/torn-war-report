@@ -53,10 +53,22 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
     version: '0.3.12',
     date: '2026-12-22',
-    headline: 'Stay Logged In Across Sections, Clearer Donate Guide & Cleaner Tables',
+    headline: 'Armory Xanax Audit, Full Armory History, War Charts & Seamless Login',
     summary:
-      'Logging in once now keeps you connected between War Report and Armory, the donation message command box is front and center without scrolling, and war reports, charts, payouts, and armory tables are cleaner on both desktop and phones.',
+      'Optional Armory Status & History Tracking lets you compare faction armory Xanax against war attacks, build a saved historical ledger of every armory item to reconcile with current stock, view a full leader-ranked war charts suite, and stay logged in across War Report and Armory.',
     entries: [
+      {
+        category: 'new',
+        title: 'Optional Armory Xanax vs. Attacks Audit & Pre-Login Toggle',
+        summary:
+          'Turn on Armory Status & History Tracking right before logging in (off by default to keep War Reports fast). Compare each member’s faction armory Xanax (with a configurable 72-hour pre-war lookback) against their attacks on a new chart, in the Attacks table, and in CSV, Excel, and Discord exports—with clear notes that personal Xanax and overdoses are not tracked here.',
+      },
+      {
+        category: 'new',
+        title: 'Full Armory History Ledger & Current Stock Reconciliation',
+        summary:
+          'With browser saving turned on, load your faction’s full armory history at a gentle pace that respects Torn’s request limit, pause or resume anytime, check for new entries later in seconds, and reconcile deposited, used, pulled/given, and loaned items against current live armory stock.',
+      },
       {
         category: 'new',
         title: 'Full Leader-Ranked War Charts Suite',
