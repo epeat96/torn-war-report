@@ -7,7 +7,6 @@ import {
   useState,
   type ChangeEvent,
   type KeyboardEvent,
-  type SyntheticEvent,
 } from 'react';
 import { AccoladeMark, Icon } from '../ui/Icon';
 import { assignAccolades, type MemberAccoladeData } from '../../lib/accolades';
@@ -65,10 +64,16 @@ import {
 } from '../../lib/war-movie-share';
 import { createDiamond24kMockWarMovieInput } from '../../lib/war-movie-timeline';
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
+import { isMissingPermissionError } from '../../lib/torn-api-helper';
+import type { ArmoryLedgerEvent } from '../../lib/armory-news-parser';
+import { fetchWarArmoryWindow } from '../../lib/torn-armory-news-client';
+import { useArmoryLedgerConfig } from '../../lib/use-armory-ledger-config';
 import {
-  buildTornScopedApiKeyUrl,
-  isMissingPermissionError,
-} from '../../lib/torn-api-helper';
+  attachArmoryXanaxToMembers,
+  buildWarArmoryXanaxAudit,
+  resolveWarArmoryAuditRange,
+  type WarArmoryXanaxAudit,
+} from '../../lib/war-armory-audit';
 import {
   computeIncrementalFrom,
   fetchFactionAttacks,
@@ -102,6 +107,7 @@ import {
   type RawRevive,
   type WarMetricsResult,
 } from '../../lib/warMetrics';
+import { ApiKeyConnectForm } from './ApiKeyConnectForm';
 import AttacksTable from './AttacksTable';
 import { ChainPickerPanel } from './ChainPickerPanel';
 import { IncludedContributionsPanel } from './IncludedContributionsPanel';
@@ -183,6 +189,8 @@ export interface ReportKpiSummary {
 
 export { DEFAULT_WAR_REPORT_TAB, WAR_REPORT_TABS, type WarReportTabId } from './report-navigation';
 export const REPORT_SECTIONS = WAR_REPORT_TABS;
+
+const EMPTY_ATTACK_MEMBERS: MemberAttackMetrics[] = [];
 
 export function toScoringConfig(
   stored?: StoredScoringConfig | ScoringConfig | null,
@@ -496,8 +504,6 @@ export function WarLedgerApp({
   }, []);
 
   const idPrefix = useId();
-  const apiKeyInputId = `${idPrefix}-api-key`;
-  const rememberKeyId = `${idPrefix}-remember-key`;
   const offlineImportId = `${idPrefix}-offline-import`;
   const privacyDrawerId = `${idPrefix}-privacy-drawer`;
   const wireHeadingId = `${idPrefix}-wire-heading`;
@@ -529,9 +535,20 @@ export function WarLedgerApp({
 
   // ── Connection & Wire Desk state ──
   const [apiKeyInput, setApiKeyInput] = useState('');
-  const [showApiKey, setShowApiKey] = useState(false);
   const [rememberApiKey, setRememberApiKey] = useState(false);
   const [apiKeyMode, setApiKeyMode] = useState<ApiKeyPersistenceMode | null>(null);
+  const {
+    armoryTrackingEnabled,
+    xanaxLookbackHours,
+    setArmoryTrackingEnabled,
+    setXanaxLookbackHours,
+    resetArmoryConfig,
+  } = useArmoryLedgerConfig();
+  const [armoryWindowEvents, setArmoryWindowEvents] = useState<ArmoryLedgerEvent[] | null>(null);
+  const [armoryWindowFromCache, setArmoryWindowFromCache] = useState(false);
+  const [armoryWindowLoading, setArmoryWindowLoading] = useState(false);
+  const [armoryWindowError, setArmoryWindowError] = useState<unknown>(null);
+  const armoryAbortRef = useRef<AbortController | null>(null);
   const [session, setSession] = useState<TornUserSession | null>(null);
   const [wars, setWars] = useState<RankedWarSummary[]>([]);
   const [roster, setRoster] = useState<FactionRosterMember[]>([]);
@@ -675,15 +692,214 @@ export function WarLedgerApp({
     );
   }, [activeReport, effectiveAccoladeOutcome]);
 
-  const discordDispatch = useMemo(() => {
+  const activeMembers = activeReport?.attacks.members ?? EMPTY_ATTACK_MEMBERS;
+
+  const activeWarWindow = useMemo(() => {
+    const selectedWar =
+      selectedWarId !== null ? wars.find(w => w.warId === selectedWarId) ?? null : null;
+    const rawStart =
+      rawDataset?.from ??
+      activeReportMeta.from ??
+      activeReport?.provenance?.from ??
+      selectedWar?.start ??
+      0;
+    const warStart =
+      typeof rawStart === 'number' && Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
+    const isLiveWar = Boolean(rawDataset?.isLive || activeReportMeta.isLive || selectedWar?.isLive);
+    const rawEnd = isLiveWar
+      ? null
+      : (rawDataset?.to ??
+          activeReportMeta.to ??
+          activeReport?.provenance?.to ??
+          (selectedWar && selectedWar.end > 0 ? selectedWar.end : null) ??
+          null);
+    const warEnd =
+      typeof rawEnd === 'number' && Number.isFinite(rawEnd) && rawEnd > 0 ? rawEnd : null;
+    return { warStart, warEnd };
+  }, [selectedWarId, wars, rawDataset, activeReportMeta, activeReport]);
+
+  const activeArmoryFactionId =
+    session?.factionId ?? rawDataset?.ourFactionId ?? activeReport?.meta.ourFactionId ?? null;
+
+  const warArmoryXanaxAudit = useMemo<WarArmoryXanaxAudit | null>(() => {
+    if (
+      !armoryTrackingEnabled ||
+      armoryWindowEvents === null ||
+      activeMembers.length === 0 ||
+      activeWarWindow.warStart <= 0
+    ) {
+      return null;
+    }
+    return buildWarArmoryXanaxAudit(armoryWindowEvents, activeMembers, {
+      warStart: activeWarWindow.warStart,
+      warEnd: activeWarWindow.warEnd,
+      lookbackHours: xanaxLookbackHours,
+      payoutCutoffTs,
+    });
+  }, [
+    armoryTrackingEnabled,
+    armoryWindowEvents,
+    activeMembers,
+    activeWarWindow.warStart,
+    activeWarWindow.warEnd,
+    xanaxLookbackHours,
+    payoutCutoffTs,
+  ]);
+
+  const displayAttackMembers = useMemo(
+    () => attachArmoryXanaxToMembers(activeMembers, warArmoryXanaxAudit),
+    [activeMembers, warArmoryXanaxAudit],
+  );
+
+  const displayReport = useMemo<ReportData | null>(() => {
     if (!activeReport) return null;
-    return buildDiscordDispatch(activeReport, {
+    if (!warArmoryXanaxAudit) return activeReport;
+    return {
+      ...activeReport,
+      attacks: {
+        ...activeReport.attacks,
+        members: displayAttackMembers,
+      },
+    };
+  }, [activeReport, warArmoryXanaxAudit, displayAttackMembers]);
+
+  const armoryPageHref = useMemo(() => {
+    const trimmed = baseUrl.trim();
+    if (!trimmed || trimmed === '/') return '/armory';
+    return `${trimmed.endsWith('/') ? trimmed : `${trimmed}/`}armory`;
+  }, [baseUrl]);
+
+  const clearArmoryWindowState = useCallback(() => {
+    armoryAbortRef.current?.abort();
+    armoryAbortRef.current = null;
+    setArmoryWindowEvents(null);
+    setArmoryWindowFromCache(false);
+    setArmoryWindowLoading(false);
+    setArmoryWindowError(null);
+  }, []);
+
+  const loadWarArmoryXanax = useCallback(async () => {
+    const trimmedKey = apiKeyInput.trim();
+    if (
+      !armoryTrackingEnabled ||
+      !trimmedKey ||
+      !activeArmoryFactionId ||
+      activeArmoryFactionId <= 0 ||
+      activeWarWindow.warStart <= 0
+    ) {
+      return;
+    }
+
+    armoryAbortRef.current?.abort();
+    const controller = new AbortController();
+    armoryAbortRef.current = controller;
+
+    const effectiveWindow = resolveWarArmoryAuditRange({
+      warStart: activeWarWindow.warStart,
+      warEnd: activeWarWindow.warEnd,
+      lookbackHours: xanaxLookbackHours,
+      payoutCutoffTs,
+    });
+
+    setArmoryWindowLoading(true);
+    setArmoryWindowError(null);
+
+    try {
+      const result = await fetchWarArmoryWindow({
+        apiKey: trimmedKey,
+        factionId: activeArmoryFactionId,
+        fromTs: effectiveWindow.fromTs,
+        toTs: effectiveWindow.toTs,
+        db: getDb(),
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || armoryAbortRef.current !== controller) {
+        return;
+      }
+      setArmoryWindowEvents(result.events);
+      setArmoryWindowFromCache(result.fromCache);
+      setArmoryWindowError(null);
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        armoryAbortRef.current !== controller ||
+        (err instanceof TornApiError && err.kind === 'aborted') ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      setArmoryWindowError(err);
+    } finally {
+      if (armoryAbortRef.current === controller) {
+        armoryAbortRef.current = null;
+        setArmoryWindowLoading(false);
+      }
+    }
+  }, [
+    armoryTrackingEnabled,
+    apiKeyInput,
+    activeArmoryFactionId,
+    activeWarWindow.warStart,
+    activeWarWindow.warEnd,
+    xanaxLookbackHours,
+    payoutCutoffTs,
+    getDb,
+  ]);
+
+  const hasActiveReport = Boolean(activeReport);
+  const activeWarIdentityKey = activeReport
+    ? `${activeReport.meta.ourFactionId}:${String(activeReportMeta.warId ?? 'custom')}:${activeWarWindow.warStart}:${activeWarWindow.warEnd ?? 'live'}`
+    : 'none';
+  const prevArmoryWarKeyRef = useRef<string>(activeWarIdentityKey);
+
+  useEffect(() => {
+    if (prevArmoryWarKeyRef.current !== activeWarIdentityKey) {
+      prevArmoryWarKeyRef.current = activeWarIdentityKey;
+      clearArmoryWindowState();
+    }
+
+    if (!armoryTrackingEnabled) {
+      clearArmoryWindowState();
+      return;
+    }
+
+    const trimmedKey = apiKeyInput.trim();
+    if (
+      !hasActiveReport ||
+      !session ||
+      !trimmedKey ||
+      !activeArmoryFactionId ||
+      activeArmoryFactionId <= 0 ||
+      activeWarWindow.warStart <= 0
+    ) {
+      return;
+    }
+
+    void loadWarArmoryXanax();
+  }, [
+    activeWarIdentityKey,
+    hasActiveReport,
+    armoryTrackingEnabled,
+    session,
+    apiKeyInput,
+    activeArmoryFactionId,
+    activeWarWindow.warStart,
+    activeWarWindow.warEnd,
+    xanaxLookbackHours,
+    payoutCutoffTs,
+    clearArmoryWindowState,
+    loadWarArmoryXanax,
+  ]);
+
+  const discordDispatch = useMemo(() => {
+    if (!displayReport) return null;
+    return buildDiscordDispatch(displayReport, {
       warId: activeReportMeta.warId,
       isLive: activeReportMeta.isLive,
       from: activeReportMeta.from,
       to: activeReportMeta.to,
     });
-  }, [activeReport, activeReportMeta]);
+  }, [displayReport, activeReportMeta]);
 
   const { cachedWarIds, needsFinalRefreshWarIds } = useMemo(() => {
     const cachedSet = new Set<number>();
@@ -876,6 +1092,7 @@ export function WarLedgerApp({
       active = false;
       abortControllerRef.current?.abort();
       chainAbortControllerRef.current?.abort();
+      armoryAbortRef.current?.abort();
       if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current);
     };
   }, [getDb, refreshLocalIndex]);
@@ -1026,6 +1243,7 @@ export function WarLedgerApp({
         connectAbortControllerRef.current?.abort();
         abortControllerRef.current?.abort();
         chainAbortControllerRef.current?.abort();
+        clearArmoryWindowState();
         setApiKeyInput('');
         setApiKeyMode(null);
         setRememberApiKey(false);
@@ -1042,13 +1260,7 @@ export function WarLedgerApp({
       setApiKeyMode(next.mode);
       setRememberApiKey(next.mode === 'device');
     });
-  }, []);
-
-  const handleConnectSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    autoConnectStateRef.current = 'done';
-    void connectWithKey(apiKeyInput, rememberApiKey);
-  };
+  }, [clearArmoryWindowState]);
 
   const handleReloadWars = async () => {
     const key = apiKeyInput.trim();
@@ -1087,6 +1299,7 @@ export function WarLedgerApp({
     connectAbortControllerRef.current?.abort();
     abortControllerRef.current?.abort();
     chainAbortControllerRef.current?.abort();
+    clearArmoryWindowState();
     forgetApiKey();
     setApiKeyInput('');
     setApiKeyMode(null);
@@ -1122,8 +1335,10 @@ export function WarLedgerApp({
     connectAbortControllerRef.current?.abort();
     abortControllerRef.current?.abort();
     chainAbortControllerRef.current?.abort();
+    clearArmoryWindowState();
     const db = getDb();
     await db.clearAllLocalData();
+    resetArmoryConfig();
     forgetApiKey();
     setStorageOptedIn(false);
     setStoragePersisted(null);
@@ -1739,8 +1954,8 @@ export function WarLedgerApp({
 
   // ── Export CSV & Discord Dispatch Copy ──
   const handleExportAttacksCsv = () => {
-    if (!activeReport) return;
-    const { blob, filename } = buildWarCsvExport(activeReport, activeReportMeta.reportName, 'attacks');
+    if (!displayReport) return;
+    const { blob, filename } = buildWarCsvExport(displayReport, activeReportMeta.reportName, 'attacks');
     downloadCsv(blob, filename);
   };
 
@@ -2043,6 +2258,16 @@ export function WarLedgerApp({
                       </span>
                       <button
                         type="button"
+                        className={`btn btn-sm min-h-11 ${
+                          armoryTrackingEnabled ? 'btn-primary btn-outline' : 'btn-ghost'
+                        } ${tableControlFocus}`}
+                        aria-pressed={armoryTrackingEnabled}
+                        onClick={() => setArmoryTrackingEnabled(!armoryTrackingEnabled)}
+                      >
+                        Armory Tracking: {armoryTrackingEnabled ? 'On' : 'Off'}
+                      </button>
+                      <button
+                        type="button"
                         className={`btn btn-sm btn-ghost min-h-11 gap-1.5 ${tableControlFocus}`}
                         onClick={() => void handleReloadWars()}
                         disabled={isConnecting || isFetching}
@@ -2085,112 +2310,33 @@ export function WarLedgerApp({
               {!session ? (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2 items-start">
                   {/* Column 1: API Key Wire Dispatch */}
-                  <form
-                    method="post"
-                    onSubmit={handleConnectSubmit}
-                    className="lg:col-span-7 space-y-4"
-                    aria-label="Connect Torn API key"
-                  >
-                    <div className="space-y-1">
-                      <label htmlFor={apiKeyInputId} className="block font-[var(--theme-font-display)] text-lg font-bold text-base-content">
-                        Connect with Your Torn API Key
-                      </label>
-                      <p className="news-deck">
-                        Needs a Limited Access key with faction access to load wars, members, hits, assists, and revives.{' '}
-                        <a
-                          href={buildTornScopedApiKeyUrl()}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="underline font-medium text-base-content hover:text-primary"
-                        >
-                          Create a ready-made Torn API key &rarr;
-                        </a>
-                      </p>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        id={apiKeyInputId}
-                        type={showApiKey ? 'text' : 'password'}
-                        value={apiKeyInput}
-                        onChange={event => setApiKeyInput(event.target.value)}
-                        placeholder="Paste your 16-character Torn API key"
-                        autoComplete="off"
-                        spellCheck={false}
-                        disabled={isConnecting}
-                        className={`input input-bordered flex-1 min-w-0 ledger-num ${tableControlFocus}`}
-                      />
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          className={`btn btn-outline min-h-11 ${tableControlFocus}`}
-                          onClick={() => setShowApiKey(prev => !prev)}
-                          aria-pressed={showApiKey}
-                        >
-                          {showApiKey ? 'Hide' : 'Show'}
-                        </button>
-                        <button
-                          type="submit"
-                          className={`btn btn-primary min-h-11 flex-1 sm:flex-initial ${tableControlFocus}`}
-                          disabled={isConnecting || !apiKeyInput.trim()}
-                        >
-                          {isConnecting ? 'Connecting…' : 'Connect'}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <label htmlFor={rememberKeyId} className="cursor-pointer inline-flex items-center gap-2 text-sm">
-                        <input
-                          id={rememberKeyId}
-                          type="checkbox"
-                          className="checkbox checkbox-sm checkbox-warning"
-                          checked={rememberApiKey}
-                          onChange={event => handleToggleRememberApiKey(event.target.checked)}
-                          disabled={isConnecting}
-                        />
-                        <span>Remember API key on this device</span>
-                      </label>
-
-                      {apiKeyInput.trim() && (
-                        <button
-                          type="button"
-                          className={`btn btn-xs btn-ghost text-error min-h-11 ${tableControlFocus}`}
-                          onClick={handleForgetApiKey}
-                        >
-                          Forget Key
-                        </button>
-                      )}
-                    </div>
-
-                    {rememberApiKey && (
-                      <div
-                        role="note"
-                        className="news-clipping border-warning text-xs text-base-content"
-                      >
-                        <strong>Shared computer warning:</strong> Remembering your key keeps it saved in this browser even after you close the window until you click <em>Forget Key</em>. Leave this unchecked on shared or public computers so it clears as soon as you close the tab.
-                      </div>
-                    )}
-
-                    {connectionError && (
-                      <div
-                        role="alert"
-                        className="news-clipping border-error text-sm text-error space-y-2"
-                      >
-                        <p>{connectionError}</p>
-                        {connectionNeedsScopedKey && (
-                          <a
-                            href={buildTornScopedApiKeyUrl()}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`btn btn-outline btn-xs min-h-9 ${tableControlFocus}`}
-                          >
-                            Create properly scoped key on Torn &rarr;
-                          </a>
-                        )}
-                      </div>
-                    )}
-                  </form>
+                  <ApiKeyConnectForm
+                    apiKey={apiKeyInput}
+                    rememberApiKey={rememberApiKey}
+                    apiKeyMode={apiKeyMode}
+                    isConnecting={isConnecting}
+                    error={
+                      connectionError
+                        ? connectionNeedsScopedKey
+                          ? { kind: 'no_faction_access', message: connectionError }
+                          : connectionError
+                        : null
+                    }
+                    heading="Connect with Your Torn API Key"
+                    description="Needs a Limited Access key with faction access to load wars, members, hits, assists, and revives."
+                    onApiKeyChange={setApiKeyInput}
+                    onRememberChange={handleToggleRememberApiKey}
+                    onConnect={async (key, remember) => {
+                      autoConnectStateRef.current = 'done';
+                      await connectWithKey(key, remember);
+                    }}
+                    onForget={handleForgetApiKey}
+                    armoryTrackingEnabled={armoryTrackingEnabled}
+                    onArmoryTrackingChange={setArmoryTrackingEnabled}
+                    storageOptedIn={storageOptedIn}
+                    onToggleStorageOptIn={handleToggleStorageOptIn}
+                    className="lg:col-span-7"
+                  />
 
                   {/* Column 2: Tear-Out Saved War File Clipping */}
                   <div className="lg:col-span-5 news-tearout self-start flex flex-col gap-4">
@@ -2732,12 +2878,31 @@ export function WarLedgerApp({
                     Overview · War Hits &amp; Assists · Score · Outside &amp; Xanax · Losses · Revives · Respect · Tactics
                   </p>
                 </div>
+                {armoryTrackingEnabled && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm btn-outline min-h-11 shrink-0 ${tableControlFocus}`}
+                    onClick={() => setArmoryTrackingEnabled(false)}
+                  >
+                    Turn Off Armory Tracking
+                  </button>
+                )}
               </div>
               <ReportCharts
-                members={activeReport.attacks.members}
+                members={displayAttackMembers}
                 meta={activeReport.meta}
                 revives={activeReport.revives.members}
                 scoringConfig={scoringConfig}
+                armoryTrackingEnabled={armoryTrackingEnabled}
+                armoryXanaxAudit={warArmoryXanaxAudit}
+                armoryXanaxLoading={armoryWindowLoading}
+                armoryXanaxError={armoryWindowError}
+                armoryXanaxFromCache={armoryWindowFromCache}
+                xanaxLookbackHours={xanaxLookbackHours}
+                onChangeLookbackHours={setXanaxLookbackHours}
+                onLoadWarArmoryXanax={() => void loadWarArmoryXanax()}
+                onEnableArmoryTracking={() => setArmoryTrackingEnabled(true)}
+                armoryPageHref={armoryPageHref}
               />
             </section>
           )}
@@ -2752,7 +2917,7 @@ export function WarLedgerApp({
               className="news-entry border-t-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
             >
               <AttacksTable
-                members={activeReport.attacks.members}
+                members={displayAttackMembers}
                 onExportCsv={handleExportAttacksCsv}
                 scoringConfig={scoringConfig}
               />
@@ -2822,7 +2987,7 @@ export function WarLedgerApp({
                 key={payoutContextKey}
                 factionId={activeReport.meta.ourFactionId}
                 roster={payoutRoster}
-                memberMetrics={activeReport.attacks.members}
+                memberMetrics={displayAttackMembers}
                 warSummary={{
                   warId: activeReportMeta.warId,
                   factionId: activeReport.meta.ourFactionId,
