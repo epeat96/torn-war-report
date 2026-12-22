@@ -538,3 +538,41 @@ test('parses filled blood bags, opened supply boxes, and OC 2.0 scenario cuts cl
     },
   ]);
 });
+
+test('attributes self-given items ("to themselves") to the actor and repairs legacy stored events', () => {
+  const selfGiven = parseArmoryNewsEntry({
+    id: 'sg-1',
+    timestamp: 1_766_300_000,
+    text: `<a href="https://www.torn.com/profiles.php?XID=4018367">That_bitch</a> gave 1x Melee Cache to themselves from the faction armory`,
+  });
+  assert.equal(selfGiven.action, 'given');
+  assert.equal(selfGiven.actorId, 4018367);
+  assert.equal(selfGiven.actorName, 'That_bitch');
+  assert.equal(selfGiven.targetId, null);
+  assert.equal(selfGiven.targetName, null);
+  assert.equal(selfGiven.attributedMemberId, 4018367);
+  assert.equal(selfGiven.attributedMemberName, 'That_bitch');
+  assert.equal(selfGiven.itemName, 'Melee Cache');
+  assert.equal(selfGiven.quantity, 1);
+
+  const legacySelfGiven = {
+    id: 'sg-legacy',
+    timestamp: 1_766_300_001,
+    action: 'given' as const,
+    actorId: 4256719,
+    actorName: 'Jvnee',
+    targetId: null,
+    targetName: 'themselves',
+    attributedMemberId: null,
+    attributedMemberName: 'themselves',
+    itemName: 'Beretta M9',
+    itemKey: 'beretta m9',
+    quantity: 1,
+    rawText: 'Jvnee gave 1x Beretta M9 to themselves from the faction armory',
+  };
+  const repaired = upgradeParsedArmoryEvent(legacySelfGiven);
+  assert.equal(repaired.targetId, null);
+  assert.equal(repaired.targetName, null);
+  assert.equal(repaired.attributedMemberId, 4256719);
+  assert.equal(repaired.attributedMemberName, 'Jvnee');
+});

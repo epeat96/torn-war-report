@@ -577,7 +577,7 @@ export function parseArmoryNewsEntry(entry: RawTornNewsEntry): ArmoryLedgerEvent
   if (parsedAction.targetSegment) {
     const isSelfPronoun =
       !targetLink &&
-      parsedAction.action === 'loaned' &&
+      (parsedAction.action === 'loaned' || parsedAction.action === 'given') &&
       SELF_PRONOUN_RE.test(parsedAction.targetSegment);
 
     if (!isSelfPronoun) {
@@ -596,7 +596,7 @@ export function parseArmoryNewsEntry(entry: RawTornNewsEntry): ArmoryLedgerEvent
   let attributedMemberName = actorName;
 
   if (parsedAction.action === 'given') {
-    attributedMemberId = targetId;
+    attributedMemberId = targetId ?? (targetName === null ? actorId : null);
     attributedMemberName = targetName ?? actorName;
   } else if (parsedAction.action === 'loaned') {
     attributedMemberId = targetId ?? actorId;
@@ -634,6 +634,21 @@ export function parseArmoryNewsEntry(entry: RawTornNewsEntry): ArmoryLedgerEvent
  * the original HTML news line was fetched.
  */
 export function upgradeParsedArmoryEvent(event: ArmoryLedgerEvent): ArmoryLedgerEvent {
+  // Repair previously stored self-given/self-loaned events where "themselves" was captured as target.
+  if (
+    event.action !== 'other' &&
+    ((event.targetName !== null && SELF_PRONOUN_RE.test(event.targetName.trim())) ||
+      SELF_PRONOUN_RE.test((event.attributedMemberName ?? '').trim()))
+  ) {
+    return {
+      ...event,
+      targetId: null,
+      targetName: null,
+      attributedMemberId: event.actorId,
+      attributedMemberName: event.actorName,
+    };
+  }
+
   if (event.action !== 'other' || !event.rawText) {
     return event;
   }
@@ -650,14 +665,16 @@ export function upgradeParsedArmoryEvent(event: ArmoryLedgerEvent): ArmoryLedger
 
   const actorId = reparsed.actorId ?? event.actorId;
   const actorName = reparsed.actorName || event.actorName;
-  const targetId = reparsed.targetId ?? event.targetId;
-  const targetName = reparsed.targetName ?? event.targetName;
+  const rawTargetName = reparsed.targetName ?? event.targetName;
+  const isSelfTarget = rawTargetName !== null && SELF_PRONOUN_RE.test(rawTargetName.trim());
+  const targetId = isSelfTarget ? null : (reparsed.targetId ?? event.targetId);
+  const targetName = isSelfTarget ? null : rawTargetName;
 
   let attributedMemberId: number | null = actorId;
   let attributedMemberName = actorName;
 
   if (reparsed.action === 'given') {
-    attributedMemberId = targetId;
+    attributedMemberId = targetId ?? (targetName === null ? actorId : null);
     attributedMemberName = targetName ?? actorName;
   } else if (reparsed.action === 'loaned') {
     attributedMemberId = targetId ?? actorId;

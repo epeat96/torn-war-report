@@ -793,3 +793,43 @@ test('reconciles two-item conversions (filled blood bags & opened boxes) and upg
   assert.equal(bloodBagMembers[0].memberName, 'Gazmonkey');
   assert.equal(bloodBagMembers[0].deposited, 1);
 });
+
+test('repairs legacy "themselves" self-given events and uses latest username for renamed members', () => {
+  const rows = buildMemberResourceSummary([
+    makeEvent({
+      id: 'self-1',
+      timestamp: 1000,
+      action: 'given',
+      actorId: 2166829,
+      actorName: 'CrazyPanda2502',
+      targetId: null,
+      targetName: 'themselves',
+      attributedMemberId: null,
+      attributedMemberName: 'themselves',
+      itemName: 'Melee Cache',
+      itemKey: 'melee cache',
+      quantity: 1,
+      rawText: 'CrazyPanda2502 gave 1x Melee Cache to themselves from the faction armory',
+    }),
+    makeEvent({
+      id: 'self-2',
+      timestamp: 2000,
+      action: 'given',
+      actorId: 2166829,
+      actorName: 'CrazyPanda',
+      targetId: null,
+      targetName: 'themselves',
+      attributedMemberId: null,
+      attributedMemberName: 'themselves',
+      itemName: 'Melee Cache',
+      itemKey: 'melee cache',
+      quantity: 2,
+      rawText: 'CrazyPanda gave 2x Melee Cache to themselves from the faction armory',
+    }),
+  ]);
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].memberId, 2166829);
+  assert.equal(rows[0].memberName, 'CrazyPanda');
+  assert.equal(rows[0].retrievedOrGiven, 3);
+});

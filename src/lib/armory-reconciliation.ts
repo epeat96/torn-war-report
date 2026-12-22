@@ -84,6 +84,7 @@ interface ItemMovementAccumulator {
 interface MemberMovementAccumulator {
   memberId: number | null;
   memberName: string;
+  latestNameTs: number;
   used: number;
   retrievedOrGiven: number;
   deposited: number;
@@ -372,6 +373,7 @@ export function buildMemberResourceSummary(
       acc = {
         memberId: hasMemberId ? (event.attributedMemberId as number) : null,
         memberName: trimmedName,
+        latestNameTs: trimmedName ? event.timestamp : -1,
         used: 0,
         retrievedOrGiven: 0,
         deposited: 0,
@@ -379,8 +381,12 @@ export function buildMemberResourceSummary(
         returned: 0,
       };
       byMember.set(groupKey, acc);
-    } else if (!acc.memberName && trimmedName) {
+    } else if (
+      trimmedName &&
+      (!acc.memberName || (hasMemberId && event.timestamp > acc.latestNameTs))
+    ) {
       acc.memberName = trimmedName;
+      acc.latestNameTs = event.timestamp;
     }
 
     switch (action) {
