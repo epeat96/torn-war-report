@@ -179,18 +179,31 @@ export function extractPresetSnapshot(
   };
 }
 
+function normalizeSlackerOverrideIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const unique = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string' || typeof item === 'number') {
+      const cleaned = String(item).trim();
+      if (cleaned.length > 0) unique.add(cleaned);
+    }
+  }
+  return Array.from(unique).sort((a, b) => Number(a) - Number(b));
+}
+
 /**
  * Apply a saved `PayoutPreset` onto a war's current `PayoutEngineConfig`,
- * preserving war-specific `grossBudget` and `expenses` while loading all preset settings.
+ * preserving war-specific `grossBudget`, `expenses`, and `slackerOverrideIds` while loading all preset settings.
  */
 export function applyPresetToConfig(
-  currentConfig: Pick<PayoutEngineConfig, 'grossBudget' | 'expenses'>,
+  currentConfig: Pick<PayoutEngineConfig, 'grossBudget' | 'expenses' | 'slackerOverrideIds'>,
   preset: PayoutPreset,
 ): PayoutEngineConfig {
   const snapshot = extractPresetSnapshot(preset.config);
   return {
     grossBudget: currentConfig.grossBudget,
     expenses: currentConfig.expenses,
+    slackerOverrideIds: normalizeSlackerOverrideIds(currentConfig.slackerOverrideIds),
     ...snapshot,
   };
 }
@@ -582,6 +595,8 @@ export function serializeDraft(draft: PayoutDraftState): string {
       ? draft.config.expenses
       : 0;
 
+  const slackerOverrideIds = normalizeSlackerOverrideIds(draft.config.slackerOverrideIds);
+
   return JSON.stringify({
     version: PAYOUT_PRESET_SCHEMA_VERSION,
     savedAt: draft.savedAt,
@@ -589,6 +604,7 @@ export function serializeDraft(draft: PayoutDraftState): string {
     config: {
       grossBudget,
       expenses,
+      ...(slackerOverrideIds.length > 0 ? { slackerOverrideIds } : {}),
       ...snapshot,
     },
   });
@@ -621,6 +637,7 @@ export function deserializeDraft(raw: string | null | undefined): PayoutDraftSta
     parsed.config.expenses >= 0
       ? parsed.config.expenses
       : 0;
+  const slackerOverrideIds = normalizeSlackerOverrideIds(parsed.config.slackerOverrideIds);
 
   return {
     version: PAYOUT_PRESET_SCHEMA_VERSION,
@@ -629,6 +646,7 @@ export function deserializeDraft(raw: string | null | undefined): PayoutDraftSta
     config: {
       grossBudget,
       expenses,
+      slackerOverrideIds,
       ...snapshot,
     },
   };

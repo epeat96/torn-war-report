@@ -18,6 +18,7 @@ import {
   normalizePenaltyCap,
   parseExactDecimal,
   roundDivHalfUp,
+  RULE_METRIC_LABELS,
   validatePayoutRule,
   type EvaluatedRuleMatch,
   type PayoutRule,
@@ -64,9 +65,9 @@ export const PERFORMANCE_METRIC_LABELS: Record<PerformanceMetricKey, string> = {
   warLosses: 'War Losses',
   mugs: 'Mugs',
   hospitalizations: 'Hospitalizations',
-  friendlyRevives: 'Friendly Revives',
-  enemyRevives: 'Enemy Revives',
-  defensiveHosps: 'Defensive Hosps',
+  friendlyRevives: 'Defensive Revives',
+  enemyRevives: 'Offensive Revives',
+  defensiveHosps: 'Friendly Hosps',
 };
 
 export interface PayoutMemberMetrics {
@@ -75,6 +76,7 @@ export interface PayoutMemberMetrics {
   warHits: number;
   respect: number;
   outsideHits: number;
+  otherOutsideHits?: number;
   verifiedAssists: number;
   unverifiedAssists: number;
   warLosses: number;
@@ -82,11 +84,15 @@ export interface PayoutMemberMetrics {
   hospitalizations: number;
   friendlyRevives: number;
   enemyRevives: number;
+  outsideRevives?: number;
   defensiveHosps: number;
   avgFairFight: number;
   lossesTaken: number;
+  armoryXanaxTaken?: number;
   excluded?: boolean;
 }
+
+export type PayoutMemberInput = PayoutMemberMetrics;
 
 export type PercentageWeights = Partial<Record<PerformanceMetricKey, number>>;
 export type FlatRateSchedule = Partial<Record<PerformanceMetricKey, number>>;
@@ -115,6 +121,11 @@ export interface PayoutEngineConfig {
   minAttacksRequired?: number;
   /** Metric used to evaluate `minAttacksRequired` (default `'warHits'`). */
   minAttacksMetric?: MinAttacksMetric;
+  /**
+   * Optional member IDs (stringified) whose below-minimum slacker exclusion is overridden
+   * so they remain eligible for base pay, rules, and manual adjustments.
+   */
+  slackerOverrideIds?: string[];
   /** Rule-based bonuses and penalties. */
   rules?: PayoutRule[];
   /** Optional per-member penalty cap (fixed dollars or % of base performance pay). */
@@ -146,17 +157,29 @@ export interface MetricPayoutSummary {
   unallocatedReason: 'zero-weight' | 'no-activity' | null;
 }
 
+export interface TriggeredRuleBreakdown {
+  ruleId: string;
+  label: string;
+  /** Signed whole-dollar delta: positive for bonuses, negative for penalties. */
+  delta: number;
+  effect: 'bonus' | 'penalty';
+  summary: string;
+}
+
 export interface MemberPayoutBreakdown {
   memberId: number;
   memberName: string;
   metrics: PayoutMemberMetrics;
   qualified: boolean;
   isSlacker: boolean;
+  belowMinAttacks: boolean;
+  slackerOverridden: boolean;
   excluded: boolean;
   qualifyingAttacks: number;
   performancePay: number;
   metricContributions: Record<PerformanceMetricKey, number>;
   ruleMatches: EvaluatedRuleMatch[];
+  triggeredRules: TriggeredRuleBreakdown[];
   ruleBonus: number;
   rawRulePenalty: number;
   individualBonus: number;
@@ -330,6 +353,7 @@ export function createDefaultPayoutConfig(
     flatRates: { ...DEFAULT_FLAT_RATES },
     minAttacksRequired: 0,
     minAttacksMetric: 'warHits',
+    slackerOverrideIds: [],
     rules: [],
     penaltyCap: null,
     individualAdjustments: {},
@@ -493,6 +517,15 @@ function validateMembers(members: readonly PayoutMemberMetrics[]): void {
     }
     assertNonNegativeFinite(m.avgFairFight, `avgFairFight for ${m.memberName || m.memberId}`);
     assertNonNegativeFinite(m.lossesTaken, `lossesTaken for ${m.memberName || m.memberId}`);
+    if (m.otherOutsideHits !== undefined) {
+      assertNonNegativeFinite(m.otherOutsideHits, `otherOutsideHits for ${m.memberName || m.memberId}`);
+    }
+    if (m.armoryXanaxTaken !== undefined) {
+      assertNonNegativeFinite(m.armoryXanaxTaken, `armoryXanaxTaken for ${m.memberName || m.memberId}`);
+    }
+    if (m.outsideRevives !== undefined) {
+      assertNonNegativeFinite(m.outsideRevives, `outsideRevives for ${m.memberName || m.memberId}`);
+    }
   }
 }
 
@@ -890,14 +923,30 @@ export function calculatePayouts(
     }
   }
 
-  // Partition members: qualified vs. slacker vs. excluded
+  // Partition members: qualified vs. slacker vs. excluded (with individual slacker overrides)
+  const slackerOverrideSet = new Set(
+    (config.slackerOverrideIds ?? [])
+      .map((id) => String(id).trim())
+      .filter((id) => id.length > 0),
+  );
+
   const memberStates = members.map((member) => {
     const excluded = member.excluded === true;
     const qualifyingAttacks =
       minAttacksMetric === 'totalHits' ? member.warHits + member.outsideHits : member.warHits;
-    const qualified = !excluded && qualifyingAttacks >= minAttacksRequired;
-    const isSlacker = !excluded && !qualified;
-    return { member, excluded, qualified, isSlacker, qualifyingAttacks };
+    const belowMinAttacks = !excluded && qualifyingAttacks < minAttacksRequired;
+    const slackerOverridden = belowMinAttacks && slackerOverrideSet.has(String(member.memberId));
+    const qualified = !excluded && (!belowMinAttacks || slackerOverridden);
+    const isSlacker = belowMinAttacks && !slackerOverridden;
+    return {
+      member,
+      excluded,
+      belowMinAttacks,
+      slackerOverridden,
+      qualified,
+      isSlacker,
+      qualifyingAttacks,
+    };
   });
 
   const qualifiedStates = memberStates.filter((s) => s.qualified);
@@ -1008,17 +1057,32 @@ export function calculatePayouts(
     totalAppliedPenaltyBig += BigInt(capped.appliedPenaltyCash);
     totalAllocatedBig += BigInt(capped.finalPayoutCash);
 
+    const triggeredRules: TriggeredRuleBreakdown[] = rulesEval.matches.map((match) => {
+      const customLabel = match.ruleName?.trim();
+      const defaultLabel = `${RULE_METRIC_LABELS[match.metric] ?? match.metric} ${match.effect === 'bonus' ? 'Bonus' : 'Penalty'}`;
+      return {
+        ruleId: match.ruleId,
+        label: customLabel && customLabel.length > 0 ? customLabel : defaultLabel,
+        delta: match.effect === 'bonus' ? match.calculatedCash : -match.calculatedCash,
+        effect: match.effect,
+        summary: match.summary,
+      };
+    });
+
     qualifiedBreakdownById.set(state.member.memberId, {
       memberId: state.member.memberId,
       memberName: state.member.memberName,
       metrics: state.member,
       qualified: true,
       isSlacker: false,
+      belowMinAttacks: state.belowMinAttacks,
+      slackerOverridden: state.slackerOverridden,
       excluded: false,
       qualifyingAttacks: state.qualifyingAttacks,
       performancePay: perfPay,
       metricContributions: memberMetricContributions[i],
       ruleMatches: rulesEval.matches,
+      triggeredRules,
       ruleBonus: rulesEval.totalBonusCash,
       rawRulePenalty: rulesEval.rawPenaltyCash,
       individualBonus: fixedInput.individualBonus,
@@ -1050,11 +1114,14 @@ export function calculatePayouts(
       metrics: state.member,
       qualified: false,
       isSlacker: state.isSlacker,
+      belowMinAttacks: state.belowMinAttacks,
+      slackerOverridden: false,
       excluded: state.excluded,
       qualifyingAttacks: state.qualifyingAttacks,
       performancePay: 0,
       metricContributions: emptyMetricRecord(),
       ruleMatches: [],
+      triggeredRules: [],
       ruleBonus: 0,
       rawRulePenalty: 0,
       individualBonus: 0,

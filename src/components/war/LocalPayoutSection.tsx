@@ -54,6 +54,7 @@ import {
   exportWarPayoutWorkbook,
   type SelectedChainExportSummary,
 } from '../../lib/excel-war-payout-export';
+import { buildDiscordPayoutSummary } from '../../lib/discord-dispatch';
 import {
   createShareableSnapshot,
   decodeShareSnapshotPayload,
@@ -71,6 +72,7 @@ import {
   type VaultPaymentEntry,
 } from '../../lib/torn-vault-links';
 import { evaluateWarAchievementsFromPayout } from '../../lib/war-achievements';
+import { resolveOtherOutsideHits } from '../../lib/war-chart-data';
 import { Icon } from '../ui/Icon';
 import {
   DEFAULT_FINANCIAL_FIELD_VALUES,
@@ -496,6 +498,7 @@ export function derivePayoutMembers(
         warHits: Math.max(0, warHits),
         respect: respectValue,
         outsideHits: Math.max(0, ext.validOutside ?? 0),
+        otherOutsideHits: resolveOtherOutsideHits(ext),
         verifiedAssists: Math.max(0, ext.verifiedAssists ?? 0),
         unverifiedAssists: Math.max(0, ext.unverifiedAssists ?? 0),
         warLosses: Math.max(0, losses),
@@ -503,9 +506,13 @@ export function derivePayoutMembers(
         hospitalizations: Math.max(0, ext.hospitalizations ?? 0),
         friendlyRevives: Math.max(0, ext.defensiveRevives ?? 0),
         enemyRevives: Math.max(0, ext.offensiveRevives ?? 0),
+        outsideRevives: Math.max(0, ext.outsideRevives ?? 0),
         defensiveHosps: Math.max(0, ext.defensiveHosps ?? 0),
         avgFairFight: Math.max(0, ext.avgFairFight ?? 0),
         lossesTaken: Math.max(0, ext.losses ?? 0),
+        ...(ext.armoryXanaxTotal !== undefined
+          ? { armoryXanaxTaken: Math.max(0, ext.armoryXanaxTotal) }
+          : {}),
         excluded: !enabled,
       };
     });
@@ -520,6 +527,7 @@ export function derivePayoutMembers(
       warHits: score,
       respect: score,
       outsideHits: 0,
+      otherOutsideHits: 0,
       verifiedAssists: 0,
       unverifiedAssists: 0,
       warLosses: 0,
@@ -527,6 +535,7 @@ export function derivePayoutMembers(
       hospitalizations: 0,
       friendlyRevives: 0,
       enemyRevives: 0,
+      outsideRevives: 0,
       defensiveHosps: 0,
       avgFairFight: 0,
       lossesTaken: 0,
@@ -698,6 +707,7 @@ export function LocalPayoutSection({
   const [hideSlackers, setHideSlackers] = useState(false);
   const [vaultAction, setVaultAction] = useState<VaultPaymentAction>('add-to-vault');
   const [copiedMemberId, setCopiedMemberId] = useState<number | null>(null);
+  const [copiedDiscordChunkIndex, setCopiedDiscordChunkIndex] = useState<number | null>(null);
   const [bulkStatusMessage, setBulkStatusMessage] = useState<string | null>(null);
   const [popupBlockerWarning, setPopupBlockerWarning] = useState<string | null>(null);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
@@ -708,6 +718,7 @@ export function LocalPayoutSection({
   );
   const [shareDecodeError, setShareDecodeError] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const discordCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const presetsStorageKey = `${PRESETS_STORAGE_PREFIX}${factionId}`;
   const draftStorageKey = `${DRAFT_STORAGE_PREFIX}${warScopeKey}`;
@@ -838,6 +849,7 @@ export function LocalPayoutSection({
   useEffect(
     () => () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (discordCopyTimerRef.current) clearTimeout(discordCopyTimerRef.current);
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     },
     [],
@@ -922,6 +934,15 @@ export function LocalPayoutSection({
     () => derivePayoutMembers(roster, memberMetrics, legacyState.enabledByMemberId),
     [roster, memberMetrics, legacyState.enabledByMemberId],
   );
+
+  const hasArmoryXanaxData = useMemo(() => {
+    if (!memberMetrics || memberMetrics.length === 0) return false;
+    return memberMetrics.some(entry =>
+      isPayoutMemberMetrics(entry)
+        ? entry.armoryXanaxTaken !== undefined
+        : entry.armoryXanaxTotal !== undefined,
+    );
+  }, [memberMetrics]);
 
   const calculation = useMemo<{
     result: PayoutCalculationResult | null;
@@ -1028,6 +1049,81 @@ export function LocalPayoutSection({
     return hideSlackers ? result.members.filter(m => !m.isSlacker) : result.members;
   }, [result, hideSlackers]);
 
+  // Discord payout summary (auto-chunked under Discord's 2,000-character limit)
+  const discordPayoutSummary = useMemo(() => {
+    if (!result) return null;
+    return buildDiscordPayoutSummary(result, engineConfig, {
+      factionName: warSummary?.factionName,
+      opposingFactionName: warSummary?.opposingFactionName,
+      warId: warSummary?.warId,
+      payoutCutoffTct,
+    });
+  }, [
+    result,
+    engineConfig,
+    warSummary?.factionName,
+    warSummary?.opposingFactionName,
+    warSummary?.warId,
+    payoutCutoffTct,
+  ]);
+
+  // Footer totals summed across included/paid members
+  const footerTotals = useMemo(() => {
+    if (!result) return null;
+    const paidMembers = result.qualifiedMembers;
+    let warHits = 0;
+    let respect = 0;
+    let weightedFfSum = 0;
+    let weightedFfHits = 0;
+    let simpleFfSum = 0;
+    let simpleFfCount = 0;
+    let performancePay = 0;
+    let ruleNet = 0;
+    let individualBonus = 0;
+    let individualPenalty = 0;
+    let finalPayout = 0;
+    let paidCount = 0;
+
+    for (const row of paidMembers) {
+      warHits += row.metrics.warHits;
+      respect += row.metrics.respect;
+      if (row.metrics.avgFairFight > 0) {
+        if (row.metrics.warHits > 0) {
+          weightedFfSum += row.metrics.avgFairFight * row.metrics.warHits;
+          weightedFfHits += row.metrics.warHits;
+        }
+        simpleFfSum += row.metrics.avgFairFight;
+        simpleFfCount += 1;
+      }
+      performancePay += row.performancePay;
+      ruleNet += row.ruleBonus - row.rawRulePenalty;
+      individualBonus += row.individualBonus;
+      individualPenalty += row.individualPenalty;
+      finalPayout += row.finalPayout;
+      if (row.finalPayout > 0) paidCount += 1;
+    }
+
+    const avgFairFight =
+      weightedFfHits > 0
+        ? weightedFfSum / weightedFfHits
+        : simpleFfCount > 0
+          ? simpleFfSum / simpleFfCount
+          : 0;
+
+    return {
+      memberCount: paidMembers.length,
+      paidCount,
+      warHits,
+      respect,
+      avgFairFight,
+      performancePay,
+      ruleNet,
+      individualBonus,
+      individualPenalty,
+      finalPayout,
+    };
+  }, [result]);
+
   // ── Handlers ──────────────────────────────────────────────────────────────
 
   const handleGrossChange = (raw: string) => {
@@ -1121,6 +1217,44 @@ export function LocalPayoutSection({
       enabledByMemberId: { ...legacyState.enabledByMemberId, [idKey]: checked },
     };
     notifyParent(nextLegacy, engineConfig);
+  };
+
+  const handleToggleSlackerOverride = (memberId: number, includeAnyway: boolean) => {
+    const idKey = String(memberId);
+    updateEngineConfig(prev => {
+      const nextSet = new Set((prev.slackerOverrideIds ?? []).map(String));
+      if (includeAnyway) nextSet.add(idKey);
+      else nextSet.delete(idKey);
+      return {
+        ...prev,
+        slackerOverrideIds: Array.from(nextSet).sort((a, b) => Number(a) - Number(b)),
+      };
+    });
+  };
+
+  const handleCopyDiscordSummary = async (chunkIndex: number) => {
+    if (!discordPayoutSummary) return;
+    const text = discordPayoutSummary.chunks[chunkIndex];
+    if (!text) return;
+    try {
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+        setExportNotice('Could not copy to clipboard in this browser.');
+        return;
+      }
+      await navigator.clipboard.writeText(text);
+      setCopiedDiscordChunkIndex(chunkIndex);
+      setExportNotice(
+        discordPayoutSummary.chunks.length === 1
+          ? 'Copied Discord payout summary to clipboard.'
+          : `Copied Discord payout summary Part ${chunkIndex + 1} of ${discordPayoutSummary.chunks.length}.`,
+      );
+      if (discordCopyTimerRef.current) clearTimeout(discordCopyTimerRef.current);
+      discordCopyTimerRef.current = setTimeout(() => {
+        setCopiedDiscordChunkIndex(current => (current === chunkIndex ? null : current));
+      }, 2000);
+    } catch {
+      setExportNotice('Clipboard write failed — check browser clipboard permissions.');
+    }
   };
 
   const handleTogglePaid = (memberId: number, checked: boolean) => {
@@ -1360,6 +1494,9 @@ export function LocalPayoutSection({
           isExportingExcel={isExportingExcel}
           onExportExcel={() => void handleExportExcel()}
           onShareResults={() => setShareModalOpen(true)}
+          discordChunksCount={discordPayoutSummary?.chunks.length ?? 1}
+          copiedDiscordChunkIndex={copiedDiscordChunkIndex}
+          onCopyDiscordSummary={idx => void handleCopyDiscordSummary(idx)}
         />
       )}
 
@@ -1768,6 +1905,7 @@ export function LocalPayoutSection({
         activePresetId={activePresetId}
         isPresetDirty={presetDirty}
         draftStatusText={draftStatusText}
+        hasArmoryXanaxData={hasArmoryXanaxData}
         onMinAttacksChange={(minAttacksRequired, minAttacksMetric: MinAttacksMetric) =>
           updateEngineConfig(prev => ({ ...prev, minAttacksRequired, minAttacksMetric }))
         }
@@ -1894,6 +2032,8 @@ export function LocalPayoutSection({
                 Member
               </th>
               <th scope="col" className="text-right whitespace-nowrap">War Hits</th>
+              <th scope="col" className="text-right whitespace-nowrap">Respect</th>
+              <th scope="col" className="text-right whitespace-nowrap">Avg Fair Fight</th>
               <th scope="col" className="text-right whitespace-nowrap">Performance</th>
               <th scope="col" className="text-right whitespace-nowrap">Rules (±)</th>
               <th scope="col" className="text-right whitespace-nowrap">Custom Bonus ($)</th>
@@ -1947,10 +2087,18 @@ export function LocalPayoutSection({
                       >
                         {row.memberName}
                       </a>
-                      {(row.isSlacker || row.excluded || row.wasPenaltyCapped) && (
+                      {(row.isSlacker || row.slackerOverridden || row.excluded || row.wasPenaltyCapped) && (
                         <div className="flex flex-wrap items-center gap-1">
                           {row.isSlacker && (
                             <span className="badge badge-warning badge-xs">Slacker</span>
+                          )}
+                          {row.slackerOverridden && (
+                            <span
+                              className="badge badge-info badge-xs"
+                              title="Below minimum hits, included via override"
+                            >
+                              Override
+                            </span>
                           )}
                           {row.excluded && (
                             <span className="badge badge-ghost badge-xs">Excluded</span>
@@ -1965,35 +2113,85 @@ export function LocalPayoutSection({
                           )}
                         </div>
                       )}
+                      {row.belowMinAttacks && (
+                        <label
+                          htmlFor={`local-payout-slacker-override-${row.memberId}`}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-base-content cursor-pointer whitespace-nowrap"
+                          title="Override minimum hits for an excused absence or support role"
+                        >
+                          <input
+                            id={`local-payout-slacker-override-${row.memberId}`}
+                            type="checkbox"
+                            className={`checkbox checkbox-info checkbox-xs ${tableControlFocus}`}
+                            aria-label={`Include ${row.memberName} anyway`}
+                            checked={row.slackerOverridden}
+                            onChange={e =>
+                              handleToggleSlackerOverride(row.memberId, e.target.checked)
+                            }
+                          />
+                          <span>Include anyway</span>
+                        </label>
+                      )}
                     </div>
                   </th>
                   <td className="text-right whitespace-nowrap tabular-nums ledger-num">
                     {formatCleanDecimal(row.metrics.warHits, 1)}
                   </td>
                   <td className="text-right whitespace-nowrap tabular-nums ledger-num">
+                    {formatCleanDecimal(row.metrics.respect, 2)}
+                  </td>
+                  <td className="text-right whitespace-nowrap tabular-nums ledger-num">
+                    {row.metrics.avgFairFight > 0 ? row.metrics.avgFairFight.toFixed(2) : '—'}
+                  </td>
+                  <td className="text-right whitespace-nowrap tabular-nums ledger-num">
                     {formatDollarAmount(row.performancePay)}
                   </td>
                   <td className="text-right whitespace-nowrap tabular-nums ledger-num">
-                    <span
-                      className={`whitespace-nowrap tabular-nums ${
-                        ruleNet > 0
-                          ? 'text-success font-medium'
+                    <div className="flex flex-col items-end gap-0.5">
+                      <span
+                        className={`whitespace-nowrap tabular-nums ${
+                          ruleNet > 0
+                            ? 'text-success font-medium'
+                            : ruleNet < 0
+                              ? 'text-warning font-medium'
+                              : 'theme-text-muted'
+                        }`}
+                        title={
+                          row.ruleMatches.length > 0
+                            ? row.ruleMatches.map(m => m.summary).join(' | ')
+                            : 'No rule matches'
+                        }
+                      >
+                        {ruleNet > 0
+                          ? `+${formatDollarAmount(ruleNet)}`
                           : ruleNet < 0
-                            ? 'text-warning font-medium'
-                            : 'theme-text-muted'
-                      }`}
-                      title={
-                        row.ruleMatches.length > 0
-                          ? row.ruleMatches.map(m => m.summary).join(' | ')
-                          : 'No rule matches'
-                      }
-                    >
-                      {ruleNet > 0
-                        ? `+${formatDollarAmount(ruleNet)}`
-                        : ruleNet < 0
-                          ? formatDollarAmount(ruleNet)
-                          : '$0'}
-                    </span>
+                            ? formatDollarAmount(ruleNet)
+                            : '$0'}
+                      </span>
+                      {row.triggeredRules.length > 0 && (
+                        <ul
+                          className="flex flex-col items-end gap-0.5"
+                          aria-label={`Triggered rules for ${row.memberName}`}
+                        >
+                          {row.triggeredRules.map(tr => (
+                            <li
+                              key={tr.ruleId}
+                              title={tr.summary}
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] leading-tight whitespace-nowrap ${
+                                tr.delta >= 0
+                                  ? 'bg-success/10 text-success'
+                                  : 'bg-warning/15 text-warning'
+                              }`}
+                            >
+                              <span>{tr.label}</span>
+                              <span className="tabular-nums font-semibold">
+                                ({tr.delta >= 0 ? `+${formatDollarAmount(tr.delta)}` : formatDollarAmount(tr.delta)})
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   </td>
                   <td className="text-right whitespace-nowrap">
                     <PayoutNumberInput
@@ -2074,7 +2272,7 @@ export function LocalPayoutSection({
             })}
             {visibleMembers.length === 0 && (
               <tr>
-                <td colSpan={10} className="py-4 text-center italic theme-text-muted">
+                <td colSpan={12} className="py-4 text-center italic theme-text-muted">
                   {roster.length === 0 && (!memberMetrics || memberMetrics.length === 0)
                     ? 'No faction members available for payout calculation.'
                     : 'No members match the current filter (try disabling Hide Slackers).'}
@@ -2082,6 +2280,55 @@ export function LocalPayoutSection({
               </tr>
             )}
           </tbody>
+          {footerTotals && visibleMembers.length > 0 && (
+            <tfoot>
+              <tr className="border-t-2 border-[var(--theme-border)] bg-base-200/60 font-bold text-base-content">
+                <td className="text-center whitespace-nowrap" />
+                <th
+                  scope="row"
+                  className="text-left font-bold whitespace-nowrap sticky left-0 z-10 bg-[var(--theme-surface-panel)] border-r border-[var(--theme-separator)]"
+                >
+                  Totals{footerTotals.paidCount > 0 ? ` (${footerTotals.paidCount} paid)` : ''}
+                </th>
+                <td className="text-right whitespace-nowrap tabular-nums ledger-num">
+                  {formatCleanDecimal(footerTotals.warHits, 1)}
+                </td>
+                <td className="text-right whitespace-nowrap tabular-nums ledger-num">
+                  {formatCleanDecimal(footerTotals.respect, 2)}
+                </td>
+                <td className="text-right whitespace-nowrap tabular-nums ledger-num">
+                  {footerTotals.avgFairFight > 0 ? footerTotals.avgFairFight.toFixed(2) : '—'}
+                </td>
+                <td className="text-right whitespace-nowrap tabular-nums ledger-num">
+                  {formatDollarAmount(footerTotals.performancePay)}
+                </td>
+                <td className="text-right whitespace-nowrap tabular-nums ledger-num">
+                  {footerTotals.ruleNet > 0
+                    ? `+${formatDollarAmount(footerTotals.ruleNet)}`
+                    : footerTotals.ruleNet < 0
+                      ? formatDollarAmount(footerTotals.ruleNet)
+                      : '$0'}
+                </td>
+                <td className="text-right whitespace-nowrap tabular-nums ledger-num">
+                  {footerTotals.individualBonus > 0
+                    ? `+${formatDollarAmount(footerTotals.individualBonus)}`
+                    : '$0'}
+                </td>
+                <td className="text-right whitespace-nowrap tabular-nums ledger-num">
+                  {footerTotals.individualPenalty > 0
+                    ? `-${formatDollarAmount(footerTotals.individualPenalty)}`
+                    : '$0'}
+                </td>
+                <td className="text-right whitespace-nowrap tabular-nums ledger-num">
+                  {formatDollarAmount(footerTotals.finalPayout)}
+                </td>
+                <td className="text-left whitespace-nowrap theme-text-muted">—</td>
+                <td className="text-center whitespace-nowrap tabular-nums ledger-num">
+                  {unpaidVaultSummary.paidCount}/{unpaidVaultSummary.totalPayableCount}
+                </td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
 

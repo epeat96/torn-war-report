@@ -1,4 +1,12 @@
 import type { MemberAttackMetrics, ReportData } from '../components/war/types';
+import {
+  PERFORMANCE_METRIC_KEYS,
+  PERFORMANCE_METRIC_LABELS,
+  type MemberPayoutBreakdown,
+  type PayoutCalculationResult,
+  type PayoutEngineConfig,
+} from './payout-engine';
+import { formatCleanDecimal, formatDollarAmount } from './payout-rules';
 import { isFactionName, opponentFactionLabel } from './report-faction';
 
 export interface DiscordDispatchOptions {
@@ -356,6 +364,353 @@ export function buildDiscordDispatch(
     rowLines,
     headerLine,
     separatorLine,
+    buildFirstPrefix,
+    buildContinuationPrefix,
+    maxChunkLength,
+  );
+
+  return {
+    fullText,
+    chunks,
+  };
+}
+
+// ── Discord Payout Summary Formatter ────────────────────────────────────────
+
+export interface DiscordPayoutSummaryOptions {
+  title?: string;
+  factionName?: string;
+  opposingFactionName?: string;
+  warId?: number | string | null;
+  payoutCutoffTct?: string | null;
+  generatedAt?: Date | number | string;
+  maxChunkLength?: number;
+}
+
+function formatCompactSignedDollars(delta: number): string {
+  if (!Number.isFinite(delta) || delta === 0) return '$0';
+  const sign = delta > 0 ? '+' : '-';
+  const abs = Math.abs(delta);
+  if (abs >= 1_000_000 && abs % 100_000 === 0) {
+    return `${sign}$${formatCleanDecimal(abs / 1_000_000, 1)}M`;
+  }
+  if (abs >= 1_000 && abs % 1_000 === 0) {
+    return `${sign}$${formatCleanDecimal(abs / 1_000, 1)}K`;
+  }
+  return `${sign}${formatDollarAmount(abs)}`;
+}
+
+function resolveGeneratedTct(generatedAt?: Date | number | string): string {
+  let date: Date;
+  if (generatedAt instanceof Date) {
+    date = generatedAt;
+  } else if (typeof generatedAt === 'number') {
+    const ms = Math.abs(generatedAt) >= 1e12 ? generatedAt : generatedAt * 1000;
+    date = new Date(ms);
+  } else if (typeof generatedAt === 'string' && generatedAt.trim()) {
+    date = new Date(generatedAt);
+  } else {
+    date = new Date();
+  }
+
+  if (Number.isNaN(date.getTime())) {
+    date = new Date();
+  }
+
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const hours = String(date.getUTCHours()).padStart(2, '0');
+  const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hours}:${minutes} TCT`;
+}
+
+function formatModeSummaryLine(config: PayoutEngineConfig): string {
+  const minReq = config.minAttacksRequired ?? 0;
+  const minSuffix =
+    minReq > 0
+      ? ` · Min ${config.minAttacksMetric === 'totalHits' ? 'total hits' : 'war hits'}: ${minReq}`
+      : '';
+
+  if (config.mode === 'percentage') {
+    const active = PERFORMANCE_METRIC_KEYS
+      .map(key => ({ key, weight: config.weights?.[key] ?? 0 }))
+      .filter(entry => entry.weight > 0);
+    const detail =
+      active.length > 0
+        ? active
+            .map(entry => `${PERFORMANCE_METRIC_LABELS[entry.key]} ${formatCleanDecimal(entry.weight)}%`)
+            .join(' · ')
+        : 'No weights set';
+    return `**Mode:** Percentage (${detail})${minSuffix}`;
+  }
+
+  const activeRates = PERFORMANCE_METRIC_KEYS
+    .map(key => ({ key, rate: config.flatRates?.[key] ?? 0 }))
+    .filter(entry => entry.rate > 0);
+  const detail =
+    activeRates.length > 0
+      ? activeRates
+          .map(entry => `${PERFORMANCE_METRIC_LABELS[entry.key]} ${formatDollarAmount(entry.rate)}/unit`)
+          .join(' · ')
+      : 'No rates set';
+  return `**Mode:** Flat Rate (${detail})${minSuffix}`;
+}
+
+function formatPayoutMemberLine(row: MemberPayoutBreakdown, rank: number): string {
+  const name = sanitizeInlineText(row.memberName || `Member #${row.memberId}`, 40) || 'Unknown';
+  const hitsLabel = `${formatCleanDecimal(row.metrics.warHits, 1)} ${row.metrics.warHits === 1 ? 'hit' : 'hits'}`;
+  const respectLabel = `${formatCleanDecimal(row.metrics.respect, 2)} respect`;
+
+  const details: string[] = [hitsLabel, respectLabel];
+
+  const ruleNet = row.ruleBonus - row.rawRulePenalty;
+  if (row.triggeredRules.length > 0 || ruleNet !== 0) {
+    if (row.triggeredRules.length === 1) {
+      const only = row.triggeredRules[0];
+      details.push(`Rules: ${formatCompactSignedDollars(ruleNet)} (${sanitizeInlineText(only.label, 32)})`);
+    } else if (row.triggeredRules.length > 1) {
+      const parts = row.triggeredRules
+        .map(r => `${sanitizeInlineText(r.label, 24)} ${formatCompactSignedDollars(r.delta)}`)
+        .join(', ');
+      details.push(`Rules: ${formatCompactSignedDollars(ruleNet)} (${parts})`);
+    } else {
+      details.push(`Rules: ${formatCompactSignedDollars(ruleNet)}`);
+    }
+  }
+
+  const manualNet = row.individualBonus - row.individualPenalty;
+  if (manualNet !== 0) {
+    details.push(`Manual: ${formatCompactSignedDollars(manualNet)}`);
+  }
+
+  if (row.slackerOverridden) {
+    details.push('Included via override');
+  }
+
+  if (row.wasPenaltyCapped) {
+    details.push('Penalty capped');
+  }
+
+  return `${rank}. ${name} — ${formatDollarAmount(row.finalPayout)} (${details.join(' · ')})`;
+}
+
+function packTextLinesIntoChunks(
+  bodyLines: string[],
+  buildFirstPrefix: (part: number, total: number) => string,
+  buildContinuationPrefix: (part: number, total: number) => string,
+  maxChunkLength: number,
+): string[] {
+  const safeLines = bodyLines.length > 0 ? bodyLines : ['(No paid members)'];
+
+  const joinChunk = (prefix: string, lines: string[]): string =>
+    lines.length > 0 ? `${prefix}\n${lines.join('\n')}` : prefix;
+
+  let estimatedTotal = 2;
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const groups: string[][] = [];
+    let currentLines: string[] = [];
+
+    for (const rawLine of safeLines) {
+      const chunkIndex = groups.length + 1;
+      const denom = Math.max(estimatedTotal, chunkIndex);
+      const prefix =
+        chunkIndex === 1
+          ? buildFirstPrefix(chunkIndex, denom)
+          : buildContinuationPrefix(chunkIndex, denom);
+
+      const candidateLines = [...currentLines, rawLine];
+      const candidateText = joinChunk(prefix, candidateLines);
+
+      if (candidateText.length <= maxChunkLength || currentLines.length === 0) {
+        currentLines = candidateLines;
+      } else {
+        groups.push(currentLines);
+        currentLines = [rawLine];
+      }
+    }
+
+    if (currentLines.length > 0) {
+      groups.push(currentLines);
+    }
+
+    const actualTotal = groups.length;
+    if (actualTotal <= estimatedTotal) {
+      const rendered = groups.map((lines, idx) => {
+        const part = idx + 1;
+        const prefix =
+          part === 1
+            ? buildFirstPrefix(part, actualTotal)
+            : buildContinuationPrefix(part, actualTotal);
+        return joinChunk(prefix, lines);
+      });
+
+      if (rendered.every(chunk => chunk.length <= maxChunkLength)) {
+        return rendered;
+      }
+    }
+
+    estimatedTotal = Math.max(actualTotal, estimatedTotal + 1);
+  }
+
+  // Safeguard if a single line plus header exceeds maxChunkLength
+  const total = Math.max(1, safeLines.length);
+  return safeLines.map((line, idx) => {
+    const part = idx + 1;
+    const prefix =
+      part === 1 ? buildFirstPrefix(part, total) : buildContinuationPrefix(part, total);
+    const combined = joinChunk(prefix, [line]);
+    if (combined.length <= maxChunkLength) return combined;
+
+    const compactPrefix = `Part ${part}/${total}`;
+    const compact = joinChunk(compactPrefix, [line]);
+    if (compact.length <= maxChunkLength) return compact;
+
+    const allowedLine = Math.max(0, maxChunkLength - compactPrefix.length - 1);
+    return `${compactPrefix}\n${line.slice(0, allowedLine)}`;
+  });
+}
+
+/**
+ * Format a Ranked War payout breakdown for Discord, automatically chunked
+ * safely under Discord's 2,000-character message limit.
+ */
+export function buildDiscordPayoutSummary(
+  result: PayoutCalculationResult,
+  config: PayoutEngineConfig,
+  options: DiscordPayoutSummaryOptions = {},
+): DiscordDispatchResult {
+  const maxChunkLength =
+    typeof options.maxChunkLength === 'number' &&
+    Number.isFinite(options.maxChunkLength) &&
+    options.maxChunkLength > 0
+      ? Math.floor(options.maxChunkLength)
+      : DEFAULT_MAX_CHUNK_LENGTH;
+
+  const rawTitle = options.title ? sanitizeInlineText(options.title, MAX_LABEL_LENGTH) : '';
+  const headlineTitle = rawTitle || 'WAR PAYOUT SUMMARY';
+
+  const factionName = options.factionName ? sanitizeInlineText(options.factionName, MAX_LABEL_LENGTH) : '';
+  const opposingFactionName = options.opposingFactionName
+    ? sanitizeInlineText(options.opposingFactionName, MAX_LABEL_LENGTH)
+    : '';
+  const rawWarId = options.warId ?? null;
+  const warIdStr =
+    rawWarId !== null && rawWarId !== undefined && String(rawWarId).trim() !== ''
+      ? sanitizeInlineText(String(rawWarId), 32)
+      : '';
+
+  const matchupParts: string[] = [];
+  if (factionName && opposingFactionName) {
+    matchupParts.push(`**${factionName}** vs. **${opposingFactionName}**`);
+  } else if (factionName) {
+    matchupParts.push(`**${factionName}**`);
+  } else if (opposingFactionName) {
+    matchupParts.push(`vs. **${opposingFactionName}**`);
+  }
+  if (warIdStr) matchupParts.push(`War #${warIdStr}`);
+  const matchupLine = matchupParts.join(' · ');
+
+  const tctStamp = resolveGeneratedTct(options.generatedAt);
+  const cutoffStr = options.payoutCutoffTct
+    ? sanitizeInlineText(options.payoutCutoffTct, 60)
+    : '';
+  const timestampLine = cutoffStr
+    ? `Updated: ${tctStamp} · Payout Cutoff: ${cutoffStr}`
+    : `Updated: ${tctStamp}`;
+
+  const budgetParts = [
+    `Gross ${formatDollarAmount(result.budget.grossCash)}`,
+    `Expenses ${formatDollarAmount(result.budget.expensesCash)}`,
+    `Net Distributable ${formatDollarAmount(result.budget.netCash)}`,
+    `Total Paid ${formatDollarAmount(result.budget.totalAllocatedCash)}`,
+  ];
+  if (result.budget.isOverBudget) {
+    budgetParts.push(`Over Budget ${formatDollarAmount(result.budget.overBudgetCash)}`);
+  } else if (result.budget.remainingCash > 0) {
+    budgetParts.push(`Remaining ${formatDollarAmount(result.budget.remainingCash)}`);
+  }
+  const budgetLine = `**Budget:** ${budgetParts.join(' · ')}`;
+  const modeLine = formatModeSummaryLine(config);
+
+  const headerLines = [
+    `**${headlineTitle}**`,
+    ...(matchupLine ? [matchupLine] : []),
+    timestampLine,
+    budgetLine,
+    modeLine,
+  ];
+
+  // Ranked member payout lines (qualified members sorted by payout desc, respect desc, hits desc, id asc)
+  const rankedMembers = [...result.qualifiedMembers].sort((a, b) => {
+    if (b.finalPayout !== a.finalPayout) return b.finalPayout - a.finalPayout;
+    if (b.metrics.respect !== a.metrics.respect) return b.metrics.respect - a.metrics.respect;
+    if (b.metrics.warHits !== a.metrics.warHits) return b.metrics.warHits - a.metrics.warHits;
+    return a.memberId - b.memberId;
+  });
+
+  const memberLines =
+    rankedMembers.length > 0
+      ? rankedMembers.map((row, idx) => formatPayoutMemberLine(row, idx + 1))
+      : ['(No qualified members for payout)'];
+
+  // Excluded, slacker, and overridden notes
+  const noteLines: string[] = [];
+  const minReq = config.minAttacksRequired ?? 0;
+
+  const overriddenMembers = result.members.filter(m => m.slackerOverridden);
+  if (overriddenMembers.length > 0) {
+    const names = overriddenMembers
+      .map(m => `${sanitizeInlineText(m.memberName, 32)} (${formatCleanDecimal(m.qualifyingAttacks, 1)}/${minReq})`)
+      .join(', ');
+    noteLines.push(`**Included via override (${overriddenMembers.length}):** ${names}`);
+  }
+
+  if (result.slackers.length > 0) {
+    const names = result.slackers
+      .map(m => `${sanitizeInlineText(m.memberName, 32)} (${formatCleanDecimal(m.qualifyingAttacks, 1)}/${minReq})`)
+      .join(', ');
+    noteLines.push(`**Below minimum hits — not paid (${result.slackers.length}):** ${names}`);
+  }
+
+  if (result.excludedMembers.length > 0) {
+    const names = result.excludedMembers
+      .map(m => sanitizeInlineText(m.memberName, 32))
+      .join(', ');
+    noteLines.push(`**Excluded (${result.excludedMembers.length}):** ${names}`);
+  }
+
+  const bodyLines = [
+    ...memberLines,
+    ...(noteLines.length > 0 ? ['', ...noteLines] : []),
+  ];
+
+  const fullText = `${headerLines.join('\n')}\n\n${bodyLines.join('\n')}`;
+
+  if (fullText.length <= maxChunkLength) {
+    return {
+      fullText,
+      chunks: [fullText],
+    };
+  }
+
+  const continuationLabel = matchupLine || `**${headlineTitle}**`;
+  const buildFirstPrefix = (part: number, total: number): string =>
+    [
+      `**${headlineTitle}** — Part ${part}/${total}`,
+      ...(matchupLine ? [matchupLine] : []),
+      timestampLine,
+      budgetLine,
+      modeLine,
+      '',
+    ].join('\n');
+
+  const buildContinuationPrefix = (part: number, total: number): string =>
+    `${continuationLabel} — Payouts Part ${part}/${total}`;
+
+  const chunks = packTextLinesIntoChunks(
+    bodyLines,
     buildFirstPrefix,
     buildContinuationPrefix,
     maxChunkLength,
