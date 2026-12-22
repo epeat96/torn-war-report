@@ -6,6 +6,8 @@ export const chartColors = {
   primary: 'var(--theme-chart-primary, var(--color-primary))',
   secondary: 'var(--theme-chart-secondary, var(--color-secondary))',
   accent: 'var(--theme-chart-accent, var(--color-accent))',
+  info: 'var(--theme-chart-info, #4A739C)',
+  copper: 'var(--theme-chart-copper, #9C6234)',
   success: 'var(--theme-chart-success, var(--color-success))',
   warning: 'var(--theme-chart-warning, var(--color-warning))',
   error: 'var(--theme-chart-error, var(--color-error))',

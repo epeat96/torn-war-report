@@ -59,6 +59,12 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
     entries: [
       {
         category: 'new',
+        title: 'Full Leader-Ranked War Charts Suite',
+        summary:
+          'Expanded the Charts tab to chart every key faction count—war target wins, assists, valid chain outside hits, other outside hits, war losses, outside losses for Xanax tracking, defensive/offensive/outside revives, respect earned, tactical actions, and average Fair Fight—ranked from most useful at the top.',
+      },
+      {
+        category: 'new',
         title: 'Stay Logged In Between War Report and Armory',
         summary:
           'Connect your Torn API key once on either War Report or Armory and stay logged in when switching pages or refreshing. Clicking Forget Key immediately logs you out and clears your key across both sections.',

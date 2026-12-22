@@ -42,10 +42,12 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
     const sortableMembers = [...members];
     if (sortConfig !== null) {
       sortableMembers.sort((a, b) => {
-        if (a[sortConfig.key] < b[sortConfig.key]) {
+        const valA = a[sortConfig.key] ?? 0;
+        const valB = b[sortConfig.key] ?? 0;
+        if (valA < valB) {
           return sortConfig.direction === 'asc' ? -1 : 1;
         }
-        if (a[sortConfig.key] > b[sortConfig.key]) {
+        if (valA > valB) {
           return sortConfig.direction === 'asc' ? 1 : -1;
         }
         return 0;

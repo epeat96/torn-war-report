@@ -2728,10 +2728,17 @@ export function WarLedgerApp({
               <div className="news-entry-header">
                 <div className="space-y-1">
                   <h2 className="theme-section-title">War Charts</h2>
-                  <p className="news-byline">Scores vs. Faction Average &amp; Enemy Hits Taken</p>
+                  <p className="news-byline">
+                    Overview · War Hits &amp; Assists · Score · Outside &amp; Xanax · Losses · Revives · Respect · Tactics
+                  </p>
                 </div>
               </div>
-              <ReportCharts members={activeReport.attacks.members} meta={activeReport.meta} />
+              <ReportCharts
+                members={activeReport.attacks.members}
+                meta={activeReport.meta}
+                revives={activeReport.revives.members}
+                scoringConfig={scoringConfig}
+              />
             </section>
           )}
 

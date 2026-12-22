@@ -17,12 +17,30 @@ export interface MemberAttackMetrics {
   lostWarScore?: number;
   validOutside: number;
   invalidOutside: number;
+  outsideLosses?: number;
+  outsideNonChainWins?: number;
+  outsideAssists?: number;
+  warRespect?: number;
+  chainBonusRespect?: number;
+  outsideRespect?: number;
+  totalRespect?: number;
+  hospitalizations?: number;
   defensiveHosps: number;
   defensiveRevives: number;
   offensiveRevives: number;
+  outsideRevives?: number;
+  failedRevives?: number;
   validScore: number;
   deviationPct: number;
   losses: number;
+  avgFairFight?: number;
+  avgFairFightLosses?: number;
+  retaliationHits?: number;
+  groupAttacks?: number;
+  overseasAttacks?: number;
+  chainBonusHits?: number;
+  mugs?: number;
+  stalemates?: number;
 }
 
 export interface MemberReviveMetrics {
@@ -33,6 +51,7 @@ export interface MemberReviveMetrics {
   failed: number;
   offensive: number;
   defensive: number;
+  outside?: number;
   avgChancePct: number;
 }
 
@@ -44,6 +63,7 @@ export interface ReportMeta {
   totalDefensiveHosps: number;
   totalDefensiveRevives: number;
   totalOffensiveRevives: number;
+  totalOutsideRevives?: number;
 }
 
 export interface ReportData {
@@ -79,6 +99,11 @@ export interface ReportData {
     inside: number;
     validOutside: number;
     invalidOutside: number;
+    outsideLosses?: number;
+    warRespect?: number;
+    chainBonusRespect?: number;
+    outsideRespect?: number;
+    totalRespect?: number;
     uniqueAttackers: number;
     members: MemberAttackMetrics[];
     raw?: any[];

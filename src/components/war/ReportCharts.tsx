@@ -1,13 +1,17 @@
 import React, { Component, lazy, Suspense, useId, useState } from "react";
-import type { MemberAttackMetrics, ReportMeta } from "./types";
-const DeviationChart = lazy(() =>
-  import("./DeviationChart").then((module) => ({
-    default: module.DeviationChart,
+import type {
+  MemberAttackMetrics,
+  MemberReviveMetrics,
+  ReportMeta,
+} from "./types";
+import type { ScoringConfig } from "../../lib/warConfig";
+
+const WarChartsSuite = lazy(() =>
+  import("./WarChartsSuite").then((module) => ({
+    default: module.WarChartsSuite,
   })),
 );
-const LossesChart = lazy(() =>
-  import("./LossesChart").then((module) => ({ default: module.LossesChart })),
-);
+
 class ChartBoundary extends Component<
   { children: React.ReactNode },
   { failed: boolean }
@@ -26,13 +30,18 @@ class ChartBoundary extends Component<
     );
   }
 }
+
 export function ReportCharts({
   members,
   meta,
+  revives = [],
+  scoringConfig,
   defaultVisible = true,
 }: {
   members: MemberAttackMetrics[];
   meta: ReportMeta;
+  revives?: MemberReviveMetrics[];
+  scoringConfig?: ScoringConfig;
   defaultVisible?: boolean;
 }) {
   const [visible, setVisible] = useState(defaultVisible);
@@ -41,7 +50,7 @@ export function ReportCharts({
     <section className="space-y-4" aria-label="Report charts">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-base-content/80">
-          See member scores and hits taken in charts. Each chart also includes a plain data table below it.
+          All war, outside, loss, assist, revive, respect, and Fair Fight charts ranked from most useful at the top. Each chart includes a plain data table below it.
         </p>
         <button
           type="button"
@@ -63,8 +72,13 @@ export function ReportCharts({
                 </p>
               }
             >
-              <DeviationChart members={members} meta={meta} />
-              <LossesChart members={members} />
+              <WarChartsSuite
+                members={members}
+                meta={meta}
+                revives={revives}
+                scoringConfig={scoringConfig}
+                sectionPrefix={id}
+              />
             </Suspense>
           </ChartBoundary>
         )}

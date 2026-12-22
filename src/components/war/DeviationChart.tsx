@@ -1,26 +1,28 @@
 import React from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, CartesianGrid, ReferenceLine } from 'recharts';
 import type { MemberAttackMetrics, ReportMeta } from './types';
+import type { ScoringConfig } from '../../lib/warConfig';
 import { scoreDeviation } from '../../lib/chart-score-contributions';
 import { chartColors, chartGridColor, chartTooltipStyle, chartTooltipTextStyle } from '../../lib/chart-theme';
 
 interface DeviationChartProps {
   members: MemberAttackMetrics[];
   meta: ReportMeta;
+  scoringConfig?: ScoringConfig;
 }
 
 const components = [
   { key: 'inside', label: 'War hits', color: chartColors.primary },
   { key: 'validOutside', label: 'Outside hits', color: chartColors.secondary },
-  { key: 'defensiveRevives', label: 'Our faction revives', color: chartColors.success },
-  { key: 'offensiveRevives', label: 'Other faction revives', color: chartColors.accent },
-  { key: 'defensiveHosps', label: 'Hospitalized teammates', color: chartColors.warning },
+  { key: 'defensiveRevives', label: 'Defensive revives', color: chartColors.success },
+  { key: 'offensiveRevives', label: 'Offensive revives', color: chartColors.info },
+  { key: 'defensiveHosps', label: 'Friendly hosps', color: chartColors.warning },
 ] as const;
 
-export const DeviationChart: React.FC<DeviationChartProps> = ({ members, meta }) => {
+export const DeviationChart: React.FC<DeviationChartProps> = ({ members, meta, scoringConfig }) => {
   const mean = meta.factionMeanValidScore ?? 0;
   const data = members.map(m => {
-    const deviation = scoreDeviation(m, mean);
+    const deviation = scoreDeviation(m, mean, scoringConfig);
     return { ...m, ...deviation };
   }).sort((a, b) => b.validScore - a.validScore);
   const hasAdjustment = data.some(m => m.reportedScoreAdjustment !== 0);

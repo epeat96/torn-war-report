@@ -146,6 +146,8 @@
   --theme-chart-primary: #E8E3D8;
   --theme-chart-secondary: #9A958A;
   --theme-chart-accent: #6E6A61;
+  --theme-chart-info: #7DA6D4;
+  --theme-chart-copper: #C98A5B;
   --theme-chart-warning: var(--color-warning);
   --theme-chart-error: var(--color-error);
   --theme-chart-success: var(--color-success);
@@ -189,6 +191,8 @@
   --theme-chart-primary: #1C1B18;
   --theme-chart-secondary: #68645B;
   --theme-chart-accent: #9E988B;
+  --theme-chart-info: #2D5782;
+  --theme-chart-copper: #8C4E22;
   --theme-chart-warning: var(--color-warning);
   --theme-chart-error: var(--color-error);
   --theme-chart-success: var(--color-success);

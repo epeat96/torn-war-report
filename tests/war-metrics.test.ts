@@ -674,5 +674,74 @@ test('respect attribution, contribution exclusion toggles, and member exclusions
   assert.equal(m1Filtered.outsideRespect, 0);
   assert.equal(m1Filtered.totalRespect, 5.25);
   assert.equal(m1Filtered.invalidOutside, 0, 'non-war assist and non-war loss excluded');
+  assert.equal(m1Filtered.outsideLosses, 1, 'outsideLosses audit count stays tracked for Xanax tracking');
   assert.equal(filtered.meta.factionMeanValidScore, m1Filtered.validScore, 'excluded member removed from mean denominator');
+});
+
+test('buildWarMetrics splits defensive, offensive (opposing war faction), and outside (3rd-party) revives and tracks outside losses', () => {
+  const rows: RawAttack[] = [
+    attack(1, 1, 2, 'Hospitalized', 1, { started: 100, ended: 105, defender_faction_id: 43 }),
+    attack(2, 0, 1, 'Lost', 1, { started: 110, ended: 115, defender_faction_id: 999 }),
+    attack(3, 0, 1, 'Escape', 1, { started: 120, ended: 125, defender_faction_id: 999 }),
+    attack(4, 0, 1, 'Mugged', 1, { started: 130, ended: 135, defender_faction_id: 999 }),
+  ];
+
+  const revives = [
+    // Defensive revive (our faction 42)
+    flattenReviveToDrizzle({
+      id: 701,
+      timestamp: 140,
+      reviver: { id: 1, faction_id: 42 },
+      target: { id: 2, faction_id: 42 },
+      success_chance: 0.9,
+      result: 'success',
+    }),
+    // Offensive revive (opposing war faction 43)
+    flattenReviveToDrizzle({
+      id: 702,
+      timestamp: 150,
+      reviver: { id: 1, faction_id: 42 },
+      target: { id: 99, faction_id: 43 },
+      success_chance: 0.8,
+      result: 'success',
+    }),
+    // Outside revive (3rd-party faction 888)
+    flattenReviveToDrizzle({
+      id: 703,
+      timestamp: 160,
+      reviver: { id: 1, faction_id: 42 },
+      target: { id: 555, faction_id: 888 },
+      success_chance: 0.75,
+      result: 'success',
+    }),
+    // Failed revive
+    flattenReviveToDrizzle({
+      id: 704,
+      timestamp: 170,
+      reviver: { id: 1, faction_id: 42 },
+      target: { id: 2, faction_id: 42 },
+      success_chance: 0.5,
+      result: 'failure',
+    }),
+  ];
+
+  const report = buildWarMetrics(rows, revives, 42, new Map([[1, 'Leader']]), new Map([[1, 'Alice']]));
+  const m = report.attacks.members[0];
+  const r = report.revives.members[0];
+
+  assert.equal(m.outsideLosses, 2);
+  assert.equal(m.outsideNonChainWins, 1);
+  assert.equal(report.attacks.outsideLosses, 2);
+
+  assert.equal(m.defensiveRevives, 1);
+  assert.equal(m.offensiveRevives, 1);
+  assert.equal(m.outsideRevives, 1);
+  assert.equal(m.failedRevives, 1);
+  assert.equal(r.defensive, 1);
+  assert.equal(r.offensive, 1);
+  assert.equal(r.outside, 1);
+  assert.equal(r.failed, 1);
+  assert.equal(report.meta.totalDefensiveRevives, 1);
+  assert.equal(report.meta.totalOffensiveRevives, 1);
+  assert.equal(report.meta.totalOutsideRevives, 1);
 });
