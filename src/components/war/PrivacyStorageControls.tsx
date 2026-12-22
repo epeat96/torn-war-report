@@ -79,6 +79,8 @@ export function PrivacyStorageControls({
       ? 'badge-success'
       : 'badge-info';
 
+  const canRememberApiKey = Boolean(hasApiKey);
+
   const apiKeyStatusLabel =
     apiKeyMode === 'device'
       ? 'Remembered on device'
@@ -232,7 +234,9 @@ export function PrivacyStorageControls({
 
           <label
             htmlFor={rememberKeyToggleId}
-            className="flex cursor-pointer items-start justify-between gap-4"
+            className={`flex items-start justify-between gap-4 ${
+              canRememberApiKey ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+            }`}
           >
             <span className="flex flex-col gap-1">
               <span className="text-sm font-semibold text-base-content">
@@ -242,15 +246,21 @@ export function PrivacyStorageControls({
                 Warning: Do not turn this on if you are using a shared or public computer. When
                 off, your API key clears automatically as soon as you close this tab.
               </span>
+              {!canRememberApiKey && (
+                <span className="text-xs text-base-content/75">
+                  Enter or connect an API key first to remember it on this device.
+                </span>
+              )}
             </span>
             <input
               id={rememberKeyToggleId}
               type="checkbox"
               className="toggle toggle-warning mt-0.5 shrink-0"
-              checked={rememberApiKey}
-              disabled={busyAction !== null}
+              checked={rememberApiKey && canRememberApiKey}
+              disabled={busyAction !== null || !canRememberApiKey}
               aria-describedby={rememberKeyWarningId}
               onChange={event => {
+                if (!canRememberApiKey) return;
                 setErrorMessage(null);
                 setStatusMessage(null);
                 onToggleRememberApiKey(event.target.checked);

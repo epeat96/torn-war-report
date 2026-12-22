@@ -24,6 +24,7 @@ import {
 import { downloadCsv } from '../../lib/csv-export';
 import { buildWarCsvExport } from '../../lib/csv-war-report';
 import { buildDiscordDispatch } from '../../lib/discord-dispatch';
+import { pushToast } from '../../lib/toast-store';
 import {
   buildWarCacheKey,
   createLocalDb,
@@ -31,6 +32,7 @@ import {
   type LocalDb,
   type SavedPayoutState,
   type SavedReportRecord,
+  type StorageLike,
   type StoredScoringConfig,
 } from '../../lib/local-db';
 import type { PayoutRosterMember } from '../../lib/payout-calculation';
@@ -120,7 +122,6 @@ import {
 } from './LocalPayoutSection';
 import { PrivacyStorageControls } from './PrivacyStorageControls';
 import { ReportCharts } from './ReportCharts';
-import { ReportFactions } from './ReportFactions';
 import {
   DEFAULT_WAR_REPORT_TAB,
   WAR_REPORT_TABS,
@@ -182,6 +183,7 @@ export interface ReportKpiSummary {
   invalidOutside: number;
   friendlyRevives: number;
   enemyRevives: number;
+  outsideRevives: number;
   activeMembers: number;
   totalMembers: number;
   factionMeanValidScore: number;
@@ -271,6 +273,7 @@ export function summarizeReportKpis(report: ReportData): ReportKpiSummary {
   let invalidOutside = 0;
   let sumFriendlyRevives = 0;
   let sumEnemyRevives = 0;
+  let sumOutsideRevives = 0;
   let activeMembers = 0;
 
   for (const m of members) {
@@ -303,10 +306,21 @@ export function summarizeReportKpis(report: ReportData): ReportKpiSummary {
     invalidOutside += m.invalidOutside ?? 0;
     sumFriendlyRevives += m.defensiveRevives ?? 0;
     sumEnemyRevives += m.offensiveRevives ?? 0;
+    sumOutsideRevives += m.outsideRevives ?? 0;
     if (Number.isFinite(m.validScore) && m.validScore > 0) {
       activeMembers += 1;
     }
   }
+
+  const reviveMembersOutside = (report.revives?.members ?? []).reduce(
+    (sum, r) => sum + (r.outside ?? 0),
+    0,
+  );
+  const outsideRevives = Math.max(
+    sumOutsideRevives,
+    reviveMembersOutside,
+    report.meta?.totalOutsideRevives ?? 0,
+  );
 
   return {
     warWins,
@@ -319,6 +333,7 @@ export function summarizeReportKpis(report: ReportData): ReportKpiSummary {
     invalidOutside: invalidOutside > 0 ? invalidOutside : (report.attacks?.invalidOutside ?? 0),
     friendlyRevives: sumFriendlyRevives > 0 ? sumFriendlyRevives : (report.meta?.totalDefensiveRevives ?? 0),
     enemyRevives: sumEnemyRevives > 0 ? sumEnemyRevives : (report.meta?.totalOffensiveRevives ?? 0),
+    outsideRevives,
     activeMembers,
     totalMembers: members.length,
     factionMeanValidScore: Number.isFinite(report.meta?.factionMeanValidScore)
@@ -485,6 +500,218 @@ export function shouldAutoConnectWarLedger(options: {
   return true;
 }
 
+// ── Last-Loaded War Pointer (non-secret sessionStorage) ─────────────────────
+
+export const LAST_WAR_STORAGE_KEY = 'torn-pages:last-war';
+
+export type LastLoadedWarPointer =
+  | {
+      kind: 'saved-report';
+      id: string;
+      factionId?: number;
+      warId?: number | string | null;
+    }
+  | {
+      kind: 'war-cache';
+      factionId: number;
+      warId: number;
+    };
+
+function resolveSessionStorage(override?: StorageLike | null): StorageLike | null {
+  if (override !== undefined) return override;
+  try {
+    return typeof globalThis !== 'undefined' && 'sessionStorage' in globalThis
+      ? (globalThis.sessionStorage ?? null)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseLastLoadedWarPointer(
+  raw: string | null | undefined,
+): LastLoadedWarPointer | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    if (parsed.kind === 'saved-report') {
+      const id = typeof parsed.id === 'string' ? parsed.id.trim() : '';
+      if (!id) return null;
+      const factionId =
+        typeof parsed.factionId === 'number' && Number.isFinite(parsed.factionId) && parsed.factionId > 0
+          ? parsed.factionId
+          : undefined;
+      const warId =
+        typeof parsed.warId === 'number' && Number.isFinite(parsed.warId)
+          ? parsed.warId
+          : typeof parsed.warId === 'string' && parsed.warId.trim()
+            ? parsed.warId.trim()
+            : parsed.warId === null
+              ? null
+              : undefined;
+      return {
+        kind: 'saved-report',
+        id,
+        ...(factionId !== undefined ? { factionId } : {}),
+        ...(warId !== undefined ? { warId } : {}),
+      };
+    }
+
+    if (parsed.kind === 'war-cache') {
+      const factionId = parsed.factionId;
+      const warId = parsed.warId;
+      if (
+        typeof factionId === 'number' &&
+        Number.isFinite(factionId) &&
+        factionId > 0 &&
+        typeof warId === 'number' &&
+        Number.isFinite(warId) &&
+        warId > 0
+      ) {
+        return { kind: 'war-cache', factionId, warId };
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadLastLoadedWarPointer(
+  storage?: StorageLike | null,
+): LastLoadedWarPointer | null {
+  const target = resolveSessionStorage(storage);
+  if (!target) return null;
+  try {
+    return parseLastLoadedWarPointer(target.getItem(LAST_WAR_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastLoadedWarPointer(
+  pointer: LastLoadedWarPointer,
+  storage?: StorageLike | null,
+): boolean {
+  const target = resolveSessionStorage(storage);
+  if (!target) return false;
+  const sanitized =
+    pointer.kind === 'saved-report'
+      ? {
+          kind: 'saved-report' as const,
+          id: pointer.id,
+          ...(pointer.factionId !== undefined ? { factionId: pointer.factionId } : {}),
+          ...(pointer.warId !== undefined ? { warId: pointer.warId } : {}),
+        }
+      : {
+          kind: 'war-cache' as const,
+          factionId: pointer.factionId,
+          warId: pointer.warId,
+        };
+  try {
+    target.setItem(LAST_WAR_STORAGE_KEY, JSON.stringify(sanitized));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearLastLoadedWarPointer(storage?: StorageLike | null): void {
+  const target = resolveSessionStorage(storage);
+  if (!target) return;
+  try {
+    target.removeItem(LAST_WAR_STORAGE_KEY);
+  } catch {
+    // Ignore storage removal errors in restricted browser environments.
+  }
+}
+
+export function shouldRestoreLastLoadedWar(options: {
+  pointer: LastLoadedWarPointer | null;
+  hash?: string | null;
+  hasInitialReport?: boolean;
+  hasSharedSnapshot?: boolean;
+  hasSharedMovie?: boolean;
+}): boolean {
+  if (!options.pointer) return false;
+  if (options.hasInitialReport || options.hasSharedSnapshot || options.hasSharedMovie) return false;
+  if (isSharedReadOnlyHash(options.hash)) return false;
+  return true;
+}
+
+// ── Payout Context & Tab Scroll Helpers ─────────────────────────────────────
+
+export interface PayoutContextMeta {
+  warId: number | string | null;
+  from?: number | null;
+  to?: number | null;
+  reportName?: string | null;
+  fallbackId?: string | null;
+}
+
+export function resolveWarPayoutKey(meta: PayoutContextMeta): string | number {
+  if (meta.warId !== null && meta.warId !== undefined && String(meta.warId).trim() !== '') {
+    return meta.warId;
+  }
+  if (meta.from && meta.to) {
+    return `custom-${meta.from}-${meta.to}`;
+  }
+  if (meta.fallbackId && meta.fallbackId.trim()) {
+    return meta.fallbackId.trim();
+  }
+  if (meta.reportName && meta.reportName.trim()) {
+    return `report-${meta.reportName.trim()}`;
+  }
+  return 'snapshot';
+}
+
+export function buildPayoutSectionKey(
+  factionId: number,
+  meta: PayoutContextMeta,
+  hydrationVersion: number,
+): string {
+  return `${factionId}:${String(resolveWarPayoutKey(meta))}:${hydrationVersion}`;
+}
+
+export interface TabScrollAnchorLike {
+  getBoundingClientRect(): { top: number };
+}
+
+export interface TabScrollWindowLike {
+  scrollY: number;
+  scrollTo(options: ScrollToOptions): void;
+}
+
+/**
+ * When the user switches war report tabs after scrolling deep into a panel,
+ * reset scroll back to the top of the tab bar so the new panel's heading,
+ * Export CSV, and Choose columns are immediately visible below the sticky bar.
+ */
+export function scrollToTabBarIfScrolledPast(
+  anchor: TabScrollAnchorLike | null | undefined,
+  win?: TabScrollWindowLike | null,
+): boolean {
+  const targetWindow =
+    win !== undefined
+      ? win
+      : typeof window !== 'undefined'
+        ? window
+        : null;
+  if (!anchor || !targetWindow || typeof targetWindow.scrollTo !== 'function') {
+    return false;
+  }
+  const anchorTop = anchor.getBoundingClientRect().top;
+  if (!Number.isFinite(anchorTop) || anchorTop >= 0) {
+    return false;
+  }
+  const targetY = Math.max(0, Math.floor(targetWindow.scrollY + anchorTop));
+  targetWindow.scrollTo({ top: targetY, behavior: 'auto' });
+  return true;
+}
+
 // ── Main Broadsheet Workspace Component ─────────────────────────────────────
 
 export function WarLedgerApp({
@@ -510,6 +737,8 @@ export function WarLedgerApp({
   const wireDeskBodyId = `${idPrefix}-wire-desk-body`;
   const privacyTriggerRef = useRef<HTMLButtonElement | null>(null);
   const reportArticleRef = useRef<HTMLElement | null>(null);
+  const tabBarAnchorRef = useRef<HTMLDivElement | null>(null);
+  const lastWarRestoreStateRef = useRef<'idle' | 'restoring' | 'done'>('idle');
   const hasInitialReport = Boolean(initialRawData || initialSnapshot);
   const [wireDeskOpen, setWireDeskOpen] = useState<boolean>(() => !hasInitialReport);
 
@@ -780,9 +1009,15 @@ export function WarLedgerApp({
 
   const loadWarArmoryXanax = useCallback(async () => {
     const trimmedKey = apiKeyInput.trim();
+    if (!trimmedKey) {
+      const message = 'Connect a Torn API key first to load Armory Xanax logs for this war.';
+      setDeskNotice(message);
+      pushToast({ variant: 'info', title: 'API key needed', message });
+      setWireDeskOpen(true);
+      return;
+    }
     if (
       !armoryTrackingEnabled ||
-      !trimmedKey ||
       !activeArmoryFactionId ||
       activeArmoryFactionId <= 0 ||
       activeWarWindow.warStart <= 0
@@ -921,15 +1156,21 @@ export function WarLedgerApp({
 
   // ── Accessible Tab Switching & URL Hash Sync ──
   const activateTab = useCallback(
-    (nextTab: WarReportTabId, options?: { syncHash?: boolean; focusTab?: boolean }) => {
+    (
+      nextTab: WarReportTabId,
+      options?: { syncHash?: boolean; focusTab?: boolean; scrollToTabBar?: boolean },
+    ) => {
       // Commit latest in-memory payout edits before unmounting/remounting the Payouts tab panel.
       setPayoutInitialState(latestPayoutStateRef.current);
       setActiveTab(nextTab);
       if (options?.syncHash) {
         syncWarReportTabHash(nextTab);
       }
+      if (options?.scrollToTabBar) {
+        scrollToTabBarIfScrolledPast(tabBarAnchorRef.current);
+      }
       if (options?.focusTab) {
-        tabRefs.current[nextTab]?.focus();
+        tabRefs.current[nextTab]?.focus({ preventScroll: Boolean(options.scrollToTabBar) });
       }
     },
     [],
@@ -937,7 +1178,7 @@ export function WarLedgerApp({
 
   const handleSelectTab = useCallback(
     (nextTab: WarReportTabId) => {
-      activateTab(nextTab, { syncHash: true });
+      activateTab(nextTab, { syncHash: true, scrollToTabBar: true });
     },
     [activateTab],
   );
@@ -947,7 +1188,7 @@ export function WarLedgerApp({
       const nextTab = resolveNextWarReportTab(currentTab, event.key);
       if (!nextTab) return;
       event.preventDefault();
-      activateTab(nextTab, { syncHash: true, focusTab: true });
+      activateTab(nextTab, { syncHash: true, focusTab: true, scrollToTabBar: true });
     },
     [activateTab],
   );
@@ -1240,6 +1481,8 @@ export function WarLedgerApp({
     return subscribeApiKeyChange((next: StoredApiKeyResult) => {
       if (!next.apiKey) {
         autoConnectStateRef.current = 'forgotten';
+        lastWarRestoreStateRef.current = 'done';
+        clearLastLoadedWarPointer();
         connectAbortControllerRef.current?.abort();
         abortControllerRef.current?.abort();
         chainAbortControllerRef.current?.abort();
@@ -1296,6 +1539,8 @@ export function WarLedgerApp({
 
   const handleForgetApiKey = () => {
     autoConnectStateRef.current = 'forgotten';
+    lastWarRestoreStateRef.current = 'done';
+    clearLastLoadedWarPointer();
     connectAbortControllerRef.current?.abort();
     abortControllerRef.current?.abort();
     chainAbortControllerRef.current?.abort();
@@ -1332,6 +1577,8 @@ export function WarLedgerApp({
 
   const handleClearAllLocalData = async () => {
     autoConnectStateRef.current = 'forgotten';
+    lastWarRestoreStateRef.current = 'done';
+    clearLastLoadedWarPointer();
     connectAbortControllerRef.current?.abort();
     abortControllerRef.current?.abort();
     chainAbortControllerRef.current?.abort();
@@ -1361,20 +1608,21 @@ export function WarLedgerApp({
     setDeskNotice('All saved wars, reports, settings, and API keys have been cleared from this browser.');
   };
 
-  // ── Hydrate payout state for a given faction/war key ──
-  const hydratePayoutForWar = useCallback(
-    async (factionId: number, warIdKey: string | number) => {
+  // ── Read & apply payout state atomically for a given faction/war key ──
+  const readSavedPayoutForWar = useCallback(
+    async (factionId: number, warIdKey: string | number): Promise<SavedPayoutState | null> => {
       const db = getDb();
-      let saved: SavedPayoutState | null = null;
-      if (db.isStorageOptedIn()) {
-        saved = await db.getPayoutState(buildWarCacheKey(factionId, warIdKey));
-      }
-      setPayoutInitialState(saved);
-      latestPayoutStateRef.current = normalizeLocalPayoutState(saved);
-      setPayoutHydrationVersion(v => v + 1);
+      if (!db.isStorageOptedIn()) return null;
+      return db.getPayoutState(buildWarCacheKey(factionId, warIdKey));
     },
     [getDb],
   );
+
+  const applyPayoutStateForWar = useCallback((saved: LocalPayoutInitialState | null) => {
+    setPayoutInitialState(saved);
+    latestPayoutStateRef.current = normalizeLocalPayoutState(saved);
+    setPayoutHydrationVersion(v => v + 1);
+  }, []);
 
   // ── Core Cancellable Fetch Pipeline ──
   const runWarFetch = useCallback(
@@ -1491,6 +1739,10 @@ export function WarLedgerApp({
           ? `War #${war.warId} vs ${war.opposingFactionName}`
           : `Custom Window vs ${computed.meta.opposingFactionName}`;
 
+        const payoutWarKey = war ? war.warId : `custom-${windowFrom}-${windowTo}`;
+        const savedPayout = await readSavedPayoutForWar(session.factionId, payoutWarKey);
+
+        lastWarRestoreStateRef.current = 'done';
         setSelectedWarId(war ? war.warId : null);
         setRawDataset(nextDataset);
         setSnapshotReport(null);
@@ -1502,11 +1754,12 @@ export function WarLedgerApp({
           isLive,
           reportName: reportLabel,
         });
-
-        const payoutWarKey = war ? war.warId : `custom-${windowFrom}-${windowTo}`;
-        await hydratePayoutForWar(session.factionId, payoutWarKey);
+        applyPayoutStateForWar(savedPayout);
 
         const db = getDb();
+        const reportId = war
+          ? `war:${session.factionId}:${war.warId}`
+          : `custom:${session.factionId}:${windowFrom}:${windowTo}`;
         if (db.isStorageOptedIn()) {
           if (war) {
             const cacheRecord: CachedWarData = {
@@ -1527,9 +1780,6 @@ export function WarLedgerApp({
             await db.putWarCache(cacheRecord);
           }
 
-          const reportId = war
-            ? `war:${session.factionId}:${war.warId}`
-            : `custom:${session.factionId}:${windowFrom}:${windowTo}`;
           await db.putSavedReport({
             id: reportId,
             factionId: session.factionId,
@@ -1540,6 +1790,21 @@ export function WarLedgerApp({
             updatedAt: Date.now(),
           });
           await refreshLocalIndex(session.factionId);
+        }
+
+        if (war) {
+          saveLastLoadedWarPointer({
+            kind: 'war-cache',
+            factionId: session.factionId,
+            warId: war.warId,
+          });
+        } else if (db.isStorageOptedIn()) {
+          saveLastLoadedWarPointer({
+            kind: 'saved-report',
+            id: reportId,
+            factionId: session.factionId,
+            warId: null,
+          });
         }
 
         setDeskNotice(
@@ -1567,15 +1832,20 @@ export function WarLedgerApp({
       session,
       rosterMaps,
       scoringConfig,
-      hydratePayoutForWar,
+      readSavedPayoutForWar,
+      applyPayoutStateForWar,
       getDb,
       refreshLocalIndex,
       revealLoadedReport,
     ],
   );
 
-  const handleSelectWar = async (war: RankedWarSummary) => {
+  const handleSelectWar = async (
+    war: RankedWarSummary,
+    options?: { skipScrollReveal?: boolean },
+  ) => {
     if (!session) return;
+    lastWarRestoreStateRef.current = 'done';
     const db = getDb();
     const cacheKey = buildWarCacheKey(session.factionId, war.warId);
     const cached = db.isStorageOptedIn()
@@ -1599,6 +1869,7 @@ export function WarLedgerApp({
         isLive: false,
         warResult: resolveWarOutcome(war),
       };
+      const savedPayout = await readSavedPayoutForWar(session.factionId, war.warId);
       setSelectedWarId(war.warId);
       setRawDataset(nextDataset);
       setSnapshotReport(null);
@@ -1610,13 +1881,22 @@ export function WarLedgerApp({
         isLive: false,
         reportName: `War #${war.warId} vs ${war.opposingFactionName}`,
       });
-      await hydratePayoutForWar(session.factionId, war.warId);
+      applyPayoutStateForWar(savedPayout);
+      saveLastLoadedWarPointer({
+        kind: 'war-cache',
+        factionId: session.factionId,
+        warId: war.warId,
+      });
       setDeskNotice(
         cached.warEnded
           ? `Loaded finalized War #${war.warId} from saved browser data (${cached.attacks.length} attacks, ${cached.revives.length} revives).`
           : `Loaded saved War #${war.warId} (recorded while live). Click "Refresh final flags" to overwrite with Torn's finalized war flags.`,
       );
-      revealLoadedReport();
+      if (options?.skipScrollReveal) {
+        setWireDeskOpen(false);
+      } else {
+        revealLoadedReport();
+      }
       return;
     }
 
@@ -1784,11 +2064,7 @@ export function WarLedgerApp({
       if (!db.isStorageOptedIn() || !activeReport) return;
 
       const factionId = activeReport.meta.ourFactionId;
-      const warKey =
-        activeReportMeta.warId ??
-        (activeReportMeta.from && activeReportMeta.to
-          ? `custom-${activeReportMeta.from}-${activeReportMeta.to}`
-          : 'snapshot');
+      const warKey = resolveWarPayoutKey(activeReportMeta);
 
       void db.putPayoutState(buildSavedPayoutRecord(factionId, warKey, nextState));
     },
@@ -1798,6 +2074,7 @@ export function WarLedgerApp({
   // ── Offline JSON Snapshot Import & Export ──
   const handleImportSnapshot = useCallback(
     (snapshot: WarReportSnapshot) => {
+      lastWarRestoreStateRef.current = 'done';
       setImportError(null);
       setFetchError(null);
       setRawDataset(null);
@@ -1816,16 +2093,13 @@ export function WarLedgerApp({
 
       setScoringConfig(toScoringConfig(snapshot.scoringConfig ?? null));
 
-      const importedPayout = snapshot.payoutState ?? null;
-      setPayoutInitialState(importedPayout);
-      latestPayoutStateRef.current = normalizeLocalPayoutState(importedPayout);
-      setPayoutHydrationVersion(v => v + 1);
+      applyPayoutStateForWar(snapshot.payoutState ?? null);
       setDeskNotice(
         `Opened saved war file (${ourFactionLabel(snapshot.report.meta)} vs. ${opponentFactionLabel(snapshot.report.meta)}).`,
       );
       revealLoadedReport();
     },
-    [revealLoadedReport],
+    [applyPayoutStateForWar, revealLoadedReport],
   );
 
   const handleWireDeskImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -1886,11 +2160,21 @@ export function WarLedgerApp({
       scoringConfig,
       updatedAt: Date.now(),
     });
+    saveLastLoadedWarPointer({
+      kind: 'saved-report',
+      id,
+      factionId: activeReport.meta.ourFactionId,
+      warId: activeReportMeta.warId,
+    });
     await refreshLocalIndex(session?.factionId);
     setDeskNotice(`Saved "${name}" in this browser.`);
   };
 
-  const handleLoadSavedReport = async (record: SavedReportRecord) => {
+  const handleLoadSavedReport = async (
+    record: SavedReportRecord,
+    options?: { skipScrollReveal?: boolean },
+  ) => {
+    lastWarRestoreStateRef.current = 'done';
     const db = getDb();
     let hydratedRaw: RawWarDataset | null = null;
     if (record.warId !== null && db.isStorageOptedIn()) {
@@ -1920,6 +2204,15 @@ export function WarLedgerApp({
       }
     }
 
+    const payoutWarKey = resolveWarPayoutKey({
+      warId: record.warId,
+      from: record.report.provenance?.from ?? null,
+      to: record.report.provenance?.to ?? null,
+      reportName: record.name,
+      fallbackId: record.id,
+    });
+    const savedPayout = await readSavedPayoutForWar(record.factionId, payoutWarKey);
+
     const nextScoring = toScoringConfig(record.scoringConfig ?? null);
     setScoringConfig(nextScoring);
 
@@ -1941,16 +2234,231 @@ export function WarLedgerApp({
       isLive: hydratedRaw ? hydratedRaw.isLive : false,
       reportName: record.name,
     });
-    await hydratePayoutForWar(record.factionId, record.warId ?? record.id);
+    applyPayoutStateForWar(savedPayout);
+    saveLastLoadedWarPointer({
+      kind: 'saved-report',
+      id: record.id,
+      factionId: record.factionId,
+      warId: record.warId,
+    });
     setDeskNotice(`Loaded saved report "${record.name}".`);
-    revealLoadedReport();
+    if (options?.skipScrollReveal) {
+      setWireDeskOpen(false);
+    } else {
+      revealLoadedReport();
+    }
   };
 
   const handleDeleteSavedReport = async (id: string) => {
     const db = getDb();
     await db.deleteSavedReport(id);
+    const currentPointer = loadLastLoadedWarPointer();
+    if (currentPointer?.kind === 'saved-report' && currentPointer.id === id) {
+      clearLastLoadedWarPointer();
+    }
     await refreshLocalIndex(session?.factionId);
   };
+
+  // ── Restore last-loaded war when navigating back from /armory (or reloading tab) ──
+  const restoreHandlersRef = useRef({
+    handleSelectWar,
+    handleLookupWarId,
+    handleLoadSavedReport,
+    loadWarChainsInBackground,
+  });
+  restoreHandlersRef.current = {
+    handleSelectWar,
+    handleLookupWarId,
+    handleLoadSavedReport,
+    loadWarChainsInBackground,
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (lastWarRestoreStateRef.current !== 'idle') return;
+
+    const pointer = loadLastLoadedWarPointer();
+    const currentHash = window.location.hash;
+    if (
+      !shouldRestoreLastLoadedWar({
+        pointer,
+        hash: currentHash,
+        hasInitialReport,
+        hasSharedSnapshot: Boolean(sharedSnapshot),
+        hasSharedMovie: Boolean(sharedMovie),
+      }) ||
+      !pointer
+    ) {
+      lastWarRestoreStateRef.current = 'done';
+      return;
+    }
+
+    const db = getDb();
+    if (!db.isStorageOptedIn()) {
+      if (pointer.kind === 'saved-report') {
+        lastWarRestoreStateRef.current = 'done';
+      }
+      return;
+    }
+
+    let cancelled = false;
+    lastWarRestoreStateRef.current = 'restoring';
+
+    void (async () => {
+      try {
+        if (pointer.kind === 'saved-report') {
+          const record = await db.getSavedReport(pointer.id);
+          if (cancelled) return;
+          if (record) {
+            await restoreHandlersRef.current.handleLoadSavedReport(record, {
+              skipScrollReveal: true,
+            });
+          } else {
+            clearLastLoadedWarPointer();
+          }
+          lastWarRestoreStateRef.current = 'done';
+          return;
+        }
+
+        const cacheKey = buildWarCacheKey(pointer.factionId, pointer.warId);
+        const [cached, savedRecord] = await Promise.all([
+          db.getWarCache(cacheKey),
+          db.getSavedReport(`war:${pointer.factionId}:${pointer.warId}`),
+        ]);
+        if (cancelled) return;
+
+        if (cached) {
+          const roles = new Map<number, string>();
+          const names = new Map<number, string>();
+          for (const m of savedRecord?.report.attacks.members ?? []) {
+            if (m.rank) roles.set(m.attackerId, m.rank);
+            if (m.member) names.set(m.attackerId, m.member);
+          }
+          const nextDataset: RawWarDataset = {
+            attacks: cached.attacks,
+            revives: cached.revives,
+            ourFactionId: cached.factionId,
+            ourFactionName: savedRecord?.report.meta.ourFactionName,
+            opposingFactionId: cached.opposingFactionId,
+            opposingFactionName: cached.opposingFactionName,
+            memberRoles: roles,
+            memberNames: names,
+            warId: pointer.warId,
+            from: cached.from,
+            to: cached.to,
+            isLive: !cached.warEnded,
+            warResult: savedRecord?.report.warResult ?? 'unknown',
+          };
+          const savedPayout = await readSavedPayoutForWar(pointer.factionId, pointer.warId);
+          if (cancelled) return;
+
+          if (savedRecord?.scoringConfig) {
+            setScoringConfig(toScoringConfig(savedRecord.scoringConfig));
+          }
+          setSelectedWarId(pointer.warId);
+          setRawDataset(nextDataset);
+          setSnapshotReport(null);
+          setIsSnapshotSource(false);
+          setActiveReportMeta({
+            warId: pointer.warId,
+            from: cached.from,
+            to: cached.to,
+            isLive: !cached.warEnded,
+            reportName:
+              savedRecord?.name ??
+              `War #${pointer.warId} vs ${cached.opposingFactionName}`,
+          });
+          applyPayoutStateForWar(savedPayout);
+          setWireDeskOpen(false);
+          lastWarRestoreStateRef.current = 'done';
+          return;
+        }
+
+        if (savedRecord) {
+          await restoreHandlersRef.current.handleLoadSavedReport(savedRecord, {
+            skipScrollReveal: true,
+          });
+          lastWarRestoreStateRef.current = 'done';
+          return;
+        }
+
+        // Not cached locally yet; wait for auto-reconnect wars list to restore live war ID.
+        lastWarRestoreStateRef.current = 'idle';
+      } catch {
+        if (!cancelled) {
+          lastWarRestoreStateRef.current = 'idle';
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    applyPayoutStateForWar,
+    getDb,
+    hasInitialReport,
+    readSavedPayoutForWar,
+    sharedMovie,
+    sharedSnapshot,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (lastWarRestoreStateRef.current !== 'idle') return;
+    if (hasActiveReport || !session || isConnecting) return;
+
+    const key = apiKeyInput.trim();
+    if (!key) return;
+
+    const pointer = loadLastLoadedWarPointer();
+    if (
+      !shouldRestoreLastLoadedWar({
+        pointer,
+        hash: window.location.hash,
+        hasInitialReport,
+        hasSharedSnapshot: Boolean(sharedSnapshot),
+        hasSharedMovie: Boolean(sharedMovie),
+      }) ||
+      !pointer ||
+      pointer.kind !== 'war-cache' ||
+      pointer.factionId !== session.factionId
+    ) {
+      return;
+    }
+
+    if (wars.length === 0) return;
+
+    lastWarRestoreStateRef.current = 'restoring';
+    const matchedWar = wars.find(w => w.warId === pointer.warId);
+    if (matchedWar) {
+      void restoreHandlersRef.current
+        .handleSelectWar(matchedWar, { skipScrollReveal: true })
+        .then(() => {
+          void restoreHandlersRef.current.loadWarChainsInBackground(
+            key,
+            matchedWar.start,
+            matchedWar.end > 0 ? matchedWar.end : Math.floor(Date.now() / 1000),
+          );
+        })
+        .finally(() => {
+          lastWarRestoreStateRef.current = 'done';
+        });
+    } else {
+      void restoreHandlersRef.current.handleLookupWarId(pointer.warId).finally(() => {
+        lastWarRestoreStateRef.current = 'done';
+      });
+    }
+  }, [
+    apiKeyInput,
+    hasActiveReport,
+    hasInitialReport,
+    isConnecting,
+    session,
+    sharedMovie,
+    sharedSnapshot,
+    wars,
+  ]);
 
   // ── Export CSV & Discord Dispatch Copy ──
   const handleExportAttacksCsv = () => {
@@ -2006,7 +2514,11 @@ export function WarLedgerApp({
   const isWireDeskExpanded = !activeReport || wireDeskOpen;
 
   const payoutContextKey = activeReport
-    ? `${activeReport.meta.ourFactionId}:${String(activeReportMeta.warId ?? 'custom')}:${payoutHydrationVersion}`
+    ? buildPayoutSectionKey(
+        activeReport.meta.ourFactionId,
+        activeReportMeta,
+        payoutHydrationVersion,
+      )
     : 'none';
 
   const displayedAccolades = showAllAccolades ? accolades : accolades.slice(0, 6);
@@ -2062,46 +2574,25 @@ export function WarLedgerApp({
 
   return (
     <div>
+      {/* Hidden shared file input for opening a saved war backup file */}
+      <input
+        ref={offlineFileInputRef}
+        id={offlineImportId}
+        type="file"
+        accept=".json,application/json"
+        className="sr-only"
+        onChange={event => void handleWireDeskImportFile(event)}
+        aria-label="Open a saved war backup file"
+      />
+
       {/* ── Edition Folio & Dateline Strip ── */}
       <section
         aria-label="Edition status and workspace controls"
         className="news-folio-bar"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-sm sm:text-base text-base-content">
-                {activeReport && activeOpponentLabel
-                  ? `${activeFactionLabel} vs. ${activeOpponentLabel}`
-                  : activeFactionLabel}
-              </span>
-              {activeReportMeta.warId !== null && (
-                <span className="badge badge-outline badge-sm ledger-num">
-                  War #{String(activeReportMeta.warId)}
-                </span>
-              )}
-              {editionStampLabel && (
-                <span
-                  className={
-                    editionStampLabel === 'LIVE'
-                      ? 'dispatch-stamp dispatch-stamp-solid'
-                      : 'dispatch-stamp'
-                  }
-                >
-                  {editionStampLabel}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs theme-text-muted">
-              <span className="ledger-num">
-                {activeReport
-                  ? formatEditionWindow(
-                      activeReportMeta.from,
-                      activeReportMeta.to,
-                      activeReportMeta.isLive,
-                    )
-                  : 'Connect your Torn API key or open a saved war backup file.'}
-              </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          {activeReport ? (
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 text-xs theme-text-muted">
               {session ? (
                 <span className="inline-flex items-center gap-1.5 text-success font-medium">
                   <span className="w-2 h-2 rounded-full bg-success inline-block" aria-hidden="true" />
@@ -2113,10 +2604,53 @@ export function WarLedgerApp({
                   {isSnapshotSource ? 'Offline backup file' : 'Not connected'}
                 </span>
               )}
+              {storageOptedIn && savedReports.length > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="ledger-num">
+                    {savedReports.length} saved {savedReports.length === 1 ? 'report' : 'reports'}
+                  </span>
+                </>
+              )}
             </div>
-          </div>
+          ) : (
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-sm sm:text-base text-base-content">
+                  {activeFactionLabel}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs theme-text-muted">
+                <span className="ledger-num">
+                  Connect your Torn API key or open a saved war backup file.
+                </span>
+                {session ? (
+                  <span className="inline-flex items-center gap-1.5 text-success font-medium">
+                    <span className="w-2 h-2 rounded-full bg-success inline-block" aria-hidden="true" />
+                    Connected: {session.userName} ({session.factionName})
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-base-content/40 inline-block" aria-hidden="true" />
+                    Not connected
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
+            {activeReport && (
+              <button
+                type="button"
+                className={`btn btn-sm btn-outline min-h-11 shrink-0 ${tableControlFocus}`}
+                aria-expanded={isWireDeskExpanded}
+                aria-controls={wireDeskBodyId}
+                onClick={() => setWireDeskOpen(open => !open)}
+              >
+                {isWireDeskExpanded ? 'Hide Connection' : 'Change War / Connection'}
+              </button>
+            )}
             <button
               ref={privacyTriggerRef}
               type="button"
@@ -2135,6 +2669,21 @@ export function WarLedgerApp({
             </button>
           </div>
         </div>
+
+        {!isWireDeskExpanded && (deskNotice || sharedMovieError) && (
+          <div className="mt-1.5 space-y-1">
+            {deskNotice && (
+              <p role="status" aria-live="polite" className="text-xs theme-text-muted">
+                {deskNotice}
+              </p>
+            )}
+            {sharedMovieError && (
+              <div role="alert" className="news-clipping border-error text-xs text-error">
+                {sharedMovieError}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* ── Collapsible Privacy, Storage & Snapshots Entry ── */}
@@ -2162,82 +2711,11 @@ export function WarLedgerApp({
       )}
 
       {/* ── News Entry 1: Wire Desk (API Connection, Offline Archive & War Picker) ── */}
-      <section
-        aria-labelledby={wireHeadingId}
-        className={
-          isWireDeskExpanded
-            ? 'news-entry space-y-5'
-            : 'px-4 sm:px-8 py-2.5 border-b border-[var(--theme-border)] bg-base-200/25'
-        }
-      >
-        {/* Hidden shared file input for opening a saved war backup file */}
-        <input
-          ref={offlineFileInputRef}
-          id={offlineImportId}
-          type="file"
-          accept=".json,application/json"
-          className="sr-only"
-          onChange={event => void handleWireDeskImportFile(event)}
-          aria-label="Open a saved war backup file"
-        />
-
-        {!isWireDeskExpanded ? (
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 text-xs">
-                <h2 id={wireHeadingId} className="news-byline font-semibold text-base-content">
-                  Connect &amp; Pick a War
-                </h2>
-                <span aria-hidden="true" className="theme-text-muted">·</span>
-                <span className="theme-text-muted">
-                  {session
-                    ? `Connected: ${session.userName}`
-                    : isSnapshotSource
-                      ? 'Offline backup file'
-                      : 'Not connected'}
-                </span>
-                {activeReportMeta.warId !== null && (
-                  <>
-                    <span aria-hidden="true" className="theme-text-muted">·</span>
-                    <span className="ledger-num font-medium text-base-content">
-                      War #{String(activeReportMeta.warId)}
-                    </span>
-                  </>
-                )}
-                {storageOptedIn && savedReports.length > 0 && (
-                  <>
-                    <span aria-hidden="true" className="theme-text-muted">·</span>
-                    <span className="ledger-num theme-text-muted">
-                      {savedReports.length} saved {savedReports.length === 1 ? 'report' : 'reports'}
-                    </span>
-                  </>
-                )}
-              </div>
-
-              <button
-                type="button"
-                className={`btn btn-sm btn-outline min-h-11 shrink-0 ${tableControlFocus}`}
-                aria-expanded={false}
-                aria-controls={wireDeskBodyId}
-                onClick={() => setWireDeskOpen(true)}
-              >
-                Change War / Connection
-              </button>
-            </div>
-
-            {deskNotice && (
-              <p role="status" aria-live="polite" className="text-xs theme-text-muted">
-                {deskNotice}
-              </p>
-            )}
-            {sharedMovieError && (
-              <div role="alert" className="news-clipping border-error text-xs text-error">
-                {sharedMovieError}
-              </div>
-            )}
-          </div>
-        ) : (
-          <>
+      {isWireDeskExpanded && (
+        <section
+          aria-labelledby={wireHeadingId}
+          className="news-entry space-y-5"
+        >
             <div className="news-entry-header">
               <div className="space-y-1">
                 <h2 id={wireHeadingId} className="theme-section-title">Connect &amp; Pick a War</h2>
@@ -2246,62 +2724,47 @@ export function WarLedgerApp({
                 </p>
               </div>
 
-              {(session || activeReport) && (
+              {session && (
                 <div className="flex flex-wrap items-center gap-2">
-                  {session && (
-                    <>
-                      <span className="badge badge-outline badge-sm ledger-num">
-                        {roster.length} roster members
-                      </span>
-                      <span className="badge badge-ghost badge-sm">
-                        {apiKeyMode === 'device' ? 'Key remembered on device' : 'Key in session only'}
-                      </span>
-                      <button
-                        type="button"
-                        className={`btn btn-sm min-h-11 ${
-                          armoryTrackingEnabled ? 'btn-primary btn-outline' : 'btn-ghost'
-                        } ${tableControlFocus}`}
-                        aria-pressed={armoryTrackingEnabled}
-                        onClick={() => setArmoryTrackingEnabled(!armoryTrackingEnabled)}
-                      >
-                        Armory Tracking: {armoryTrackingEnabled ? 'On' : 'Off'}
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm btn-ghost min-h-11 gap-1.5 ${tableControlFocus}`}
-                        onClick={() => void handleReloadWars()}
-                        disabled={isConnecting || isFetching}
-                      >
-                        <Icon name="refresh" />
-                        <span>Reload Wars</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
-                        onClick={() => offlineFileInputRef.current?.click()}
-                      >
-                        Open War File
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm btn-error btn-outline min-h-11 ${tableControlFocus}`}
-                        onClick={handleForgetApiKey}
-                      >
-                        Disconnect / Forget Key
-                      </button>
-                    </>
-                  )}
-                  {activeReport && (
-                    <button
-                      type="button"
-                      className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
-                      aria-expanded={true}
-                      aria-controls={wireDeskBodyId}
-                      onClick={() => setWireDeskOpen(false)}
-                    >
-                      Hide Connection
-                    </button>
-                  )}
+                  <span className="badge badge-outline badge-sm ledger-num">
+                    {roster.length} roster members
+                  </span>
+                  <span className="badge badge-ghost badge-sm">
+                    {apiKeyMode === 'device' ? 'Key remembered on device' : 'Key in session only'}
+                  </span>
+                  <button
+                    type="button"
+                    className={`btn btn-sm min-h-11 ${
+                      armoryTrackingEnabled ? 'btn-primary btn-outline' : 'btn-ghost'
+                    } ${tableControlFocus}`}
+                    aria-pressed={armoryTrackingEnabled}
+                    onClick={() => setArmoryTrackingEnabled(!armoryTrackingEnabled)}
+                  >
+                    Armory Tracking: {armoryTrackingEnabled ? 'On' : 'Off'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm btn-ghost min-h-11 gap-1.5 ${tableControlFocus}`}
+                    onClick={() => void handleReloadWars()}
+                    disabled={isConnecting || isFetching}
+                  >
+                    <Icon name="refresh" />
+                    <span>Reload Wars</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
+                    onClick={() => offlineFileInputRef.current?.click()}
+                  >
+                    Open War File
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm btn-error btn-outline min-h-11 ${tableControlFocus}`}
+                    onClick={handleForgetApiKey}
+                  >
+                    Disconnect / Forget Key
+                  </button>
                 </div>
               )}
             </div>
@@ -2470,18 +2933,17 @@ export function WarLedgerApp({
                 </div>
               )}
             </div>
-          </>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* ── Front-Page Broadsheet Report Workspace ── */}
       {activeReport && kpis && (
         <article ref={reportArticleRef} aria-label="War Dispatch Ledger">
-          {/* Compact War Headline & Matchup Banner (always visible above tabs) */}
-          <header className="news-entry space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="space-y-1.5 min-w-0">
-                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-base-content">
+          {/* Compact War Headline & Matchup Banner (single source of war title, ID, dates & stamps) */}
+          <header className="px-4 sm:px-8 py-3 sm:py-4 border-b border-[var(--theme-separator)]">
+            <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
+              <div className="space-y-1 min-w-0">
+                <h1 className="text-xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-base-content">
                   {activeFactionLabel} vs. {activeOpponentLabel}
                 </h1>
                 <p className="news-byline">
@@ -2494,7 +2956,7 @@ export function WarLedgerApp({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                 {editionStampLabel && (
                   <span
                     className={
@@ -2521,14 +2983,13 @@ export function WarLedgerApp({
                 )}
               </div>
             </div>
-
-            <hr className="broadsheet-rule" />
-
-            <ReportFactions identity={activeReport.meta} />
           </header>
 
-          {/* Sticky Accessible Tab Bar */}
-          <div className="war-report-nav">
+          {/* Non-sticky scroll sentinel positioned immediately above the tab bar */}
+          <div ref={tabBarAnchorRef} aria-hidden="true" />
+
+          {/* Accessible Tab Bar (non-sticky on mobile < 640px so scrolling stays clear; sticky on >= 640px) */}
+          <div className="war-report-nav static! sm:sticky! sm:top-0! z-20">
             <div
               role="tablist"
               aria-label="War report sections"
@@ -2572,7 +3033,7 @@ export function WarLedgerApp({
               id={getWarReportPanelElementId('overview')}
               aria-labelledby={getWarReportTabElementId('overview')}
               tabIndex={0}
-              className="news-entry border-t-0 space-y-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+              className="news-entry border-t-0 relative z-0 pt-5 sm:pt-6 scroll-mt-24 sm:scroll-mt-16 space-y-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
             >
               {isSnapshotSource && (
                 <div
@@ -2633,7 +3094,11 @@ export function WarLedgerApp({
                   <dd className="text-2xl sm:text-3xl font-bold text-success ledger-num">
                     {kpis.friendlyRevives.toLocaleString()} / {kpis.enemyRevives.toLocaleString()}
                   </dd>
-                  <dd className="text-xs theme-text-muted">Successful revives</dd>
+                  <dd className="text-xs theme-text-muted ledger-num">
+                    {kpis.outsideRevives > 0
+                      ? `Outside revives: ${kpis.outsideRevives.toLocaleString()}`
+                      : 'Successful revives'}
+                  </dd>
                 </div>
 
                 <div className="news-box-score-cell space-y-1">
@@ -2869,7 +3334,7 @@ export function WarLedgerApp({
               id={getWarReportPanelElementId('charts')}
               aria-labelledby={getWarReportTabElementId('charts')}
               tabIndex={0}
-              className="news-entry border-t-0 space-y-5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+              className="news-entry border-t-0 relative z-0 pt-5 sm:pt-6 scroll-mt-24 sm:scroll-mt-16 space-y-5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
             >
               <div className="news-entry-header">
                 <div className="space-y-1">
@@ -2900,7 +3365,9 @@ export function WarLedgerApp({
                 armoryXanaxFromCache={armoryWindowFromCache}
                 xanaxLookbackHours={xanaxLookbackHours}
                 onChangeLookbackHours={setXanaxLookbackHours}
-                onLoadWarArmoryXanax={() => void loadWarArmoryXanax()}
+                onLoadWarArmoryXanax={
+                  apiKeyInput.trim() ? () => void loadWarArmoryXanax() : undefined
+                }
                 onEnableArmoryTracking={() => setArmoryTrackingEnabled(true)}
                 armoryPageHref={armoryPageHref}
               />
@@ -2914,7 +3381,7 @@ export function WarLedgerApp({
               id={getWarReportPanelElementId('attacks')}
               aria-labelledby={getWarReportTabElementId('attacks')}
               tabIndex={0}
-              className="news-entry border-t-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+              className="news-entry border-t-0 relative z-0 pt-5 sm:pt-6 scroll-mt-24 sm:scroll-mt-16 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
             >
               <AttacksTable
                 members={displayAttackMembers}
@@ -2931,7 +3398,7 @@ export function WarLedgerApp({
               id={getWarReportPanelElementId('revives')}
               aria-labelledby={getWarReportTabElementId('revives')}
               tabIndex={0}
-              className="news-entry border-t-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+              className="news-entry border-t-0 relative z-0 pt-5 sm:pt-6 scroll-mt-24 sm:scroll-mt-16 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
             >
               <RevivesTable
                 members={activeReport.revives.members}
@@ -2947,7 +3414,7 @@ export function WarLedgerApp({
               id={getWarReportPanelElementId('payouts')}
               aria-labelledby={getWarReportTabElementId('payouts')}
               tabIndex={0}
-              className="news-entry border-t-0 space-y-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+              className="news-entry border-t-0 relative z-0 pt-5 sm:pt-6 scroll-mt-24 sm:scroll-mt-16 space-y-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
             >
               {rawDataset && (
                 <div className="space-y-4">
@@ -3059,7 +3526,7 @@ export function WarLedgerApp({
               id={getWarReportPanelElementId('movie')}
               aria-labelledby={getWarReportTabElementId('movie')}
               tabIndex={0}
-              className="news-entry border-t-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
+              className="news-entry border-t-0 relative z-0 pt-5 sm:pt-6 scroll-mt-24 sm:scroll-mt-16 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-focus)]"
             >
               <WarMoviePlayer
                 baseUrl={baseUrl}

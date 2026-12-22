@@ -301,7 +301,32 @@ const activeNavLabel =
     <ToastViewport client:load />
     <ReleaseToastBanner client:idle whatsNewHref={`${base}/whats-new`} />
 
-    <!-- Cloudflare Web Analytics --><script is:inline type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "86f74555ae1e407bab9871bd04554f0c"}'></script><!-- End Cloudflare Web Analytics -->
+    {!import.meta.env.DEV && (
+      <>
+        <!-- Cloudflare Web Analytics (production only; skipped on localhost/loopback) -->
+        <script is:inline>
+          (() => {
+            const host = (window.location.hostname || '').toLowerCase();
+            if (
+              !host ||
+              host === 'localhost' ||
+              host === '127.0.0.1' ||
+              host === '::1' ||
+              host === '[::1]' ||
+              host === '0.0.0.0' ||
+              host.endsWith('.localhost')
+            ) {
+              return;
+            }
+            const beacon = document.createElement('script');
+            beacon.defer = true;
+            beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+            beacon.setAttribute('data-cf-beacon', '{"token": "86f74555ae1e407bab9871bd04554f0c"}');
+            document.head.appendChild(beacon);
+          })();
+        </script>
+      </>
+    )}
 
     <script is:inline>
       (() => {

@@ -1,18 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  LAST_WAR_STORAGE_KEY,
   WarLedgerApp,
   WAR_REPORT_TABS,
   buildPayoutRosterFromReport,
+  buildPayoutSectionKey,
+  clearLastLoadedWarPointer,
   isSharedReadOnlyHash,
+  loadLastLoadedWarPointer,
+  parseLastLoadedWarPointer,
   recomputeWarReport,
+  resolveWarPayoutKey,
+  saveLastLoadedWarPointer,
   shouldAutoConnectWarLedger,
+  shouldRestoreLastLoadedWar,
   summarizeReportKpis,
   toScoringConfig,
   type RawWarDataset,
   type WarReportTabId,
 } from '../../src/components/war/WarLedgerApp';
+import { PrivacyStorageControls } from '../../src/components/war/PrivacyStorageControls';
 import type { ReportData } from '../../src/components/war/types';
 import {
   SNAPSHOT_APP_ID,
@@ -509,4 +520,169 @@ test('auto-reconnect guards allow normal War Report routes when a key is saved a
     shouldAutoConnectWarLedger({ storedApiKey: 'SAVED_KEY_123456', hash: '', hasSharedMovie: true }),
     false,
   );
+});
+
+test('last-loaded war pointer helpers round-trip safely in sessionStorage without ever storing secrets and skip shared links', () => {
+  const store = new Map<string, string>();
+  const mockSessionStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+  };
+
+  assert.equal(loadLastLoadedWarPointer(mockSessionStorage), null);
+
+  // Ranked war cache pointer
+  assert.equal(
+    saveLastLoadedWarPointer({ kind: 'war-cache', factionId: 12345, warId: 54830 }, mockSessionStorage),
+    true,
+  );
+  const rawWarCache = store.get(LAST_WAR_STORAGE_KEY) ?? '';
+  assert.doesNotMatch(rawWarCache, /apiKey/i);
+  assert.deepEqual(loadLastLoadedWarPointer(mockSessionStorage), {
+    kind: 'war-cache',
+    factionId: 12345,
+    warId: 54830,
+  });
+
+  // Saved report pointer strips unknown/secret fields if tampered
+  assert.deepEqual(
+    parseLastLoadedWarPointer(
+      JSON.stringify({
+        kind: 'saved-report',
+        id: 'war:12345:44445',
+        factionId: 12345,
+        warId: 44445,
+        apiKey: 'SHOULD_NEVER_KEEP',
+      }),
+    ),
+    {
+      kind: 'saved-report',
+      id: 'war:12345:44445',
+      factionId: 12345,
+      warId: 44445,
+    },
+  );
+
+  // Invalid / malformed entries return null
+  assert.equal(parseLastLoadedWarPointer('not-json'), null);
+  assert.equal(parseLastLoadedWarPointer(JSON.stringify({ kind: 'saved-report', id: '   ' })), null);
+  assert.equal(parseLastLoadedWarPointer(JSON.stringify({ kind: 'war-cache', factionId: 0, warId: 10 })), null);
+
+  // Restore guard allows normal routes and blocks shared links or pre-loaded reports
+  const pointer = loadLastLoadedWarPointer(mockSessionStorage);
+  assert.equal(shouldRestoreLastLoadedWar({ pointer, hash: '' }), true);
+  assert.equal(shouldRestoreLastLoadedWar({ pointer, hash: '#attacks' }), true);
+  assert.equal(shouldRestoreLastLoadedWar({ pointer, hash: '#data=M3.XYZ' }), false);
+  assert.equal(shouldRestoreLastLoadedWar({ pointer, hash: '#movie=abc' }), false);
+  assert.equal(shouldRestoreLastLoadedWar({ pointer, hash: '', hasInitialReport: true }), false);
+
+  clearLastLoadedWarPointer(mockSessionStorage);
+  assert.equal(loadLastLoadedWarPointer(mockSessionStorage), null);
+});
+
+test('payout section keys stay deterministic and strictly isolate different wars and custom windows', () => {
+  const warA = buildPayoutSectionKey(91000, { warId: 54830, from: 1000, to: 2000 }, 1);
+  const warB = buildPayoutSectionKey(91000, { warId: 44445, from: 1000, to: 2000 }, 1);
+  assert.notEqual(warA, warB);
+  assert.equal(warA, '91000:54830:1');
+  assert.equal(warB, '91000:44445:1');
+
+  const customA = resolveWarPayoutKey({ warId: null, from: 1000, to: 2000 });
+  const customB = resolveWarPayoutKey({ warId: null, from: 3000, to: 4000 });
+  assert.notEqual(customA, customB);
+  assert.equal(customA, 'custom-1000-2000');
+});
+
+test('loaded war deduplicates header chrome, folds Change War / Connection into the top bar, uses non-sticky mobile tabs, and gives tabpanels top clearance', () => {
+  const snapshot = makeSampleSnapshot(2);
+  const html = renderToStaticMarkup(<WarLedgerApp initialSnapshot={snapshot} />);
+
+  // War title, War #, and SNAPSHOT stamp appear once in the compact banner (never repeated in the top folio bar)
+  assert.equal((html.match(/Noir Syndicate vs\. Velvet Ledger/g) ?? []).length, 1);
+  assert.equal((html.match(/War #44812/g) ?? []).length, 1);
+  assert.equal((html.match(/SNAPSHOT/g) ?? []).length, 1);
+
+  // Redundant Faction / Opponent box is not stacked under the h1 matchup headline
+  assert.doesNotMatch(html, /<dt[^>]*>Opponent<\/dt>/);
+
+  // Tab bar is non-sticky on mobile (<640px) and sticky on sm+
+  assert.match(html, /class="war-report-nav static! sm:sticky! sm:top-0! z-20"/);
+
+  // Active tabpanel includes top padding, scroll-margin clearance, and clean z-index layering
+  assert.match(
+    html,
+    /id="panel-overview"[^>]*class="[^"]*relative z-0 pt-5 sm:pt-6 scroll-mt-24 sm:scroll-mt-16/,
+  );
+});
+
+test('Overview Revives KPI surfaces outside revives when meta.totalOutsideRevives > 0', () => {
+  const snapshot = makeSampleSnapshot(2);
+  snapshot.report.meta.totalOutsideRevives = 5;
+  const html = renderToStaticMarkup(<WarLedgerApp initialSnapshot={snapshot} />);
+
+  assert.match(html, /Outside revives: 5/);
+  assert.equal(summarizeReportKpis(snapshot.report).outsideRevives, 5);
+});
+
+test('PrivacyStorageControls disables Remember API key toggle with plain-English note when no key is entered', () => {
+  const emptyHtml = renderToStaticMarkup(
+    <PrivacyStorageControls
+      storageOptedIn={false}
+      rememberApiKey={true}
+      apiKeyMode={null}
+      hasApiKey={false}
+      onToggleStorageOptIn={() => {}}
+      onToggleRememberApiKey={() => {}}
+      onForgetApiKey={() => {}}
+      onClearAllLocalData={() => {}}
+    />,
+  );
+
+  assert.match(
+    emptyHtml,
+    /Enter or connect an API key first to remember it on this device\./,
+  );
+  const disabledToggleMatch = emptyHtml.match(/<input[^>]*id="privacy-storage-remember-key"[^>]*>/);
+  assert.ok(disabledToggleMatch, 'Expected remember-key toggle input');
+  assert.match(disabledToggleMatch[0], /\bdisabled(?:=""|\s|>)/);
+  assert.doesNotMatch(disabledToggleMatch[0], /\bchecked(?:=""|\s|>)/);
+
+  const activeHtml = renderToStaticMarkup(
+    <PrivacyStorageControls
+      storageOptedIn={false}
+      rememberApiKey={true}
+      apiKeyMode="device"
+      hasApiKey={true}
+      onToggleStorageOptIn={() => {}}
+      onToggleRememberApiKey={() => {}}
+      onForgetApiKey={() => {}}
+      onClearAllLocalData={() => {}}
+    />,
+  );
+
+  assert.doesNotMatch(
+    activeHtml,
+    /Enter or connect an API key first to remember it on this device\./,
+  );
+  const enabledToggleMatch = activeHtml.match(/<input[^>]*id="privacy-storage-remember-key"[^>]*>/);
+  assert.ok(enabledToggleMatch, 'Expected remember-key toggle input when key exists');
+  assert.doesNotMatch(enabledToggleMatch[0], /\bdisabled(?:=""|\s|>)/);
+  assert.match(enabledToggleMatch[0], /\bchecked(?:=""|\s|>)/);
+});
+
+test('BaseLayout guards Cloudflare Web Analytics for production builds and skips localhost/loopback while keeping privacy disclosure', () => {
+  const layoutPath = resolve(process.cwd(), 'src/layouts/BaseLayout.astro');
+  const layout = readFileSync(layoutPath, 'utf8');
+
+  assert.match(layout, /!import\.meta\.env\.DEV/);
+  assert.match(layout, /host === 'localhost'/);
+  assert.match(layout, /host === '127\.0\.0\.1'/);
+  assert.match(layout, /host === '\[::1\]'/);
+  assert.match(layout, /https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js/);
+  assert.match(layout, /Privacy-first analytics:/);
 });
