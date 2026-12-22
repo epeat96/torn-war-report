@@ -1,5 +1,5 @@
 import { Icon } from '../ui/Icon';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import type { MemberAttackMetrics } from './types';
 import { DEFAULT_SCORING_CONFIG, type ScoringConfig } from '../../lib/warConfig';
 import { TableMobileSort, tableControlFocus } from '../../lib/table-accessibility-controls';
@@ -77,12 +77,24 @@ export default function AttacksTable({
     return new Set(ALL_COLUMNS.filter(c => c.defaultVisible).map(c => c.key));
   });
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-      setDetailsOpen(true);
+    const el = tableScrollRef.current;
+    if (!el) return;
+    const checkOverflow = () => {
+      setHasHorizontalOverflow(el.scrollWidth > el.clientWidth + 1);
+    };
+    checkOverflow();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(checkOverflow);
+      observer.observe(el);
+      return () => observer.disconnect();
     }
-  }, []);
+    window.addEventListener('resize', checkOverflow);
+    return () => window.removeEventListener('resize', checkOverflow);
+  }, [visibleCols, members.length]);
 
   const toggleColumn = (key: string) => {
     if (key === 'member') return;
@@ -148,7 +160,9 @@ export default function AttacksTable({
         onToggle={(e) => setDetailsOpen(e.currentTarget.open)}
         className="bg-base-100 border border-[var(--theme-separator)] mb-3"
       >
-        <summary className={`cursor-pointer text-sm p-3 min-h-11 ${tableControlFocus}`}>Choose columns</summary>
+        <summary className={`cursor-pointer text-sm p-3 min-h-11 font-medium ${tableControlFocus}`}>
+          Choose columns ({visibleCols.size} of {ALL_COLUMNS.length} shown)
+        </summary>
         <fieldset className="flex gap-2 text-xs flex-wrap p-3 pt-0">
           <legend className="sr-only">Visible columns</legend>
           {ALL_COLUMNS.map(col => (
@@ -179,7 +193,7 @@ export default function AttacksTable({
         {sortConfig
           ? `Sorted by ${ALL_COLUMNS.find(col => col.key === sortConfig.key)?.label}, ${sortConfig.direction === 'asc' ? 'ascending' : 'descending'}.`
           : 'Report order.'}
-        {' '}{members.length} members.
+        {' '}{members.length} {members.length === 1 ? 'member' : 'members'}.
       </p>
       <details className="mb-3 border border-[var(--theme-separator)] bg-base-100">
         <summary className={`cursor-pointer min-h-11 p-3 text-sm ${tableControlFocus}`}>How scores work</summary>
@@ -200,48 +214,74 @@ export default function AttacksTable({
         </div>
       </details>
 
+      {hasHorizontalOverflow && (
+        <p className="hidden md:block text-xs theme-text-muted mb-1.5">
+          Scroll sideways to see more columns. Member names stay pinned on the left.
+        </p>
+      )}
+
       {/* Desktop view */}
-      <div className="hidden md:block overflow-x-auto">
+      <div
+        ref={tableScrollRef}
+        tabIndex={hasHorizontalOverflow ? 0 : undefined}
+        className="hidden md:block overflow-x-auto"
+      >
         <table className="table table-sm table-zebra w-full">
           <caption className="sr-only">Member attacks and score. Activate a column button to sort.</caption>
           <thead>
             <tr>
-              {ALL_COLUMNS.filter(col => visibleCols.has(col.key)).map(col => (
-                <th
-                  key={col.key}
-                  scope="col"
-                  title={col.tooltip}
-                  aria-sort={sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : undefined}
-                  className={`text-sm font-semibold whitespace-nowrap ${col.key === 'member' ? 'text-left' : 'text-right'}`}
-                >
-                  <button
-                    type="button"
+              {ALL_COLUMNS.filter(col => visibleCols.has(col.key)).map(col => {
+                const isMember = col.key === 'member';
+                return (
+                  <th
+                    key={col.key}
+                    scope="col"
                     title={col.tooltip}
-                    onClick={() => requestSort(col.key)}
-                    aria-label={`${col.label}: sort ${sortConfig?.key === col.key && sortConfig.direction === 'asc' ? 'descending' : 'ascending'}`}
-                    className={`min-h-11 min-w-11 px-2 w-full cursor-pointer text-inherit normal-case tracking-normal ${col.key === 'member' ? 'text-left' : 'text-right'} ${tableControlFocus}`}
+                    aria-sort={sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : undefined}
+                    className={`px-1.5 py-1 text-xs font-semibold align-bottom ${
+                      isMember
+                        ? 'text-left whitespace-nowrap sticky left-0 z-20 bg-base-100 border-r border-[var(--theme-separator)]'
+                        : 'text-right whitespace-normal leading-tight'
+                    }`}
                   >
-                    {col.label}
-                    <span aria-hidden="true">{sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? ' ↑' : ' ↓') : ' ↕'}</span>
-                  </button>
-                </th>
-              ))}
+                    <button
+                      type="button"
+                      title={col.tooltip}
+                      onClick={() => requestSort(col.key)}
+                      aria-label={`${col.label}: sort ${sortConfig?.key === col.key && sortConfig.direction === 'asc' ? 'descending' : 'ascending'}`}
+                      className={`min-h-11 min-w-11 px-1.5 py-1 w-full cursor-pointer text-inherit normal-case tracking-normal leading-tight ${
+                        isMember ? 'text-left whitespace-nowrap' : 'text-right whitespace-normal'
+                      } ${tableControlFocus}`}
+                    >
+                      {col.label}
+                      <span aria-hidden="true" className="whitespace-nowrap">{sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? ' ↑' : ' ↓') : ' ↕'}</span>
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
-            {sortedMembers.map((m) => (
+            {sortedMembers.map((m, rowIndex) => (
                 <tr key={m.attackerId}>
                   {visibleCols.has('member') && (
-                    <th scope="row" className="text-left font-medium whitespace-nowrap">{m.member}</th>
+                    <th
+                      scope="row"
+                      className={`text-left font-medium whitespace-nowrap px-2.5 py-2 sticky left-0 z-10 border-r border-[var(--theme-separator)] ${
+                        rowIndex % 2 === 1 ? 'bg-base-200' : 'bg-base-100'
+                      }`}
+                    >
+                      {m.member}
+                    </th>
                   )}
                   {visibleCols.has('rank') && (
-                    <td className="text-right whitespace-nowrap">
+                    <td className="px-2 py-2 text-right whitespace-nowrap">
                       {m.rank}
                     </td>
                   )}
                   {visibleCols.has('warWins') && (
                     <td
-                      className="text-right whitespace-nowrap tabular-nums"
+                      className="px-2 py-2 text-right whitespace-nowrap tabular-nums"
                       title={m.warWins === undefined ? LEGACY_BREAKDOWN_TOOLTIP : `${m.warWins} winning war hits`}
                     >
                       {m.warWins ?? '—'}
@@ -249,7 +289,7 @@ export default function AttacksTable({
                   )}
                   {visibleCols.has('verifiedAssists') && (
                     <td
-                      className="text-right whitespace-nowrap tabular-nums"
+                      className="px-2 py-2 text-right whitespace-nowrap tabular-nums"
                       title={
                         m.verifiedAssists === undefined
                           ? LEGACY_BREAKDOWN_TOOLTIP
@@ -261,7 +301,7 @@ export default function AttacksTable({
                   )}
                   {visibleCols.has('unverifiedAssists') && (
                     <td
-                      className="text-right whitespace-nowrap tabular-nums"
+                      className="px-2 py-2 text-right whitespace-nowrap tabular-nums"
                       title={
                         m.unverifiedAssists === undefined
                           ? LEGACY_BREAKDOWN_TOOLTIP
@@ -273,18 +313,18 @@ export default function AttacksTable({
                   )}
                   {visibleCols.has('warLosses') && (
                     <td
-                      className="text-right whitespace-nowrap tabular-nums"
+                      className="px-2 py-2 text-right whitespace-nowrap tabular-nums"
                       title={m.warLosses === undefined ? LEGACY_BREAKDOWN_TOOLTIP : `${m.warLosses} non-winning outgoing war attempts`}
                     >
                       {m.warLosses ?? '—'}
                     </td>
                   )}
                   {visibleCols.has('inside') && (
-                    <td className="text-right whitespace-nowrap tabular-nums">{m.inside}</td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.inside}</td>
                   )}
                   {visibleCols.has('lostWarScore') && (
                     <td
-                      className="text-right whitespace-nowrap tabular-nums"
+                      className="px-2 py-2 text-right whitespace-nowrap tabular-nums"
                       title={m.lostWarAttacks === undefined ? 'Not recorded in this saved report; regenerate to see loss points' : `${m.lostWarAttacks} lost war attacks`}
                     >
                       {m.lostWarScore ?? '—'}
@@ -296,25 +336,25 @@ export default function AttacksTable({
                     </td>
                   )}
                   {visibleCols.has('validOutside') && (
-                    <td className="text-right whitespace-nowrap tabular-nums">{m.validOutside}</td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.validOutside}</td>
                   )}
                   {visibleCols.has('invalidOutside') && (
-                    <td className="text-right whitespace-nowrap tabular-nums">{m.invalidOutside}</td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.invalidOutside}</td>
                   )}
                   {visibleCols.has('defensiveHosps') && (
-                    <td className="text-right whitespace-nowrap tabular-nums">{m.defensiveHosps}</td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.defensiveHosps}</td>
                   )}
                   {visibleCols.has('defensiveRevives') && (
-                    <td className="text-right whitespace-nowrap tabular-nums">{m.defensiveRevives}</td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.defensiveRevives}</td>
                   )}
                   {visibleCols.has('offensiveRevives') && (
-                    <td className="text-right whitespace-nowrap tabular-nums">{m.offensiveRevives}</td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.offensiveRevives}</td>
                   )}
                   {visibleCols.has('validScore') && (
-                    <td className="text-right whitespace-nowrap tabular-nums">{m.validScore.toFixed(1)}</td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.validScore.toFixed(1)}</td>
                   )}
                   {visibleCols.has('losses') && (
-                    <td className="text-right whitespace-nowrap tabular-nums">
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
                       {m.losses === 0 ? '—' : <span className="text-error font-medium">{m.losses}</span>}
                     </td>
                   )}

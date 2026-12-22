@@ -68,11 +68,55 @@ test('attack table exposes War Wins, Verified Assists, Unverified Assists, and W
   assert.match(legacy, /title="Not recorded in this saved report; regenerate to see war breakdown"[^>]*>—/);
 });
 
-test('attack columns keep member identity available and disclosure named on desktop', () => {
+test('attack columns keep member identity available and disclosure collapsed by default with count summary', () => {
   const html = renderToStaticMarkup(React.createElement(AttacksTable, { members: [], onExportCsv() {} }));
+  assert.match(html, /<details class="[^"]*"><summary[^>]*>Choose columns \(12 of 15 shown\)<\/summary>/);
+  assert.doesNotMatch(html, /<details[^>]*\bopen(?:=""|(?:\s|>))[^>]*><summary[^>]*>Choose columns/);
   assert.match(html, /<input[^>]*disabled=""[^>]*checked=""/);
   assert.match(html, /Member \(always shown\)/);
   assert.match(html, /<fieldset[^>]*>[\s\S]*?<legend[^>]*>Visible columns<\/legend>/);
+});
+
+test('AttacksTable and RevivesTable use singular/plural member counts and sticky opaque Member columns', () => {
+  const oneAttackHtml = renderToStaticMarkup(React.createElement(AttacksTable, {
+    members: [member({ attackerId: 1, member: 'Kaladin' })],
+    onExportCsv() {},
+  }));
+  assert.match(oneAttackHtml, /Report order\.\s+1 member\./);
+  assert.doesNotMatch(oneAttackHtml, /\b1 members\./);
+
+  const twoAttacksHtml = renderToStaticMarkup(React.createElement(AttacksTable, {
+    members: [
+      member({ attackerId: 1, member: 'Kaladin' }),
+      member({ attackerId: 2, member: 'Adolin' }),
+    ],
+    onExportCsv() {},
+  }));
+  assert.match(twoAttacksHtml, /Report order\.\s+2 members\./);
+  assert.match(twoAttacksHtml, /<th[^>]*scope="col"[^>]*class="[^"]*sticky left-0 z-20 bg-base-100[^"]*"[^>]*>[\s\S]*?Member/);
+  assert.match(twoAttacksHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-100[^"]*"[^>]*>Kaladin<\/th>/);
+  assert.match(twoAttacksHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-200[^"]*"[^>]*>Adolin<\/th>/);
+
+  const oneReviveHtml = renderToStaticMarkup(React.createElement(RevivesTable, {
+    members: [
+      { reviverId: 1, member: 'Lirin', total: 4, successful: 3, offensive: 1, defensive: 2, failed: 1, avgChancePct: 75.0 },
+    ],
+    onExportCsv() {},
+  }));
+  assert.match(oneReviveHtml, /Report order\.\s+1 member\./);
+  assert.doesNotMatch(oneReviveHtml, /\b1 members\./);
+
+  const twoRevivesHtml = renderToStaticMarkup(React.createElement(RevivesTable, {
+    members: [
+      { reviverId: 1, member: 'Lirin', total: 4, successful: 3, offensive: 1, defensive: 2, failed: 1, avgChancePct: 75.0 },
+      { reviverId: 2, member: 'Renarin', total: 2, successful: 2, offensive: 0, defensive: 2, failed: 0, avgChancePct: 95.0 },
+    ],
+    onExportCsv() {},
+  }));
+  assert.match(twoRevivesHtml, /Report order\.\s+2 members\./);
+  assert.match(twoRevivesHtml, /<th[^>]*scope="col"[^>]*class="[^"]*sticky left-0 z-20 bg-base-300[^"]*"[^>]*>[\s\S]*?Member/);
+  assert.match(twoRevivesHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-300[^"]*"[^>]*>Lirin<\/th>/);
+  assert.match(twoRevivesHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-200[^"]*"[^>]*>Renarin<\/th>/);
 });
 
 test('ScoringRulesPanel renders editable score weights without share tiers or role floors', () => {

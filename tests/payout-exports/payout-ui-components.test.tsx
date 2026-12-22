@@ -119,6 +119,38 @@ test('PayoutAllocationBar renders Performance, Bonuses, Penalties, capped penalt
   assert.ok(html.includes('capped -$1,000,000'));
 });
 
+test('PayoutAllocationBar keeps 10-figure legend amounts and labels non-breaking and untruncated', () => {
+  const config = createDefaultPayoutConfig({
+    grossBudget: 1_000_000_000,
+    expenses: 200_000_000,
+    individualAdjustments: {
+      101: { bonus: 1_000_000 },
+    },
+  });
+  const result = calculatePayouts(sampleMembers, config);
+
+  const html = renderToStaticMarkup(
+    createElement(PayoutAllocationBar, {
+      allocationBar: result.allocationBar,
+      budget: result.budget,
+      paidCount: 0,
+      payableCount: 3,
+    }),
+  );
+
+  // Uses responsive flex-wrap legend rather than cramped 5-column grid or truncated labels
+  assert.ok(html.includes('flex flex-wrap items-center'));
+  assert.equal(html.includes('sm:grid-cols-5'), false);
+  assert.equal(html.includes('theme-text-muted truncate'), false);
+
+  // Dollar amounts and percentages stay non-breaking with tabular numerals
+  assert.match(html, /class="[^"]*ledger-num tabular-nums whitespace-nowrap[^"]*">\$799,000,000<\/strong>/);
+  assert.match(html, /class="[^"]*ledger-num tabular-nums whitespace-nowrap[^"]*">\(99\.9%\)<\/span>/);
+  assert.match(html, /class="[^"]*ledger-num tabular-nums whitespace-nowrap[^"]*">\+\$1,000,000<\/strong>/);
+  assert.match(html, /class="[^"]*ledger-num tabular-nums whitespace-nowrap[^"]*">\$800,000,000<\/strong>/);
+  assert.match(html, /class="[^"]*ledger-num tabular-nums whitespace-nowrap[^"]*">\/ \$800,000,000<\/span>/);
+});
+
 test('PayoutRulesEditor renders decimal rule summary without floating-point noise and shows preset dirty badge', () => {
   const preset = createPreset('RW Standard', createDefaultPayoutConfig({ grossBudget: 10_000_000 }), {
     id: 'preset-std',

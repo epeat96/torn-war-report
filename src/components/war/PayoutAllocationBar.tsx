@@ -87,11 +87,11 @@ export function PayoutAllocationBar({
         <div className="flex flex-wrap items-center gap-2">
           <span className="news-byline font-bold">Budget Allocation</span>
           <span className={`badge badge-sm font-semibold ${statusMeta.badgeClass}`}>
-            {statusMeta.label}
+            <span className="whitespace-nowrap">{statusMeta.label}</span>
           </span>
           {typeof paidCount === 'number' && typeof payableCount === 'number' && (
-            <span className="badge badge-outline badge-sm ledger-num">
-              Paid: {paidCount} / {payableCount}
+            <span className="badge badge-outline badge-sm ledger-num tabular-nums">
+              <span className="whitespace-nowrap">Paid: {paidCount} / {payableCount}</span>
             </span>
           )}
         </div>
@@ -177,52 +177,74 @@ export function PayoutAllocationBar({
       </div>
 
       {/* Numeric Legend */}
-      <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="inline-block w-2.5 h-2.5 rounded-xs bg-primary shrink-0" aria-hidden="true" />
-          <span className="theme-text-muted truncate">Performance:</span>
-          <strong className="ledger-num">{formatDollarAmount(allocationBar.performanceCash)}</strong>
-          <span className="theme-text-muted ledger-num">({formatCleanDecimal(allocationBar.performancePct, 1)}%)</span>
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+        <div className="inline-flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-primary shrink-0" aria-hidden="true" />
+            <span className="theme-text-muted">Performance:</span>
+          </span>
+          <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+            <strong className="ledger-num tabular-nums whitespace-nowrap">
+              {formatDollarAmount(allocationBar.performanceCash)}
+            </strong>
+            <span className="theme-text-muted ledger-num tabular-nums whitespace-nowrap">
+              ({formatCleanDecimal(allocationBar.performancePct, 1)}%)
+            </span>
+          </span>
         </div>
 
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="inline-block w-2.5 h-2.5 rounded-xs bg-success shrink-0" aria-hidden="true" />
-          <span className="theme-text-muted truncate">Bonuses:</span>
-          <strong className="ledger-num">+{formatDollarAmount(allocationBar.bonusCash)}</strong>
+        <div className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+          <span className="inline-block w-2.5 h-2.5 rounded-xs bg-success shrink-0 self-center" aria-hidden="true" />
+          <span className="theme-text-muted">Bonuses:</span>
+          <strong className="ledger-num tabular-nums whitespace-nowrap">
+            +{formatDollarAmount(allocationBar.bonusCash)}
+          </strong>
         </div>
 
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="inline-block w-2.5 h-2.5 rounded-xs bg-warning shrink-0" aria-hidden="true" />
-          <span className="theme-text-muted truncate">Penalties:</span>
-          <strong className="ledger-num">-{formatDollarAmount(allocationBar.penaltyCash)}</strong>
+        <div className="inline-flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
+          <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+            <span className="inline-block w-2.5 h-2.5 rounded-xs bg-warning shrink-0 self-center" aria-hidden="true" />
+            <span className="theme-text-muted">Penalties:</span>
+            <strong className="ledger-num tabular-nums whitespace-nowrap">
+              -{formatDollarAmount(allocationBar.penaltyCash)}
+            </strong>
+          </span>
           {budget.totalPenaltyCappedCash > 0 && (
             <span
-              className="badge badge-warning badge-xs ledger-num"
+              className="badge badge-warning badge-xs ledger-num tabular-nums"
               title={`${formatDollarAmount(budget.totalPenaltyCappedCash)} waived by penalty cap or $0 floor`}
             >
-              capped -{formatDollarAmount(budget.totalPenaltyCappedCash)}
+              <span className="whitespace-nowrap">
+                capped -{formatDollarAmount(budget.totalPenaltyCappedCash)}
+              </span>
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="theme-text-muted truncate">Allocated:</span>
-          <strong className="ledger-num">{formatDollarAmount(allocationBar.allocatedCash)}</strong>
-          <span className="theme-text-muted ledger-num">/ {formatDollarAmount(budget.netCash)}</span>
+        <div className="inline-flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+          <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+            <span className="theme-text-muted">Allocated:</span>
+            <strong className="ledger-num tabular-nums whitespace-nowrap">
+              {formatDollarAmount(allocationBar.allocatedCash)}
+            </strong>
+          </span>
+          <span className="theme-text-muted ledger-num tabular-nums whitespace-nowrap">
+            / {formatDollarAmount(budget.netCash)}
+          </span>
         </div>
 
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
           <span
-            className={`inline-block w-2.5 h-2.5 rounded-xs shrink-0 ${
+            className={`inline-block w-2.5 h-2.5 rounded-xs shrink-0 self-center ${
               allocationBar.overBudgetCash > 0 ? 'bg-error' : 'bg-base-300 border border-[var(--theme-border)]'
             }`}
             aria-hidden="true"
           />
-          <span className="theme-text-muted truncate">
+          <span className="theme-text-muted">
             {allocationBar.overBudgetCash > 0 ? 'Over:' : 'Remaining:'}
           </span>
           <strong
-            className={`ledger-num ${
+            className={`ledger-num tabular-nums whitespace-nowrap ${
               allocationBar.overBudgetCash > 0 ? 'text-error' : 'text-base-content'
             }`}
           >
