@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { unzipSync, strFromU8 } from 'fflate';
 import {
   ArmoryHistoryReconciliationSection,
+  fuzzyMatchArmoryItems,
   type ArmoryHistorySyncState,
 } from '../../src/components/armory/ArmoryHistoryReconciliationSection';
 import {
@@ -264,7 +265,7 @@ test('partial history shows Resume Historical Load, upfront gentle-pace note, an
   assert.match(html, /~45 requests per minute/);
   assert.match(html, /saves after every page/i);
   assert.match(html, /Partial history/);
-  assert.match(html, /UTC/);
+  assert.match(html, /TCT/);
   assert.doesNotMatch(html, FORBIDDEN_JARGON_RE);
 });
 
@@ -491,4 +492,51 @@ test('buildArmoryWorkbookSheets and generateArmoryWorkbookArrayBuffer append Rec
     URL.createObjectURL = origCreateObjectURL;
     URL.revokeObjectURL = origRevokeObjectURL;
   }
+});
+
+test('fuzzyMatchArmoryItems ranks exact, prefix, multi-token, acronym, and subsequence matches cleanly', () => {
+  const options = [
+    { key: 'all', label: 'All Items' },
+    { key: 'blood bag : a+', label: 'Blood Bag : A+' },
+    { key: 'blood bag : o+', label: 'Blood Bag : O+' },
+    { key: 'first aid kit', label: 'First Aid Kit' },
+    { key: 'medium arms cache', label: 'Medium Arms Cache' },
+    { key: 'xanax', label: 'Xanax' },
+  ];
+
+  assert.equal(fuzzyMatchArmoryItems(options, '').length, options.length);
+  assert.equal(fuzzyMatchArmoryItems(options, 'xan')[0]?.key, 'xanax');
+  assert.equal(fuzzyMatchArmoryItems(options, 'xnx')[0]?.key, 'xanax');
+  assert.equal(fuzzyMatchArmoryItems(options, 'fak')[0]?.key, 'first aid kit');
+  assert.equal(fuzzyMatchArmoryItems(options, 'bb o+')[0]?.key, 'blood bag : o+');
+  assert.equal(fuzzyMatchArmoryItems(options, 'med arm')[0]?.key, 'medium arms cache');
+  assert.deepEqual(fuzzyMatchArmoryItems(options, 'zzzznotfound'), []);
+});
+
+test('reconciliation rows render clickable item buttons and fuzzy combobox for member resource activity', () => {
+  const snapshot = makeSampleSnapshot();
+  const events = makeSampleEvents();
+  const meta = makeMeta({ fullHistoryComplete: true });
+  const report = buildArmoryReconciliation(events, snapshot, meta);
+
+  const html = renderToStaticMarkup(
+    <ArmoryHistoryReconciliationSection
+      storageOptedIn={true}
+      onEnableBrowserSaving={() => {}}
+      meta={meta}
+      events={events}
+      reconciliation={report}
+      syncState={IDLE_SYNC_STATE}
+      onStartOrResumeBackfill={() => {}}
+      onPauseBackfill={() => {}}
+      onStopBackfill={() => {}}
+      onCheckNewEntries={() => {}}
+    />,
+  );
+
+  assert.match(html, /title="View member activity for Xanax"/);
+  assert.match(html, /role="combobox"/);
+  assert.match(html, /Item \(type to search\)/);
+  assert.match(html, /Date Range \(TCT\)/);
+  assert.doesNotMatch(html, FORBIDDEN_JARGON_RE);
 });

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Icon } from '../ui/Icon';
 import { ARMORY_CATEGORY_LABELS, type ArmoryCategory } from '../../lib/armory';
 import type { ArmoryLedgerEvent } from '../../lib/armory-news-parser';
@@ -67,11 +67,121 @@ const MEMBER_TIMEFRAME_OPTIONS: readonly { value: MemberTimeframeOption; label: 
   { value: 'custom', label: 'Custom dates' },
 ];
 
+export interface ArmoryItemFilterOption {
+  key: string;
+  label: string;
+}
+
+/**
+ * Fuzzy-matches armory item options against a user query.
+ * Ranks exact, prefix, substring, multi-token, word-initial acronym (e.g. "fak" -> "First Aid Kit",
+ * "bb o+" -> "Blood Bag : O+"), and ordered character subsequence matches highest-first.
+ */
+export function scoreFuzzyArmoryMatch(query: string, label: string): number {
+  const normalizedQuery = query.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!normalizedQuery) return 1;
+
+  const normalizedLabel = label.trim().toLowerCase();
+  if (normalizedLabel === normalizedQuery) return 1000;
+  if (normalizedLabel.startsWith(normalizedQuery)) return 850 - (normalizedLabel.length - normalizedQuery.length) * 0.1;
+
+  const words = normalizedLabel.split(/[\s:/_-]+/).filter(Boolean);
+  if (words.some(w => w.startsWith(normalizedQuery))) return 760;
+
+  const subIdx = normalizedLabel.indexOf(normalizedQuery);
+  if (subIdx !== -1) return 700 - subIdx * 0.5;
+
+  // Multi-token fuzzy match (e.g. "bb o+" -> "Blood Bag : O+", "med arm" -> "Medium Arms Cache")
+  const tokens = normalizedQuery.split(' ').filter(Boolean);
+  if (tokens.length > 1) {
+    let allTokensMatched = true;
+    let tokenScore = 620;
+    for (const token of tokens) {
+      if (normalizedLabel.includes(token)) {
+        tokenScore += 15;
+      } else {
+        // Check word-initial acronym for this token (e.g. "bb" -> "Blood Bag")
+        const acronym = words.map(w => w[0]).join('');
+        if (acronym.includes(token)) {
+          tokenScore += 8;
+        } else {
+          // Ordered subsequence check against label
+          let qi = 0;
+          for (let li = 0; li < normalizedLabel.length && qi < token.length; li++) {
+            if (normalizedLabel[li] === token[qi]) qi++;
+          }
+          if (qi === token.length) {
+            tokenScore += 2;
+          } else {
+            allTokensMatched = false;
+            break;
+          }
+        }
+      }
+    }
+    if (allTokensMatched) return tokenScore;
+  }
+
+  // Acronym match (e.g. "fak" -> "First Aid Kit")
+  const acronym = words.map(w => w[0]).join('');
+  if (acronym.startsWith(normalizedQuery)) return 540;
+  if (acronym.includes(normalizedQuery)) return 500;
+
+  // Ordered character subsequence match
+  const compactQuery = normalizedQuery.replace(/\s+/g, '');
+  let qi = 0;
+  let score = 200;
+  let consecutive = 0;
+  let lastMatchIdx = -1;
+  for (let li = 0; li < normalizedLabel.length && qi < compactQuery.length; li++) {
+    if (normalizedLabel[li] === compactQuery[qi]) {
+      const isWordStart = li === 0 || /[\s:/_-]/.test(normalizedLabel[li - 1]);
+      if (isWordStart) score += 20;
+      if (lastMatchIdx === li - 1) {
+        consecutive += 1;
+        score += 12 * consecutive;
+      } else {
+        consecutive = 0;
+      }
+      lastMatchIdx = li;
+      qi++;
+    }
+  }
+
+  if (qi === compactQuery.length) {
+    return Math.max(1, score - (normalizedLabel.length - compactQuery.length) * 0.25);
+  }
+
+  return 0;
+}
+
+export function fuzzyMatchArmoryItems(
+  options: readonly ArmoryItemFilterOption[],
+  query: string,
+): ArmoryItemFilterOption[] {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return [...options];
+  }
+  const scored: Array<{ option: ArmoryItemFilterOption; score: number }> = [];
+  for (const option of options) {
+    const score = scoreFuzzyArmoryMatch(trimmed, option.label);
+    if (score > 0) {
+      scored.push({ option, score });
+    }
+  }
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.option.label.localeCompare(b.option.label, undefined, { sensitivity: 'base' });
+  });
+  return scored.map(entry => entry.option);
+}
+
 function formatUtcTimestamp(unixSeconds: number | null): string {
   if (unixSeconds === null || !Number.isFinite(unixSeconds)) return '—';
   const date = new Date(unixSeconds * 1000);
   if (Number.isNaN(date.getTime())) return '—';
-  return `${date.toISOString().replace('T', ' ').slice(0, 16)} UTC`;
+  return `${date.toISOString().replace('T', ' ').slice(0, 16)} TCT`;
 }
 
 function formatSignedInteger(value: number): string {
@@ -170,9 +280,14 @@ export function ArmoryHistoryReconciliationSection({
   const categoryFilterId = `${idPrefix}-category-filter`;
   const sortSelectId = `${idPrefix}-sort-select`;
   const memberItemSelectId = `${idPrefix}-member-item`;
+  const memberItemListboxId = `${idPrefix}-member-item-listbox`;
   const memberTimeframeId = `${idPrefix}-member-timeframe`;
   const customFromId = `${idPrefix}-custom-from`;
   const customToId = `${idPrefix}-custom-to`;
+
+  const memberActivitySectionRef = useRef<HTMLElement | null>(null);
+  const itemComboboxRef = useRef<HTMLDivElement | null>(null);
+  const itemComboboxInputRef = useRef<HTMLInputElement | null>(null);
 
   // ── Per-Item Reconciliation Controls ──
   const [itemSearch, setItemSearch] = useState('');
@@ -181,6 +296,9 @@ export function ArmoryHistoryReconciliationSection({
 
   // ── By-Member Activity Controls ──
   const [selectedMemberItemKey, setSelectedMemberItemKey] = useState<string>('all');
+  const [itemComboOpen, setItemComboOpen] = useState(false);
+  const [itemComboQuery, setItemComboQuery] = useState('');
+  const [itemComboActiveIndex, setItemComboActiveIndex] = useState(0);
   const [memberTimeframe, setMemberTimeframe] = useState<MemberTimeframeOption>('all');
   const [customFromDate, setCustomFromDate] = useState('');
   const [customToDate, setCustomToDate] = useState('');
@@ -260,6 +378,45 @@ export function ArmoryHistoryReconciliationSection({
       .map(([key, label]) => ({ key, label }))
       .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
   }, [reconciliation.items]);
+
+  const allMemberItemOptions = useMemo<ArmoryItemFilterOption[]>(
+    () => [{ key: 'all', label: 'All Items' }, ...trackedItemOptions],
+    [trackedItemOptions],
+  );
+
+  const selectedMemberItemLabel = useMemo(() => {
+    const found = allMemberItemOptions.find(opt => opt.key === selectedMemberItemKey);
+    return found ? found.label : 'All Items';
+  }, [allMemberItemOptions, selectedMemberItemKey]);
+
+  const fuzzyItemMatches = useMemo(
+    () => fuzzyMatchArmoryItems(allMemberItemOptions, itemComboQuery),
+    [allMemberItemOptions, itemComboQuery],
+  );
+
+  useEffect(() => {
+    if (!itemComboOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (itemComboboxRef.current && !itemComboboxRef.current.contains(event.target as Node)) {
+        setItemComboOpen(false);
+        setItemComboQuery('');
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [itemComboOpen]);
+
+  const selectMemberItem = (key: string) => {
+    setSelectedMemberItemKey(key);
+    setItemComboOpen(false);
+    setItemComboQuery('');
+    setItemComboActiveIndex(0);
+  };
+
+  const handleInspectItemActivity = (itemKey: string) => {
+    selectMemberItem(itemKey);
+    memberActivitySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const memberActivityRows = useMemo(() => {
     let fromTs: number | null = null;
@@ -396,7 +553,7 @@ export function ArmoryHistoryReconciliationSection({
               </div>
 
               <div className="min-w-0 p-3.5 sm:p-4 border-b sm:border-b-0 sm:border-r border-[var(--theme-separator)] space-y-1">
-                <dt className="news-byline">Date Range (UTC)</dt>
+                <dt className="news-byline">Date Range (TCT)</dt>
                 <dd className="text-sm font-semibold text-base-content ledger-num break-words pt-1">
                   {oldestSyncedTs !== null && newestSyncedTs !== null
                     ? `${formatUtcTimestamp(oldestSyncedTs)} → ${formatUtcTimestamp(newestSyncedTs)}`
@@ -756,7 +913,11 @@ export function ArmoryHistoryReconciliationSection({
                     </thead>
                     <tbody>
                       {filteredReconciliationRows.map(row => (
-                        <ReconciliationDesktopRow key={row.itemKey} row={row} />
+                        <ReconciliationDesktopRow
+                          key={row.itemKey}
+                          row={row}
+                          onSelectItem={handleInspectItemActivity}
+                        />
                       ))}
                     </tbody>
                   </table>
@@ -771,9 +932,14 @@ export function ArmoryHistoryReconciliationSection({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-semibold text-base-content break-words">
+                          <button
+                            type="button"
+                            onClick={() => handleInspectItemActivity(row.itemKey)}
+                            title={`View member activity for ${row.itemName}`}
+                            className={`text-left font-semibold text-base-content break-words underline decoration-dotted underline-offset-4 hover:text-primary hover:decoration-solid transition-colors cursor-pointer ${tableControlFocus}`}
+                          >
                             {row.itemName}
-                          </p>
+                          </button>
                           <p className="text-xs theme-text-muted">
                             {formatCategoryLabel(row.category)}
                           </p>
@@ -865,7 +1031,11 @@ export function ArmoryHistoryReconciliationSection({
           </section>
 
           {/* ── (d) By-Member Resource Activity View ── */}
-          <section aria-labelledby={`${idPrefix}-member-activity-heading`} className="space-y-4">
+          <section
+            ref={memberActivitySectionRef}
+            aria-labelledby={`${idPrefix}-member-activity-heading`}
+            className="space-y-4 scroll-mt-6"
+          >
             <div className="space-y-1">
               <h3
                 id={`${idPrefix}-member-activity-heading`}
@@ -875,7 +1045,7 @@ export function ArmoryHistoryReconciliationSection({
               </h3>
               <p className="text-xs sm:text-sm theme-text-muted">
                 See who used, took, deposited, or borrowed faction armory items over any saved
-                timeframe.
+                timeframe. Click any item in the table above or search below.
               </p>
             </div>
 
@@ -885,7 +1055,7 @@ export function ArmoryHistoryReconciliationSection({
                 <button
                   type="button"
                   aria-pressed={selectedMemberItemKey === 'all'}
-                  onClick={() => setSelectedMemberItemKey('all')}
+                  onClick={() => selectMemberItem('all')}
                   className={`btn btn-sm min-h-11 ${
                     selectedMemberItemKey === 'all' ? 'btn-primary' : 'btn-outline'
                   } ${tableControlFocus}`}
@@ -895,7 +1065,7 @@ export function ArmoryHistoryReconciliationSection({
                 <button
                   type="button"
                   aria-pressed={selectedMemberItemKey === 'xanax'}
-                  onClick={() => setSelectedMemberItemKey('xanax')}
+                  onClick={() => selectMemberItem('xanax')}
                   className={`btn btn-sm min-h-11 ${
                     selectedMemberItemKey === 'xanax' ? 'btn-primary' : 'btn-outline'
                   } ${tableControlFocus}`}
@@ -904,28 +1074,158 @@ export function ArmoryHistoryReconciliationSection({
                 </button>
               </div>
 
-              {/* Item Dropdown & Timeframe Selector */}
+              {/* Fuzzy-Searchable Item Combobox & Timeframe Selector */}
               <div className="flex flex-wrap items-end gap-3">
-                <div className="min-w-[13rem] flex-1 space-y-1">
+                <div ref={itemComboboxRef} className="relative min-w-[14rem] flex-1 space-y-1">
                   <label
                     htmlFor={memberItemSelectId}
                     className="block text-xs font-semibold uppercase tracking-wider theme-text-muted"
                   >
-                    Item
+                    Item (type to search)
                   </label>
-                  <select
-                    id={memberItemSelectId}
-                    value={selectedMemberItemKey}
-                    onChange={event => setSelectedMemberItemKey(event.target.value)}
-                    className={`select select-bordered w-full min-h-11 bg-[var(--theme-input-bg)] ${tableControlFocus}`}
-                  >
-                    <option value="all">All Items</option>
-                    {trackedItemOptions.map(item => (
-                      <option key={item.key} value={item.key}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative flex items-center">
+                    <input
+                      ref={itemComboboxInputRef}
+                      id={memberItemSelectId}
+                      type="text"
+                      role="combobox"
+                      aria-expanded={itemComboOpen}
+                      aria-controls={memberItemListboxId}
+                      aria-autocomplete="list"
+                      aria-activedescendant={
+                        itemComboOpen && fuzzyItemMatches[itemComboActiveIndex]
+                          ? `${memberItemListboxId}-opt-${itemComboActiveIndex}`
+                          : undefined
+                      }
+                      value={itemComboOpen ? itemComboQuery : selectedMemberItemLabel}
+                      placeholder={`Filter items (current: ${selectedMemberItemLabel})…`}
+                      onFocus={() => {
+                        setItemComboOpen(true);
+                        setItemComboQuery('');
+                        setItemComboActiveIndex(0);
+                      }}
+                      onClick={() => {
+                        if (!itemComboOpen) {
+                          setItemComboOpen(true);
+                          setItemComboQuery('');
+                          setItemComboActiveIndex(0);
+                        }
+                      }}
+                      onChange={event => {
+                        setItemComboOpen(true);
+                        setItemComboQuery(event.target.value);
+                        setItemComboActiveIndex(0);
+                      }}
+                      onKeyDown={event => {
+                        if (event.key === 'ArrowDown') {
+                          event.preventDefault();
+                          if (!itemComboOpen) {
+                            setItemComboOpen(true);
+                            setItemComboActiveIndex(0);
+                          } else if (fuzzyItemMatches.length > 0) {
+                            setItemComboActiveIndex(prev => (prev + 1) % fuzzyItemMatches.length);
+                          }
+                        } else if (event.key === 'ArrowUp') {
+                          event.preventDefault();
+                          if (!itemComboOpen) {
+                            setItemComboOpen(true);
+                            setItemComboActiveIndex(Math.max(0, fuzzyItemMatches.length - 1));
+                          } else if (fuzzyItemMatches.length > 0) {
+                            setItemComboActiveIndex(
+                              prev => (prev - 1 + fuzzyItemMatches.length) % fuzzyItemMatches.length,
+                            );
+                          }
+                        } else if (event.key === 'Enter' && itemComboOpen) {
+                          event.preventDefault();
+                          const chosen = fuzzyItemMatches[itemComboActiveIndex] ?? fuzzyItemMatches[0];
+                          if (chosen) {
+                            selectMemberItem(chosen.key);
+                          }
+                        } else if (event.key === 'Escape') {
+                          setItemComboOpen(false);
+                          setItemComboQuery('');
+                          itemComboboxInputRef.current?.blur();
+                        }
+                      }}
+                      className={`input input-bordered w-full min-h-11 pr-16 bg-[var(--theme-input-bg)] ${tableControlFocus}`}
+                    />
+                    {(selectedMemberItemKey !== 'all' || itemComboQuery.length > 0) && (
+                      <button
+                        type="button"
+                        aria-label="Reset item filter to All Items"
+                        onClick={() => selectMemberItem('all')}
+                        className="absolute right-8 px-1.5 py-1 text-xs theme-text-muted hover:text-base-content cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-label={itemComboOpen ? 'Close item list' : 'Open item list'}
+                      onClick={() => {
+                        if (itemComboOpen) {
+                          setItemComboOpen(false);
+                          setItemComboQuery('');
+                        } else {
+                          setItemComboOpen(true);
+                          setItemComboQuery('');
+                          setItemComboActiveIndex(0);
+                          itemComboboxInputRef.current?.focus();
+                        }
+                      }}
+                      className="absolute right-2 px-1 py-1 text-xs theme-text-muted hover:text-base-content cursor-pointer"
+                    >
+                      ▾
+                    </button>
+                  </div>
+
+                  {itemComboOpen && (
+                    <ul
+                      id={memberItemListboxId}
+                      role="listbox"
+                      aria-label="Filter member activity by item"
+                      className="absolute left-0 right-0 z-30 mt-1 max-h-64 overflow-y-auto border border-[var(--theme-border)] bg-[var(--theme-surface-panel)] shadow-lg divide-y divide-[var(--theme-separator)]"
+                    >
+                      {fuzzyItemMatches.length === 0 ? (
+                        <li className="px-3 py-2.5 text-xs theme-text-muted">
+                          No matching items for &ldquo;{itemComboQuery}&rdquo;
+                        </li>
+                      ) : (
+                        fuzzyItemMatches.map((item, idx) => {
+                          const isSelected = item.key === selectedMemberItemKey;
+                          const isActive = idx === itemComboActiveIndex;
+                          return (
+                            <li
+                              key={item.key}
+                              id={`${memberItemListboxId}-opt-${idx}`}
+                              role="option"
+                              aria-selected={isSelected}
+                              onMouseDown={event => {
+                                event.preventDefault();
+                                selectMemberItem(item.key);
+                              }}
+                              onMouseEnter={() => setItemComboActiveIndex(idx)}
+                              className={`cursor-pointer px-3 py-2 text-sm flex items-center justify-between gap-2 ${
+                                isActive
+                                  ? 'bg-[var(--color-primary)] text-[var(--color-primary-content)] font-semibold'
+                                  : isSelected
+                                    ? 'bg-[var(--theme-surface-raised)] text-base-content font-semibold'
+                                    : 'text-base-content hover:bg-[var(--theme-surface-raised)]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              {isSelected && (
+                                <span className="text-[11px] uppercase tracking-wider shrink-0">
+                                  Selected
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })
+                      )}
+                    </ul>
+                  )}
                 </div>
 
                 <div className="min-w-[11rem] space-y-1">
@@ -958,7 +1258,7 @@ export function ArmoryHistoryReconciliationSection({
                         htmlFor={customFromId}
                         className="block text-xs font-semibold uppercase tracking-wider theme-text-muted"
                       >
-                        From date (UTC)
+                        From date (TCT)
                       </label>
                       <input
                         id={customFromId}
@@ -973,7 +1273,7 @@ export function ArmoryHistoryReconciliationSection({
                         htmlFor={customToId}
                         className="block text-xs font-semibold uppercase tracking-wider theme-text-muted"
                       >
-                        To date (UTC)
+                        To date (TCT)
                       </label>
                       <input
                         id={customToId}
@@ -1204,7 +1504,13 @@ export function ArmoryHistoryReconciliationSection({
   );
 }
 
-function ReconciliationDesktopRow({ row }: { row: ArmoryReconciliationRow }) {
+function ReconciliationDesktopRow({
+  row,
+  onSelectItem,
+}: {
+  row: ArmoryReconciliationRow;
+  onSelectItem: (itemKey: string) => void;
+}) {
   return (
     <tr className="group hover:bg-[var(--theme-surface-raised)]">
       <th
@@ -1212,7 +1518,16 @@ function ReconciliationDesktopRow({ row }: { row: ArmoryReconciliationRow }) {
         className="sticky left-0 z-10 min-w-[12.5rem] [overflow-wrap:break-word] bg-[var(--theme-surface-panel)] group-hover:bg-[var(--theme-surface-raised)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)] text-left font-medium text-base-content"
       >
         <div className="space-y-0.5">
-          <div>{row.itemName}</div>
+          <div>
+            <button
+              type="button"
+              onClick={() => onSelectItem(row.itemKey)}
+              title={`View member activity for ${row.itemName}`}
+              className={`text-left font-medium text-base-content underline decoration-dotted underline-offset-4 hover:text-primary hover:decoration-solid transition-colors cursor-pointer ${tableControlFocus}`}
+            >
+              {row.itemName}
+            </button>
+          </div>
           <div className="text-xs font-normal theme-text-muted">
             {formatCategoryLabel(row.category)}
           </div>
