@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type SyntheticEvent,
 } from 'react';
 import { Icon } from '../ui/Icon';
@@ -39,8 +40,14 @@ import {
   exportArmoryWorkbook,
   triggerWorkbookDownload,
 } from '../../lib/excel-armory-export';
+import {
+  createArmoryBackupBlob,
+  parseArmoryBackup,
+  triggerArmoryBackupDownload,
+} from '../../lib/armory-backup';
 import type { ArmoryLedgerEvent } from '../../lib/armory-news-parser';
 import { buildArmoryReconciliation } from '../../lib/armory-reconciliation';
+import { createSampleArmoryDemo } from '../../lib/sample-demo-data';
 import {
   createLocalDb,
   STORAGE_CONSENT_KEY,
@@ -75,6 +82,12 @@ export interface ArmoryManagerAppProps {
   baseUrl?: string;
   /** Optional pre-loaded armory snapshot (useful for SSR tests or offline hydration). */
   initialSnapshot?: ArmorySnapshot | null;
+  /** Optional pre-loaded armory history events (useful for SSR tests). */
+  initialLedgerEvents?: ArmoryLedgerEvent[];
+  /** Optional pre-loaded armory history metadata (useful for SSR tests). */
+  initialLedgerMeta?: ArmoryLedgerMeta | null;
+  /** Optional pre-loaded sample armory demo mode (useful for SSR tests). */
+  initialSampleDemo?: boolean;
   /** Optional pre-loaded Torn user session. */
   initialSession?: TornUserSession | null;
   /** Optional initial expanded state for the API key setup panel (defaults to expanded only when no snapshot is loaded). */
@@ -149,6 +162,9 @@ function isAbortError(err: unknown): boolean {
 export function ArmoryManagerApp({
   baseUrl: _baseUrl = '/',
   initialSnapshot = null,
+  initialLedgerEvents,
+  initialLedgerMeta = null,
+  initialSampleDemo = false,
   initialSession = null,
   initialSetupExpanded,
   initialArmoryTrackingEnabled,
@@ -156,6 +172,10 @@ export function ArmoryManagerApp({
   initialTab = 'all',
   localDb: providedDb,
 }: ArmoryManagerAppProps) {
+  const initialSampleBundle = useMemo(
+    () => (initialSampleDemo && !initialSnapshot ? createSampleArmoryDemo() : null),
+    [initialSampleDemo, initialSnapshot],
+  );
   const dbRef = useRef<LocalDb | null>(providedDb ?? null);
   const getDb = useCallback((): LocalDb => {
     if (!dbRef.current) {
@@ -196,9 +216,18 @@ export function ArmoryManagerApp({
   const [rememberApiKey, setRememberApiKey] = useState(false);
   const [apiKeyMode, setApiKeyMode] = useState<ApiKeyPersistenceMode | null>(null);
   const [session, setSession] = useState<TornUserSession | null>(initialSession);
-  const [snapshot, setSnapshot] = useState<ArmorySnapshot | null>(initialSnapshot);
+  const [snapshot, setSnapshot] = useState<ArmorySnapshot | null>(
+    () => initialSnapshot ?? initialSampleBundle?.snapshot ?? null,
+  );
+  const [isSampleDemo, setIsSampleDemo] = useState<boolean>(() => Boolean(initialSampleBundle));
+  const [isBackupSource, setIsBackupSource] = useState<boolean>(false);
+  const [backupExportedAt, setBackupExportedAt] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+  const isInMemoryOnlyRef = useRef<boolean>(Boolean(initialSampleBundle));
+  isInMemoryOnlyRef.current = isSampleDemo || isBackupSource;
   const [isSetupExpanded, setIsSetupExpanded] = useState<boolean>(
-    () => initialSetupExpanded ?? !initialSnapshot,
+    () => initialSetupExpanded ?? !(initialSnapshot || initialSampleBundle),
   );
 
   // ── Fetch Lifecycle State ──
@@ -211,8 +240,12 @@ export function ArmoryManagerApp({
   const autoFetchStateRef = useRef<'idle' | 'in_flight' | 'done' | 'forgotten'>('idle');
 
   // ── Historical Ledger & Reconciliation State ──
-  const [ledgerMeta, setLedgerMeta] = useState<ArmoryLedgerMeta | null>(null);
-  const [ledgerEvents, setLedgerEvents] = useState<ArmoryLedgerEvent[]>([]);
+  const [ledgerMeta, setLedgerMeta] = useState<ArmoryLedgerMeta | null>(
+    () => initialLedgerMeta ?? initialSampleBundle?.ledgerMeta ?? null,
+  );
+  const [ledgerEvents, setLedgerEvents] = useState<ArmoryLedgerEvent[]>(
+    () => initialLedgerEvents ?? initialSampleBundle?.ledgerEvents ?? [],
+  );
   const [historySyncState, setHistorySyncState] = useState<ArmoryHistorySyncState>({
     isRunning: false,
     mode: null,
@@ -238,7 +271,8 @@ export function ArmoryManagerApp({
 
   const hasEnteredKey = apiKeyInput.trim().length > 0;
   const activeFactionId = session?.factionId ?? snapshot?.factionId ?? null;
-  const showDisabledGate = !effectiveArmoryTrackingEnabled && !initialSnapshot;
+  const showDisabledGate =
+    !effectiveArmoryTrackingEnabled && !initialSnapshot && !isSampleDemo && !isBackupSource;
 
   const reloadLedgerState = useCallback(
     async (factionId: number | null) => {
@@ -322,6 +356,10 @@ export function ArmoryManagerApp({
         setApiKeyMode(saved.mode);
         setRememberApiKey(remember);
         setSession(result.session);
+        setIsSampleDemo(false);
+        setIsBackupSource(false);
+        setBackupExportedAt(null);
+        setBackupError(null);
         setSnapshot(result.snapshot);
         setIsSetupExpanded(false);
         setStatusNotice(
@@ -385,7 +423,7 @@ export function ArmoryManagerApp({
       if (event.key === null || event.key === STORAGE_CONSENT_KEY) {
         const nextConsent = getDb().getStorageConsent();
         setStorageOptedIn(nextConsent);
-        if (!nextConsent) {
+        if (!nextConsent && !isInMemoryOnlyRef.current) {
           historyAbortControllerRef.current?.abort();
           ledgerLoadSeqRef.current += 1;
           setLedgerMeta(null);
@@ -411,6 +449,7 @@ export function ArmoryManagerApp({
   // Auto-load Armory on mount or cross-tab enable ONLY when Armory Tracking is enabled.
   useEffect(() => {
     if (!hasHydratedConfig) return;
+    if (isSampleDemo || isBackupSource) return;
 
     if (!effectiveArmoryTrackingEnabled) {
       manualCancelRef.current = false;
@@ -451,11 +490,19 @@ export function ArmoryManagerApp({
         autoFetchStateRef.current = 'idle';
       }
     };
-  }, [effectiveArmoryTrackingEnabled, hasHydratedConfig, initialSnapshot, runFetch]);
+  }, [
+    effectiveArmoryTrackingEnabled,
+    hasHydratedConfig,
+    initialSnapshot,
+    isBackupSource,
+    isSampleDemo,
+    runFetch,
+  ]);
 
   // Load saved armory ledger events & metadata when tracking + browser saving + faction are active.
   useEffect(() => {
     if (!hasHydratedConfig) return;
+    if (isSampleDemo || isBackupSource) return;
     if (!effectiveArmoryTrackingEnabled || !storageOptedIn || !activeFactionId) {
       ledgerLoadSeqRef.current += 1;
       setLedgerMeta(null);
@@ -467,6 +514,8 @@ export function ArmoryManagerApp({
     activeFactionId,
     effectiveArmoryTrackingEnabled,
     hasHydratedConfig,
+    isBackupSource,
+    isSampleDemo,
     reloadLedgerState,
     storageOptedIn,
   ]);
@@ -484,11 +533,13 @@ export function ArmoryManagerApp({
         setApiKeyMode(null);
         setRememberApiKey(false);
         setSession(null);
-        setSnapshot(null);
-        setLedgerMeta(null);
-        setLedgerEvents([]);
+        if (!isInMemoryOnlyRef.current) {
+          setSnapshot(null);
+          setLedgerMeta(null);
+          setLedgerEvents([]);
+          setIsSetupExpanded(true);
+        }
         setHistorySyncState({ isRunning: false, mode: null, progress: null, error: null });
-        setIsSetupExpanded(true);
         setFetchError(null);
         return;
       }
@@ -821,6 +872,99 @@ export function ArmoryManagerApp({
     }
   };
 
+  // ── Sample Armory Demo & Offline Backup Handlers (in-memory only; never touches browser storage or real API key) ──
+  const handleLoadSampleArmory = useCallback(() => {
+    manualCancelRef.current = false;
+    abortControllerRef.current?.abort();
+    historyAbortControllerRef.current?.abort();
+    const sample = createSampleArmoryDemo();
+    setIsSampleDemo(true);
+    setIsBackupSource(false);
+    setBackupExportedAt(null);
+    setBackupError(null);
+    setFetchError(null);
+    setExportError(null);
+    setExportNotice(null);
+    setStatusNotice(null);
+    setHistorySyncState({ isRunning: false, mode: null, progress: null, error: null });
+    setSnapshot(sample.snapshot);
+    setLedgerEvents(sample.ledgerEvents);
+    setLedgerMeta(sample.ledgerMeta);
+    setIsSetupExpanded(false);
+  }, []);
+
+  const handleExitSampleOrBackup = useCallback(() => {
+    setIsSampleDemo(false);
+    setIsBackupSource(false);
+    setBackupExportedAt(null);
+    setBackupError(null);
+    setExportError(null);
+    setExportNotice(null);
+    setStatusNotice(null);
+    setSnapshot(null);
+    setLedgerEvents([]);
+    setLedgerMeta(null);
+    setIsSetupExpanded(true);
+  }, []);
+
+  const handleSaveBackupFile = useCallback(() => {
+    if (!snapshot) return;
+    setExportError(null);
+    setExportNotice(null);
+    setBackupError(null);
+    try {
+      const { blob, filename } = createArmoryBackupBlob(snapshot, ledgerEvents, ledgerMeta);
+      triggerArmoryBackupDownload(blob, filename);
+      setExportNotice(`Saved backup file ${filename}.`);
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'Could not save the armory backup file right now.',
+      );
+    }
+  }, [snapshot, ledgerEvents, ledgerMeta]);
+
+  const handleLoadBackupFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setBackupError(null);
+    setFetchError(null);
+    setExportError(null);
+    setExportNotice(null);
+    try {
+      const text = await file.text();
+      const parsed = parseArmoryBackup(text);
+      manualCancelRef.current = false;
+      abortControllerRef.current?.abort();
+      historyAbortControllerRef.current?.abort();
+      setIsSampleDemo(false);
+      setIsBackupSource(true);
+      setBackupExportedAt(parsed.exportedAt);
+      setSnapshot(parsed.snapshot);
+      setLedgerEvents(parsed.ledgerEvents);
+      setLedgerMeta(parsed.ledgerMeta);
+      setHistorySyncState({ isRunning: false, mode: null, progress: null, error: null });
+      setIsSetupExpanded(false);
+      const factionLabel = parsed.snapshot.factionName ?? 'your faction';
+      const historyNote =
+        parsed.ledgerEvents.length > 0
+          ? ` and ${parsed.ledgerEvents.length.toLocaleString('en-US')} saved history ${parsed.ledgerEvents.length === 1 ? 'entry' : 'entries'}`
+          : '';
+      setStatusNotice(
+        `Opened armory backup for ${factionLabel} (${parsed.snapshot.uniqueItems.toLocaleString('en-US')} unique ${parsed.snapshot.uniqueItems === 1 ? 'item' : 'items'}${historyNote}).`,
+      );
+    } catch (err) {
+      setBackupError(
+        err instanceof Error
+          ? err.message
+          : 'Could not read that file. Make sure you chose a saved armory backup file.',
+      );
+    } finally {
+      if (backupFileInputRef.current) {
+        backupFileInputRef.current.value = '';
+      }
+    }
+  };
+
   // ── Sorting & Filtering Derivations ──
   const categoryCounts = useMemo(() => {
     const counts = new Map<ArmoryTabId, number>();
@@ -968,6 +1112,62 @@ export function ArmoryManagerApp({
 
   return (
     <div>
+      {/* Hidden file input for opening an offline Armory backup file */}
+      <input
+        ref={backupFileInputRef}
+        type="file"
+        accept=".json,application/json"
+        className="sr-only"
+        onChange={event => void handleLoadBackupFileChange(event)}
+        aria-label="Load an armory backup file"
+      />
+
+      {/* ── Sample Armory / Offline Backup Top Notice Banner ── */}
+      {isSampleDemo && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="px-4 sm:px-8 py-3 border-b border-[var(--theme-separator)] bg-warning/15 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="dispatch-stamp">Sample Armory</span>
+            <p className="text-sm font-medium text-base-content">
+              Viewing sample armory data with fictional faction items, loans, and history.
+            </p>
+          </div>
+          <button
+            type="button"
+            className={`btn btn-sm btn-primary min-h-11 shrink-0 ${tableControlFocus}`}
+            onClick={handleExitSampleOrBackup}
+          >
+            Connect Your Real Faction
+          </button>
+        </div>
+      )}
+
+      {isBackupSource && !isSampleDemo && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="px-4 sm:px-8 py-3 border-b border-[var(--theme-separator)] bg-base-200/70 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="dispatch-stamp">Offline Backup</span>
+            <p className="text-sm font-medium text-base-content">
+              Viewing a saved armory backup file
+              {backupExportedAt ? ` (${formatFetchedAtUtc(backupExportedAt)})` : ''}.
+            </p>
+          </div>
+          <button
+            type="button"
+            className={`btn btn-sm btn-outline min-h-11 shrink-0 ${tableControlFocus}`}
+            onClick={handleExitSampleOrBackup}
+          >
+            Connect Your Real Faction
+          </button>
+        </div>
+      )}
+
       {/* ── Folio & Dateline Strip ── */}
       <section
         aria-label="Armory ledger status"
@@ -1002,7 +1202,13 @@ export function ArmoryManagerApp({
               ) : (
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-base-content/40 inline-block" aria-hidden="true" />
-                  {snapshot ? 'Loaded snapshot' : 'Not connected'}
+                  {isSampleDemo
+                    ? 'Sample armory data'
+                    : isBackupSource
+                      ? 'Offline backup file'
+                      : snapshot
+                        ? 'Loaded snapshot'
+                        : 'Not connected'}
                 </span>
               )}
             </div>
@@ -1010,7 +1216,7 @@ export function ArmoryManagerApp({
 
           {(snapshot || effectiveArmoryTrackingEnabled) && (
             <div className="flex flex-wrap items-center gap-2">
-              {snapshot && hasEnteredKey && effectiveArmoryTrackingEnabled && (
+              {snapshot && hasEnteredKey && effectiveArmoryTrackingEnabled && !isSampleDemo && (
                 <button
                   type="button"
                   className={`btn btn-sm btn-outline min-h-11 gap-1.5 ${tableControlFocus}`}
@@ -1021,7 +1227,7 @@ export function ArmoryManagerApp({
                   <span>{isFetching ? 'Refreshing…' : 'Refresh Armory'}</span>
                 </button>
               )}
-              {snapshot && (
+              {snapshot && !isSampleDemo && !isBackupSource && (
                 <button
                   type="button"
                   className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
@@ -1106,6 +1312,42 @@ export function ArmoryManagerApp({
                 </button>
               )}
             </div>
+          </div>
+
+          {/* Try Sample Armory & Offline Backup Options (zero API calls) */}
+          <div className="news-tearout space-y-3">
+            <div className="space-y-1">
+              <h2 className="text-base sm:text-lg font-bold text-base-content">
+                Explore Without an API Key
+              </h2>
+              <p className="text-sm theme-text-muted">
+                Preview a full sample faction armory with loans, vault balances, and history checks,
+                or open a saved backup file offline.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                className={`btn btn-secondary min-h-11 gap-2 ${tableControlFocus}`}
+                onClick={handleLoadSampleArmory}
+              >
+                <Icon name="shield" />
+                <span>Try Sample Armory</span>
+              </button>
+              <button
+                type="button"
+                className={`btn btn-outline min-h-11 gap-2 ${tableControlFocus}`}
+                onClick={() => backupFileInputRef.current?.click()}
+              >
+                <Icon name="book" />
+                <span>Load Backup File</span>
+              </button>
+            </div>
+            {backupError && (
+              <div role="alert" className="news-clipping border-[var(--color-error)] text-sm text-error">
+                {backupError}
+              </div>
+            )}
           </div>
         </section>
       ) : showFullSetup ? (
@@ -1297,26 +1539,63 @@ export function ArmoryManagerApp({
               )}
             </form>
 
-            {/* Privacy Notice Clipping */}
-            <aside
-              aria-label="API key privacy notice"
-              className="lg:col-span-5 news-clipping flex flex-col gap-3"
-            >
-              <div className="space-y-2">
-                <h2 className="text-base font-bold text-base-content">
-                  Browser-Only Privacy Guarantee
-                </h2>
-                <p className="text-sm theme-text-muted">
-                  This tool runs right inside your browser with no outside server. Your Torn API key
-                  is sent straight to Torn and is never saved on another website or put in the page
-                  address.
-                </p>
+            {/* Privacy Notice & Sample / Offline Backup Column */}
+            <div className="lg:col-span-5 flex flex-col gap-4">
+              <div className="news-tearout flex flex-col gap-3">
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-base-content">
+                    Try Sample Armory or Open a Backup
+                  </h2>
+                  <p className="text-sm theme-text-muted">
+                    Explore a full sample armory with loans, vault balances, and history checks — or
+                    load a saved backup file offline without an API key.
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row lg:flex-col gap-2">
+                  <button
+                    type="button"
+                    className={`btn btn-secondary w-full min-h-11 gap-2 ${tableControlFocus}`}
+                    onClick={handleLoadSampleArmory}
+                  >
+                    <Icon name="shield" />
+                    <span>Try Sample Armory</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-outline w-full min-h-11 gap-2 ${tableControlFocus}`}
+                    onClick={() => backupFileInputRef.current?.click()}
+                  >
+                    <Icon name="book" />
+                    <span>Load Backup File</span>
+                  </button>
+                </div>
+                {backupError && (
+                  <div role="alert" className="news-clipping border-[var(--color-error)] text-xs text-error">
+                    {backupError}
+                  </div>
+                )}
               </div>
-              <p className="text-xs theme-text-muted border-t border-[var(--theme-separator)] pt-2">
-                Need a safe key? Use the ready-made key link to create one with only the War Report
-                and Armory access these pages need.
-              </p>
-            </aside>
+
+              <aside
+                aria-label="API key privacy notice"
+                className="news-clipping flex flex-col gap-3"
+              >
+                <div className="space-y-2">
+                  <h2 className="text-base font-bold text-base-content">
+                    Browser-Only Privacy Guarantee
+                  </h2>
+                  <p className="text-sm theme-text-muted">
+                    This tool runs right inside your browser with no outside server. Your Torn API key
+                    is sent straight to Torn and is never saved on another website or put in the page
+                    address.
+                  </p>
+                </div>
+                <p className="text-xs theme-text-muted border-t border-[var(--theme-separator)] pt-2">
+                  Need a safe key? Use the ready-made key link to create one with only the War Report
+                  and Armory access these pages need.
+                </p>
+              </aside>
+            </div>
           </div>
 
           {connectionAlerts}
@@ -1342,7 +1621,11 @@ export function ArmoryManagerApp({
               )}
             </div>
             <p className="text-xs theme-text-muted">
-              Connected directly to Torn in your browser.
+              {isSampleDemo
+                ? 'Exploring sample armory data — no Torn connection needed.'
+                : isBackupSource
+                  ? 'Viewing a saved armory backup offline in your browser.'
+                  : 'Connected directly to Torn in your browser.'}
             </p>
           </div>
 
@@ -1370,6 +1653,22 @@ export function ArmoryManagerApp({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                className={`btn btn-outline min-h-11 gap-2 ${tableControlFocus}`}
+                onClick={handleSaveBackupFile}
+              >
+                <Icon name="download" />
+                <span>Save Backup File</span>
+              </button>
+              <button
+                type="button"
+                className={`btn btn-outline min-h-11 gap-2 ${tableControlFocus}`}
+                onClick={() => backupFileInputRef.current?.click()}
+              >
+                <Icon name="book" />
+                <span>Load Backup File</span>
+              </button>
+              <button
+                type="button"
                 className={`btn btn-primary min-h-11 gap-2 ${tableControlFocus}`}
                 onClick={() => void handleExportExcel()}
                 disabled={isExporting}
@@ -1379,6 +1678,12 @@ export function ArmoryManagerApp({
               </button>
             </div>
           </div>
+
+          {backupError && (
+            <div role="alert" className="news-clipping border-[var(--color-error)] text-sm text-error">
+              {backupError}
+            </div>
+          )}
 
           {exportNotice && (
             <div role="status" className="news-clipping text-sm text-base-content">
@@ -1550,6 +1855,9 @@ export function ArmoryManagerApp({
                   onCheckNewEntries={handleCheckNewEntries}
                   onExportReconciliationCsv={handleExportReconciliationCsv}
                   onExportArmoryExcel={() => void handleExportExcel()}
+                  readOnlySource={
+                    isSampleDemo ? 'sample' : isBackupSource ? 'backup' : null
+                  }
                 />
               ) : activeTab === 'balances' ? (
                 <MemberBalancesTable

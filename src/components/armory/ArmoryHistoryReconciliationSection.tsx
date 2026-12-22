@@ -34,6 +34,8 @@ export interface ArmoryHistoryReconciliationSectionProps {
   onCheckNewEntries: () => void;
   onExportReconciliationCsv?: () => void;
   onExportArmoryExcel?: () => void;
+  /** When viewing in-memory sample or offline backup history, bypasses the browser-saving gate and hides live Torn sync actions. */
+  readOnlySource?: 'sample' | 'backup' | null;
 }
 
 type CategoryFilterValue = 'all' | ArmoryCategory | 'other';
@@ -304,7 +306,9 @@ export function ArmoryHistoryReconciliationSection({
   onCheckNewEntries,
   onExportReconciliationCsv,
   onExportArmoryExcel,
+  readOnlySource = null,
 }: ArmoryHistoryReconciliationSectionProps) {
+  const showHistoryWorkspace = storageOptedIn || Boolean(readOnlySource);
   const idPrefix = useId();
   const itemSearchId = `${idPrefix}-item-search`;
   const categoryFilterId = `${idPrefix}-category-filter`;
@@ -492,11 +496,15 @@ export function ArmoryHistoryReconciliationSection({
             Armory History &amp; Reconciliation
           </h2>
           <p className="news-byline">
-            Saved in this browser · Full Item Movement &amp; Current Stock Check
+            {readOnlySource === 'sample'
+              ? 'Sample armory data · Full Item Movement & Current Stock Check'
+              : readOnlySource === 'backup'
+                ? 'Loaded from backup file · Full Item Movement & Current Stock Check'
+                : 'Saved in this browser · Full Item Movement & Current Stock Check'}
           </p>
         </div>
 
-        {storageOptedIn && reconciliation.items.length > 0 && (onExportReconciliationCsv || onExportArmoryExcel) && (
+        {showHistoryWorkspace && reconciliation.items.length > 0 && (onExportReconciliationCsv || onExportArmoryExcel) && (
           <div className="flex flex-wrap items-center gap-2">
             {onExportReconciliationCsv && (
               <button
@@ -523,7 +531,7 @@ export function ArmoryHistoryReconciliationSection({
       </div>
 
       {/* ── (a) Persistence Gate when Browser Saving is OFF ── */}
-      {!storageOptedIn ? (
+      {!showHistoryWorkspace ? (
         <section
           aria-label="Browser saving required for full armory history"
           className="news-clipping space-y-4"
@@ -615,6 +623,13 @@ export function ArmoryHistoryReconciliationSection({
             </dl>
 
             {/* Rate-Limit Notice & Action Bar */}
+            {readOnlySource ? (
+              <div role="note" className="news-clipping text-sm text-base-content">
+                {readOnlySource === 'sample'
+                  ? 'Viewing sample armory history with fictional faction activity. No Torn requests or browser saving are used in sample mode.'
+                  : 'Viewing saved armory history from your offline backup file. Connect your Torn API key and turn on browser saving whenever you want to pull newer entries from Torn.'}
+              </div>
+            ) : (
             <div className="news-clipping space-y-4">
               <p className="text-sm text-base-content">
                 Busy factions can have thousands of armory entries. Loading runs gently (~45
@@ -769,6 +784,7 @@ export function ArmoryHistoryReconciliationSection({
                 </div>
               )}
             </div>
+            )}
           </section>
 
           {/* ── (c) Per-Item Reconciliation Table ── */}
