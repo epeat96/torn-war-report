@@ -105,10 +105,12 @@ export function ArmoryInventoryTable({
       {/* Desktop Ledger Table */}
       <div className="hidden md:block overflow-x-auto border border-[var(--theme-separator)] bg-base-100">
         <table className="table table-sm w-full">
+          <caption className="sr-only">Armory inventory items</caption>
           <thead>
             <tr>
-              {columns.map(col => {
+              {columns.map((col, idx) => {
                 const isActive = sortKey === col.key;
+                const isStickyFirst = idx === 0;
                 const ariaSort = isActive
                   ? sortDirection === 'asc'
                     ? 'ascending'
@@ -119,7 +121,11 @@ export function ArmoryInventoryTable({
                     key={col.key}
                     scope="col"
                     aria-sort={ariaSort}
-                    className={col.numeric ? 'text-right' : 'text-left'}
+                    className={`${col.numeric ? 'text-right' : 'text-left'} whitespace-nowrap ${
+                      isStickyFirst
+                        ? 'sticky left-0 z-20 min-w-[11.5rem] bg-[var(--theme-surface-panel)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)]'
+                        : ''
+                    }`}
                   >
                     <button
                       type="button"
@@ -140,25 +146,28 @@ export function ArmoryInventoryTable({
             {items.map(item => {
               const borrowersText = formatLoanedToList(item.loanedTo);
               return (
-                <tr key={`${item.category}-${item.id}`} className="hover:bg-base-300/60">
-                  <td className="font-medium text-base-content">
+                <tr key={`${item.category}-${item.id}`} className="group hover:bg-[var(--theme-surface-raised)]">
+                  <th
+                    scope="row"
+                    className="sticky left-0 z-10 min-w-[11.5rem] [overflow-wrap:break-word] bg-[var(--theme-surface-panel)] group-hover:bg-[var(--theme-surface-raised)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)] text-left font-medium text-base-content"
+                  >
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <span>{item.name}</span>
                       <span className="text-xs theme-text-muted ledger-num">#{item.id}</span>
                     </div>
-                  </td>
+                  </th>
                   {showCategoryColumn && (
-                    <td className="text-xs theme-text-muted">
+                    <td className="text-xs theme-text-muted whitespace-nowrap">
                       {ARMORY_CATEGORY_LABELS[item.category]}
                     </td>
                   )}
-                  <td className="text-right ledger-num font-medium">
+                  <td className="text-right ledger-num font-medium whitespace-nowrap">
                     {item.quantity.toLocaleString('en-US')}
                   </td>
-                  <td className="text-right ledger-num">
+                  <td className="text-right ledger-num whitespace-nowrap">
                     {item.available.toLocaleString('en-US')}
                   </td>
-                  <td className="text-right ledger-num">
+                  <td className="text-right ledger-num whitespace-nowrap">
                     <div className="inline-flex items-center justify-end gap-2">
                       <span>{item.loaned.toLocaleString('en-US')}</span>
                       <LoanStatusBadge item={item} />
@@ -167,10 +176,10 @@ export function ArmoryInventoryTable({
                   <td className="max-w-xs text-xs text-base-content break-words">
                     {borrowersText}
                   </td>
-                  <td className="text-right ledger-num">
+                  <td className="text-right ledger-num whitespace-nowrap">
                     {formatTornCurrency(item.unitValue)}
                   </td>
-                  <td className="text-right ledger-num font-semibold text-base-content">
+                  <td className="text-right ledger-num font-semibold text-base-content whitespace-nowrap">
                     {formatTornCurrency(item.totalValue)}
                   </td>
                 </tr>
@@ -201,7 +210,7 @@ export function ArmoryInventoryTable({
 
               <dl className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--theme-separator)] text-xs">
                 <div>
-                  <dt className="theme-text-muted">Qty</dt>
+                  <dt className="theme-text-muted">Quantity</dt>
                   <dd className="ledger-num font-semibold text-base-content">
                     {item.quantity.toLocaleString('en-US')}
                   </dd>

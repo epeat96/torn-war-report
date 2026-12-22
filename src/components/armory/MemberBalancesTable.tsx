@@ -36,7 +36,8 @@ export function MemberBalancesTable({
       <div className="news-clipping space-y-2">
         <p className="font-semibold text-base-content">Member balances are unavailable.</p>
         <p className="text-sm theme-text-muted">
-          Your Torn API key or faction role did not return faction balance data. Ask faction leadership for balance/banking API access if you need member vault ledgers.
+          Your Torn API key or faction role did not return faction balance data. Ask faction
+          leadership for balance access if you need member vault totals.
         </p>
       </div>
     );
@@ -66,6 +67,10 @@ export function MemberBalancesTable({
   const filteredMoneyTotal = members.reduce((sum, m) => sum + m.money, 0);
   const filteredPointsTotal = members.reduce((sum, m) => sum + m.points, 0);
 
+  const memberCountLabel = `${members.length.toLocaleString('en-US')} ${
+    members.length === 1 ? 'member' : 'members'
+  }`;
+
   return (
     <div className="space-y-3">
       <TableMobileSort
@@ -77,10 +82,12 @@ export function MemberBalancesTable({
       {/* Desktop Ledger Table */}
       <div className="hidden md:block overflow-x-auto border border-[var(--theme-separator)] bg-base-100">
         <table className="table table-sm w-full">
+          <caption className="sr-only">Member vault balances</caption>
           <thead>
             <tr>
-              {BALANCE_COLUMNS.map(col => {
+              {BALANCE_COLUMNS.map((col, idx) => {
                 const isActive = sortKey === col.key;
+                const isStickyFirst = idx === 0;
                 const ariaSort = isActive
                   ? sortDirection === 'asc'
                     ? 'ascending'
@@ -91,7 +98,11 @@ export function MemberBalancesTable({
                     key={col.key}
                     scope="col"
                     aria-sort={ariaSort}
-                    className={col.numeric ? 'text-right' : 'text-left'}
+                    className={`${col.numeric ? 'text-right' : 'text-left'} whitespace-nowrap ${
+                      isStickyFirst
+                        ? 'sticky left-0 z-20 min-w-[11rem] bg-[var(--theme-surface-panel)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)]'
+                        : ''
+                    }`}
                   >
                     <button
                       type="button"
@@ -110,21 +121,24 @@ export function MemberBalancesTable({
           </thead>
           <tbody>
             {members.map(member => (
-              <tr key={member.playerId} className="hover:bg-base-300/60">
-                <td className="font-medium text-base-content">
+              <tr key={member.playerId} className="group hover:bg-[var(--theme-surface-raised)]">
+                <th
+                  scope="row"
+                  className="sticky left-0 z-10 min-w-[11rem] [overflow-wrap:break-word] bg-[var(--theme-surface-panel)] group-hover:bg-[var(--theme-surface-raised)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)] text-left font-medium text-base-content"
+                >
                   <div className="flex flex-wrap items-baseline gap-x-2">
                     <span>{member.playerName}</span>
                     <span className="text-xs theme-text-muted ledger-num">
                       [{member.playerId}]
                     </span>
                   </div>
-                </td>
+                </th>
                 <td
-                  className={`text-right ledger-num font-semibold ${member.money < 0 ? 'text-error' : 'text-base-content'}`}
+                  className={`text-right ledger-num font-semibold whitespace-nowrap ${member.money < 0 ? 'text-error' : 'text-base-content'}`}
                 >
                   {formatTornCurrency(member.money)}
                 </td>
-                <td className="text-right ledger-num">
+                <td className="text-right ledger-num whitespace-nowrap">
                   {member.points.toLocaleString('en-US')}
                 </td>
               </tr>
@@ -132,13 +146,15 @@ export function MemberBalancesTable({
           </tbody>
           <tfoot>
             <tr className="border-t-2 border-[var(--theme-border)] bg-[var(--theme-surface-raised)] font-semibold text-base-content">
-              <td>Total ({members.length.toLocaleString('en-US')} members)</td>
+              <td className="sticky left-0 z-10 min-w-[11rem] bg-[var(--theme-surface-raised)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)]">
+                Total ({memberCountLabel})
+              </td>
               <td
-                className={`text-right ledger-num ${filteredMoneyTotal < 0 ? 'text-error' : 'text-base-content'}`}
+                className={`text-right ledger-num whitespace-nowrap ${filteredMoneyTotal < 0 ? 'text-error' : 'text-base-content'}`}
               >
                 {formatTornCurrency(filteredMoneyTotal)}
               </td>
-              <td className="text-right ledger-num">
+              <td className="text-right ledger-num whitespace-nowrap">
                 {filteredPointsTotal.toLocaleString('en-US')}
               </td>
             </tr>
@@ -176,6 +192,28 @@ export function MemberBalancesTable({
           </li>
         ))}
       </ul>
+
+      <div className="md:hidden border border-t-2 border-[var(--theme-border)] bg-[var(--theme-surface-raised)] p-3.5 space-y-2">
+        <p className="text-xs font-semibold uppercase tracking-wider text-base-content">
+          Total ({memberCountLabel})
+        </p>
+        <dl className="grid grid-cols-2 gap-2 text-xs">
+          <div>
+            <dt className="theme-text-muted">Cash Balance</dt>
+            <dd
+              className={`ledger-num font-semibold ${filteredMoneyTotal < 0 ? 'text-error' : 'text-base-content'}`}
+            >
+              {formatTornCurrency(filteredMoneyTotal)}
+            </dd>
+          </div>
+          <div>
+            <dt className="theme-text-muted">Points</dt>
+            <dd className="ledger-num font-semibold text-base-content">
+              {filteredPointsTotal.toLocaleString('en-US')}
+            </dd>
+          </div>
+        </dl>
+      </div>
     </div>
   );
 }

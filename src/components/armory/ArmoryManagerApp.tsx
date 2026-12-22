@@ -50,6 +50,8 @@ export interface ArmoryManagerAppProps {
   initialSnapshot?: ArmorySnapshot | null;
   /** Optional pre-loaded Torn user session. */
   initialSession?: TornUserSession | null;
+  /** Optional initial expanded state for the API key setup panel (defaults to expanded only when no snapshot is loaded). */
+  initialSetupExpanded?: boolean;
 }
 
 function formatArmoryErrorMessage(err: unknown): string {
@@ -58,10 +60,10 @@ function formatArmoryErrorMessage(err: unknown): string {
       return `${err.message} Check Torn Preferences → API Key and paste your key without extra spaces.`;
     }
     if (err.kind === 'no_faction_access') {
-      return `${err.message} Ensure your Torn faction role has Faction API access (AA) enabled.`;
+      return `${err.message} Make sure your faction role has faction API access turned on in Torn.`;
     }
     if (err.kind === 'rate_limited') {
-      return `${err.message} Pause a few seconds before retrying.`;
+      return `${err.message} Wait a few seconds and try again.`;
     }
     return err.message;
   }
@@ -70,7 +72,7 @@ function formatArmoryErrorMessage(err: unknown): string {
   }
   return err instanceof Error
     ? err.message
-    : 'Unable to fetch faction armory data from Torn API. Check your connection and try again.';
+    : 'Could not load faction armory data from Torn. Check your connection and try again.';
 }
 
 function formatFetchedAtUtc(iso: string): string {
@@ -80,16 +82,16 @@ function formatFetchedAtUtc(iso: string): string {
 }
 
 export function ArmoryManagerApp({
-  baseUrl = '/',
+  baseUrl: _baseUrl = '/',
   initialSnapshot = null,
   initialSession = null,
+  initialSetupExpanded,
 }: ArmoryManagerAppProps) {
   const idPrefix = useId();
   const apiKeyInputId = `${idPrefix}-api-key`;
   const rememberKeyId = `${idPrefix}-remember-key`;
   const searchInputId = `${idPrefix}-search`;
-
-  const normalizedBase = baseUrl.replace(/\/$/, '');
+  const setupPanelId = `${idPrefix}-setup-panel`;
 
   // ── API Key & Connection State ──
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -98,6 +100,9 @@ export function ArmoryManagerApp({
   const [apiKeyMode, setApiKeyMode] = useState<ApiKeyPersistenceMode | null>(null);
   const [session, setSession] = useState<TornUserSession | null>(initialSession);
   const [snapshot, setSnapshot] = useState<ArmorySnapshot | null>(initialSnapshot);
+  const [isSetupExpanded, setIsSetupExpanded] = useState<boolean>(
+    () => initialSetupExpanded ?? !initialSnapshot,
+  );
 
   // ── Fetch Lifecycle State ──
   const [isFetching, setIsFetching] = useState(false);
@@ -140,7 +145,8 @@ export function ArmoryManagerApp({
     async (rawKey: string, remember: boolean) => {
       const trimmed = rawKey.trim();
       if (!trimmed) {
-        setFetchError('Paste a Torn API key with faction armory permissions to fetch data.');
+        setFetchError('Paste a Torn API key with faction armory access to load data.');
+        setIsSetupExpanded(true);
         return;
       }
 
@@ -157,7 +163,7 @@ export function ArmoryManagerApp({
         phase: 'session',
         step: 1,
         totalSteps: 5,
-        message: 'Connecting to Torn API…',
+        message: 'Connecting to Torn…',
       });
 
       try {
@@ -172,14 +178,16 @@ export function ArmoryManagerApp({
         setRememberApiKey(remember);
         setSession(result.session);
         setSnapshot(result.snapshot);
+        setIsSetupExpanded(false);
         setStatusNotice(
-          `Loaded ${result.snapshot.totalItems.toLocaleString('en-US')} total units across ${result.snapshot.uniqueItems.toLocaleString('en-US')} unique items for ${result.session.factionName}.`,
+          `Loaded ${result.snapshot.totalItems.toLocaleString('en-US')} total ${result.snapshot.totalItems === 1 ? 'unit' : 'units'} across ${result.snapshot.uniqueItems.toLocaleString('en-US')} unique ${result.snapshot.uniqueItems === 1 ? 'item' : 'items'} for ${result.session.factionName}.`,
         );
       } catch (err) {
         if (err instanceof TornApiError && err.kind === 'aborted') {
           setStatusNotice('Armory fetch cancelled.');
         } else {
           setFetchError(formatArmoryErrorMessage(err));
+          setIsSetupExpanded(true);
         }
       } finally {
         if (abortControllerRef.current === controller) {
@@ -217,6 +225,7 @@ export function ArmoryManagerApp({
     setApiKeyMode(null);
     setRememberApiKey(false);
     setSession(null);
+    setIsSetupExpanded(true);
     setFetchError(null);
     setExportNotice(null);
     setExportError(null);
@@ -330,12 +339,70 @@ export function ArmoryManagerApp({
   ];
 
   const activeFactionName = snapshot?.factionName ?? session?.factionName ?? 'Faction Armory Desk';
+  const showFullSetup = !snapshot || isSetupExpanded;
+  const keyModeLabel =
+    apiKeyMode === 'device' ? 'Key saved on this device' : 'Key clears when tab closes';
+
+  const connectionAlerts = (
+    <>
+      {/* Fetch Progress Banner */}
+      {isFetching && fetchProgress && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="news-clipping flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-base-content">
+              Step {fetchProgress.step} of {fetchProgress.totalSteps}: {fetchProgress.message}
+            </p>
+            <p className="text-xs theme-text-muted">
+              Loading carefully so we stay within Torn&apos;s request limits.
+            </p>
+          </div>
+          <button
+            type="button"
+            className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
+            onClick={handleCancelFetch}
+          >
+            Cancel Fetch
+          </button>
+        </div>
+      )}
+
+      {/* Status / Error / Partial-Permission Alerts */}
+      {statusNotice && !fetchError && (
+        <div role="status" className="news-clipping text-sm text-base-content">
+          {statusNotice}
+        </div>
+      )}
+
+      {fetchError && (
+        <div role="alert" className="news-clipping border-[var(--color-error)] text-sm text-error">
+          {fetchError}
+        </div>
+      )}
+
+      {snapshot && snapshot.warnings.length > 0 && (
+        <div role="status" className="news-clipping border-[var(--color-warning)] space-y-1.5">
+          <p className="text-xs font-bold uppercase tracking-wider text-base-content">
+            Data {snapshot.warnings.length === 1 ? 'Note' : 'Notes'} ({snapshot.warnings.length})
+          </p>
+          <ul className="list-disc pl-5 space-y-1 text-xs text-base-content">
+            {snapshot.warnings.map((warning, idx) => (
+              <li key={idx}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div>
       {/* ── Folio & Dateline Strip ── */}
       <section
-        aria-label="Armory ledger status and navigation"
+        aria-label="Armory ledger status"
         className="news-folio-bar"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -371,230 +438,236 @@ export function ArmoryManagerApp({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={`${normalizedBase}/`}
-              className={`btn btn-sm btn-outline min-h-11 gap-1.5 ${tableControlFocus}`}
-            >
-              <Icon name="swords" />
-              <span>Ranked War Dispatch</span>
-            </a>
-          </div>
+          {snapshot && (
+            <div className="flex flex-wrap items-center gap-2">
+              {hasEnteredKey && (
+                <button
+                  type="button"
+                  className={`btn btn-sm btn-outline min-h-11 gap-1.5 ${tableControlFocus}`}
+                  onClick={() => void runFetch(apiKeyInput, rememberApiKey)}
+                  disabled={isFetching}
+                >
+                  <Icon name="refresh" />
+                  <span>{isFetching ? 'Refreshing…' : 'Refresh Armory'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
+                aria-expanded={isSetupExpanded}
+                aria-controls={setupPanelId}
+                onClick={() => setIsSetupExpanded(prev => !prev)}
+              >
+                {isSetupExpanded ? 'Hide API Key Form' : 'Change API Key'}
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
       {/* ── Entry 1: Torn API Connection & Privacy Wire Desk ── */}
-      <section aria-labelledby={`${idPrefix}-connect-heading`} className="news-entry space-y-5">
-        <div className="news-entry-header">
-          <div className="space-y-1">
-            <h1 id={`${idPrefix}-connect-heading`} className="text-2xl sm:text-3xl font-extrabold text-base-content">
-              Faction Armory Manager
-            </h1>
-            <p className="news-byline">
-              Direct Torn API Connection · Armory Valuation, Loan Tracking &amp; Categorized Excel Export
-            </p>
-          </div>
-
-          {apiKeyMode && (
-            <span className="badge badge-outline badge-sm ledger-num">
-              {apiKeyMode === 'device' ? 'Key remembered on device' : 'Key in session only'}
-            </span>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* API Key Form — no `name` attribute on key input & POST method guard against native GET submit leakage */}
-          <form
-            method="post"
-            onSubmit={handleFetchSubmit}
-            noValidate
-            aria-label="Fetch Torn faction armory data"
-            className="lg:col-span-7 space-y-4"
-          >
+      {showFullSetup ? (
+        <section
+          id={setupPanelId}
+          aria-labelledby={`${idPrefix}-connect-heading`}
+          className="news-entry space-y-5"
+        >
+          <div className="news-entry-header">
             <div className="space-y-1">
-              <label
-                htmlFor={apiKeyInputId}
-                className="block font-[var(--theme-font-display)] text-lg font-bold text-base-content"
-              >
-                Torn API Key
-              </label>
-              <p className="news-deck">
-                Shared with the Ranked War Dispatch key store. Requires faction API access (AA) for armory inventory and vault balances.
+              <h1 id={`${idPrefix}-connect-heading`} className="text-2xl sm:text-3xl font-extrabold text-base-content">
+                Faction Armory Manager
+              </h1>
+              <p className="news-byline">
+                Direct Torn Connection · Item Values, Loan Tracking &amp; Excel Export
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                id={apiKeyInputId}
-                type={showApiKey ? 'text' : 'password'}
-                value={apiKeyInput}
-                onChange={event => {
-                  const next = event.target.value;
-                  setApiKeyInput(next);
-                  if (!next.trim()) {
-                    setRememberApiKey(false);
-                  }
-                }}
-                placeholder="Paste your 16-character Torn API key"
-                autoComplete="off"
-                spellCheck={false}
-                disabled={isFetching}
-                className={`input input-bordered flex-1 min-w-0 ledger-num ${tableControlFocus}`}
-              />
-              <button
-                type="button"
-                className={`btn btn-outline min-h-11 shrink-0 ${tableControlFocus}`}
-                onClick={() => setShowApiKey(prev => !prev)}
-                aria-pressed={showApiKey}
-                disabled={isFetching}
-              >
-                {showApiKey ? 'Hide' : 'Show'}
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="submit"
-                className={`btn btn-primary min-h-11 gap-2 ${tableControlFocus}`}
-                disabled={isFetching || !hasEnteredKey}
-              >
-                <Icon name="refresh" />
-                <span>{isFetching ? 'Fetching Armory…' : 'Fetch Armory Data'}</span>
-              </button>
-
-              {isFetching && (
-                <button
-                  type="button"
-                  className={`btn btn-outline min-h-11 ${tableControlFocus}`}
-                  onClick={handleCancelFetch}
-                >
-                  Cancel
-                </button>
-              )}
-
-              {(hasEnteredKey || apiKeyMode !== null) && (
-                <button
-                  type="button"
-                  className={`btn btn-outline btn-error min-h-11 ${tableControlFocus}`}
-                  onClick={handleForgetApiKey}
-                  disabled={isFetching}
-                >
-                  Forget Key
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label
-                htmlFor={rememberKeyId}
-                className={`inline-flex items-center gap-2 text-sm ${hasEnteredKey && !isFetching ? 'cursor-pointer text-base-content' : 'cursor-not-allowed theme-text-muted'}`}
-              >
-                <input
-                  id={rememberKeyId}
-                  type="checkbox"
-                  className="checkbox checkbox-sm"
-                  checked={rememberApiKey}
-                  onChange={event => handleToggleRememberApiKey(event.target.checked)}
-                  disabled={isFetching || !hasEnteredKey}
-                />
-                <span>Remember API key on this device</span>
-              </label>
-
-              <a
-                href={TORN_ARMORY_KEY_CREATE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`text-sm underline font-medium text-base-content hover:text-primary ${tableControlFocus}`}
-              >
-                Create pre-filled Torn API key ↗
-              </a>
-            </div>
-
-            {rememberApiKey && hasEnteredKey && (
-              <div
-                role="note"
-                className="news-clipping border-[var(--color-warning)] text-xs text-base-content"
-              >
-                <strong>Shared computer notice:</strong> Remembering your key keeps it saved in
-                this browser even after you close the window until you click <em>Forget Key</em>.
-                Leave this unchecked on shared computers so it clears when you close this tab.
-              </div>
+            {apiKeyMode && (
+              <span className="badge badge-outline badge-sm ledger-num">
+                {keyModeLabel}
+              </span>
             )}
-          </form>
+          </div>
 
-          {/* Privacy Notice Clipping */}
-          <aside
-            aria-label="API key privacy notice"
-            className="lg:col-span-5 news-clipping flex flex-col justify-between gap-3"
-          >
-            <div className="space-y-2">
-              <h2 className="text-base font-bold text-base-content">
-                Browser-Only Privacy Guarantee
-              </h2>
-              <p className="text-sm theme-text-muted">
-                This tool runs right inside your browser with no outside server. Your Torn API key
-                is sent straight to Torn and is never saved on another website or put in the page
-                address.
-              </p>
-            </div>
-            <p className="text-xs theme-text-muted border-t border-[var(--theme-separator)] pt-2">
-              Need a safe key? Use the link on the left to make a Torn key with only the armory,
-              balance, member list, and item price access this page needs.
-            </p>
-          </aside>
-        </div>
-
-        {/* Fetch Progress Banner */}
-        {isFetching && fetchProgress && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="news-clipping flex flex-wrap items-center justify-between gap-3"
-          >
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-base-content">
-                Step {fetchProgress.step} of {fetchProgress.totalSteps}: {fetchProgress.message}
-              </p>
-              <p className="text-xs theme-text-muted">
-                Requests are paced politely to respect Torn API rate limits.
-              </p>
-            </div>
-            <button
-              type="button"
-              className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
-              onClick={handleCancelFetch}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* API Key Form — no `name` attribute on key input & POST method guard against native GET submit leakage */}
+            <form
+              method="post"
+              onSubmit={handleFetchSubmit}
+              noValidate
+              aria-label="Fetch Torn faction armory data"
+              className="lg:col-span-7 space-y-4"
             >
-              Cancel Fetch
-            </button>
-          </div>
-        )}
+              <div className="space-y-1">
+                <label
+                  htmlFor={apiKeyInputId}
+                  className="block font-[var(--theme-font-display)] text-lg font-bold text-base-content"
+                >
+                  Torn API Key
+                </label>
+                <p className="news-deck">
+                  Uses the same Torn API key as War Report. Needs faction access to view armory
+                  items, loans, and vault balances.{' '}
+                  <a
+                    href={TORN_ARMORY_KEY_CREATE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`underline font-medium text-base-content hover:text-primary ${tableControlFocus}`}
+                  >
+                    Create a ready-made Torn API key &rarr;
+                  </a>
+                </p>
+              </div>
 
-        {/* Status / Error / Partial-Permission Alerts */}
-        {statusNotice && !fetchError && (
-          <div role="status" className="news-clipping text-sm text-base-content">
-            {statusNotice}
-          </div>
-        )}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  id={apiKeyInputId}
+                  type={showApiKey ? 'text' : 'password'}
+                  value={apiKeyInput}
+                  onChange={event => {
+                    const next = event.target.value;
+                    setApiKeyInput(next);
+                    if (!next.trim()) {
+                      setRememberApiKey(false);
+                    }
+                  }}
+                  placeholder="Paste your 16-character Torn API key"
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  disabled={isFetching}
+                  className={`input input-bordered w-full sm:w-auto min-w-0 flex-1 ledger-num ${tableControlFocus}`}
+                />
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    className={`btn btn-outline min-h-11 ${tableControlFocus}`}
+                    onClick={() => setShowApiKey(prev => !prev)}
+                    aria-pressed={showApiKey}
+                    disabled={isFetching}
+                  >
+                    {showApiKey ? 'Hide' : 'Show'}
+                  </button>
+                  <button
+                    type="submit"
+                    className={`btn btn-primary min-h-11 flex-1 sm:flex-initial gap-2 ${tableControlFocus}`}
+                    disabled={isFetching || !hasEnteredKey}
+                  >
+                    <Icon name="refresh" />
+                    <span>{isFetching ? 'Fetching Armory…' : 'Fetch Armory Data'}</span>
+                  </button>
+                </div>
+              </div>
 
-        {fetchError && (
-          <div role="alert" className="news-clipping border-[var(--color-error)] text-sm text-error">
-            {fetchError}
-          </div>
-        )}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label
+                  htmlFor={rememberKeyId}
+                  className={`inline-flex items-center gap-2 text-sm ${
+                    hasEnteredKey && !isFetching
+                      ? 'cursor-pointer text-base-content'
+                      : 'cursor-not-allowed theme-text-muted'
+                  }`}
+                >
+                  <input
+                    id={rememberKeyId}
+                    type="checkbox"
+                    className="checkbox checkbox-sm checkbox-warning"
+                    checked={rememberApiKey}
+                    onChange={event => handleToggleRememberApiKey(event.target.checked)}
+                    disabled={isFetching || !hasEnteredKey}
+                  />
+                  <span>Remember API key on this device</span>
+                </label>
 
-        {snapshot && snapshot.warnings.length > 0 && (
-          <div role="status" className="news-clipping border-[var(--color-warning)] space-y-1.5">
-            <p className="text-xs font-bold uppercase tracking-wider text-base-content">
-              Data Notes ({snapshot.warnings.length})
+                <div className="flex flex-wrap items-center gap-2">
+                  {isFetching && (
+                    <button
+                      type="button"
+                      className={`btn btn-xs btn-outline min-h-11 ${tableControlFocus}`}
+                      onClick={handleCancelFetch}
+                    >
+                      Cancel
+                    </button>
+                  )}
+
+                  {(hasEnteredKey || apiKeyMode !== null) && (
+                    <button
+                      type="button"
+                      className={`btn btn-xs btn-ghost text-error min-h-11 ${tableControlFocus}`}
+                      onClick={handleForgetApiKey}
+                      disabled={isFetching}
+                    >
+                      Forget Key
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {rememberApiKey && hasEnteredKey && (
+                <div
+                  role="note"
+                  className="news-clipping border-[var(--color-warning)] text-xs text-base-content"
+                >
+                  <strong>Shared computer notice:</strong> Remembering your key keeps it saved in
+                  this browser even after you close the window until you click <em>Forget Key</em>.
+                  Leave this unchecked on shared computers so it clears when you close this tab.
+                </div>
+              )}
+            </form>
+
+            {/* Privacy Notice Clipping */}
+            <aside
+              aria-label="API key privacy notice"
+              className="lg:col-span-5 news-clipping flex flex-col gap-3"
+            >
+              <div className="space-y-2">
+                <h2 className="text-base font-bold text-base-content">
+                  Browser-Only Privacy Guarantee
+                </h2>
+                <p className="text-sm theme-text-muted">
+                  This tool runs right inside your browser with no outside server. Your Torn API key
+                  is sent straight to Torn and is never saved on another website or put in the page
+                  address.
+                </p>
+              </div>
+              <p className="text-xs theme-text-muted border-t border-[var(--theme-separator)] pt-2">
+                Need a safe key? Use the ready-made key link to create one with only the armory,
+                balance, member list, and market permissions this page needs.
+              </p>
+            </aside>
+          </div>
+
+          {connectionAlerts}
+        </section>
+      ) : (
+        <section
+          id={setupPanelId}
+          aria-labelledby={`${idPrefix}-connect-heading`}
+          className="news-entry !py-3.5 sm:!py-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1
+                id={`${idPrefix}-connect-heading`}
+                className="text-xl sm:text-2xl font-extrabold text-base-content"
+              >
+                Faction Armory Manager
+              </h1>
+              {apiKeyMode && (
+                <span className="badge badge-outline badge-sm ledger-num">
+                  {keyModeLabel}
+                </span>
+              )}
+            </div>
+            <p className="text-xs theme-text-muted">
+              Connected directly to Torn in your browser.
             </p>
-            <ul className="list-disc pl-5 space-y-1 text-xs text-base-content">
-              {snapshot.warnings.map((warning, idx) => (
-                <li key={idx}>{warning}</li>
-              ))}
-            </ul>
           </div>
-        )}
-      </section>
+
+          {connectionAlerts}
+        </section>
+      )}
 
       {/* ── Entry 2: Armory KPI Strip, Categorized Tabs & Excel Export ── */}
       {snapshot && (
@@ -605,8 +678,10 @@ export function ArmoryManagerApp({
                 Armory Stock &amp; Vault Ledger
               </h2>
               <p className="news-byline">
-                {snapshot.uniqueItems.toLocaleString('en-US')} Unique Items ·{' '}
-                {snapshot.totalItems.toLocaleString('en-US')} Total Units ·{' '}
+                {snapshot.uniqueItems.toLocaleString('en-US')} Unique{' '}
+                {snapshot.uniqueItems === 1 ? 'Item' : 'Items'} ·{' '}
+                {snapshot.totalItems.toLocaleString('en-US')} Total{' '}
+                {snapshot.totalItems === 1 ? 'Unit' : 'Units'} ·{' '}
                 {snapshot.totalLoaned.toLocaleString('en-US')} Currently Loaned
               </p>
             </div>
@@ -748,14 +823,16 @@ export function ArmoryManagerApp({
               {activeTab === 'balances' ? (
                 <span>
                   Showing {filteredMembers.length.toLocaleString('en-US')} of{' '}
-                  {snapshot.memberBalances.length.toLocaleString('en-US')} member balances
+                  {snapshot.memberBalances.length.toLocaleString('en-US')} member{' '}
+                  {snapshot.memberBalances.length === 1 ? 'balance' : 'balances'}
                 </span>
               ) : (
                 <>
                   <span>
                     Showing {filteredItems.length.toLocaleString('en-US')} unique{' '}
                     {filteredItems.length === 1 ? 'item' : 'items'} (
-                    {filteredItemsSummary.qty.toLocaleString('en-US')} total units)
+                    {filteredItemsSummary.qty.toLocaleString('en-US')} total{' '}
+                    {filteredItemsSummary.qty === 1 ? 'unit' : 'units'})
                   </span>
                   <span>
                     Filtered Worth:{' '}
