@@ -1,9 +1,10 @@
 import { flattenAttackToDrizzle, flattenReviveToDrizzle } from './import-mappers';
+import { isTrustedTornApiUrl, TORN_API_ORIGIN } from './torn-api-origin';
 import { getFromParam, getNextUrl, isExhausted, validatePaginationUrl } from './torn-pagination';
 import { sharedTornRateLimiter, type TornRateLimiter } from './torn-rate-limiter';
 import type { RawAttack, RawRevive } from './warMetrics';
 
-export const TORN_API_BASE_URL = 'https://api.torn.com/v2';
+export const TORN_API_BASE_URL = `${TORN_API_ORIGIN}/v2`;
 export const DEFAULT_PACING_MS = 650;
 export const DEFAULT_MAX_RETRIES = 4;
 export const DEFAULT_RETRY_BASE_DELAY_MS = 1000;
@@ -482,13 +483,7 @@ function validateRevivesFullPaginationUrl(next: string, range: TornTimeRangePara
     throw new TornApiError('Invalid Torn pagination URL.', { kind: 'api_error' });
   }
 
-  if (
-    url.origin !== 'https://api.torn.com' ||
-    (url.pathname !== '/v2/faction/revivesFull' && url.pathname !== '/v2/faction/revives') ||
-    url.username ||
-    url.password ||
-    url.hash
-  ) {
+  if (!isTrustedTornApiUrl(url, ['/v2/faction/revivesFull', '/v2/faction/revives'])) {
     throw new TornApiError('Invalid Torn pagination origin or endpoint.', { kind: 'api_error' });
   }
 
@@ -875,13 +870,7 @@ function validateChainsPaginationUrl(next: string, range?: TornTimeRangeParams):
     throw new TornApiError('Invalid Torn pagination URL.', { kind: 'api_error' });
   }
 
-  if (
-    url.origin !== 'https://api.torn.com' ||
-    url.pathname !== '/v2/faction/chains' ||
-    url.username ||
-    url.password ||
-    url.hash
-  ) {
+  if (!isTrustedTornApiUrl(url, ['/v2/faction/chains'])) {
     throw new TornApiError('Invalid Torn pagination origin or endpoint.', { kind: 'api_error' });
   }
 

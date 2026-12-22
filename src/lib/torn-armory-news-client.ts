@@ -8,6 +8,7 @@ import {
   type ArmoryLedgerMeta,
   type LocalDb,
 } from './local-db';
+import { isTrustedTornApiUrl } from './torn-api-origin';
 import {
   abortableSleep,
   DEFAULT_MAX_RETRIES,
@@ -287,13 +288,7 @@ function assertTrustedNewsUrl(rawUrl: string): URL {
     throw new TornApiError('Invalid Torn pagination URL.', { kind: 'api_error' });
   }
 
-  if (
-    url.origin !== 'https://api.torn.com' ||
-    url.pathname !== '/v2/faction/news' ||
-    url.username ||
-    url.password ||
-    url.hash
-  ) {
+  if (!isTrustedTornApiUrl(url, ['/v2/faction/news'])) {
     throw new TornApiError('Invalid Torn pagination origin or endpoint.', {
       kind: 'api_error',
     });

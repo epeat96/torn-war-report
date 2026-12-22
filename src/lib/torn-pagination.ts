@@ -3,6 +3,8 @@
  * Ports the pagination guards from fetch_attacks.py / fetch_revives.py.
  */
 
+import { isTrustedTornApiUrl, TORN_API_ORIGIN } from './torn-api-origin';
+
 const REQUEST_DELAY = 500; // ms between requests
 
 export function sleep(ms: number): Promise<void> {
@@ -28,12 +30,11 @@ export interface ImportRange { from: number; to: number }
 
 /** Rebuild a credential-free URL using only the documented timestamp cursor. */
 export function validatePaginationUrl(next: string, endpoint: ImportEndpoint, range: ImportRange): string {
-  const expected = `https://api.torn.com/v2/faction/${endpoint}`;
+  const expected = `${TORN_API_ORIGIN}/v2/faction/${endpoint}`;
   let url: URL;
   try { url = new URL(next, expected); }
   catch { throw new Error('Invalid Torn pagination URL'); }
-  if (url.origin !== 'https://api.torn.com' || url.pathname !== `/v2/faction/${endpoint}` ||
-      url.username || url.password || url.hash) {
+  if (!isTrustedTornApiUrl(url, [`/v2/faction/${endpoint}`])) {
     throw new Error('Invalid Torn pagination origin or endpoint');
   }
   const cursors = url.searchParams.getAll('from');

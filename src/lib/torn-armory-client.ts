@@ -17,9 +17,10 @@ import {
   type TornClientOptions,
   type TornUserSession,
 } from './torn-client';
+import { TORN_API_ORIGIN } from './torn-api-origin';
 import { sharedTornRateLimiter, type TornRateLimiter } from './torn-rate-limiter';
 
-export const TORN_API_V1_BASE_URL = 'https://api.torn.com';
+export const TORN_API_V1_BASE_URL = TORN_API_ORIGIN;
 export const ARMORY_SELECTIONS_QUERY = ARMORY_CATEGORIES.join(',');
 
 export type ArmoryFetchPhase =

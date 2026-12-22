@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "astro dev",
+    "dev:mock": "node scripts/dev-mock.mjs",
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
