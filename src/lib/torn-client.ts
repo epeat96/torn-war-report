@@ -1,5 +1,6 @@
 import { flattenAttackToDrizzle, flattenReviveToDrizzle } from './import-mappers';
 import { getFromParam, getNextUrl, isExhausted, validatePaginationUrl } from './torn-pagination';
+import { sharedTornRateLimiter, type TornRateLimiter } from './torn-rate-limiter';
 import type { RawAttack, RawRevive } from './warMetrics';
 
 export const TORN_API_BASE_URL = 'https://api.torn.com/v2';
@@ -249,6 +250,7 @@ export interface TornClientOptions {
   retryBaseDelayMs?: number;
   onProgress?: (progress: FetchProgress) => void;
   sleepFn?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  rateLimiter?: TornRateLimiter | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -381,11 +383,28 @@ async function tornGetJson(url: string, apiKey: string, opts: TornClientOptions 
   const sleepFn = opts.sleepFn ?? abortableSleep;
   const maxRetries = Math.max(0, opts.maxRetries ?? DEFAULT_MAX_RETRIES);
   const retryBaseDelayMs = Math.max(0, opts.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS);
+  const activeLimiter =
+    opts.rateLimiter !== undefined
+      ? opts.rateLimiter
+      : opts.fetchFn === undefined
+        ? sharedTornRateLimiter
+        : null;
   const { signal } = opts;
 
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) {
       throw new TornApiError('Request cancelled.', { kind: 'aborted' });
+    }
+
+    if (activeLimiter) {
+      try {
+        await activeLimiter.acquire('foreground', signal);
+      } catch (err) {
+        if (signal?.aborted || isAbortException(err)) {
+          throw new TornApiError('Request cancelled.', { kind: 'aborted', cause: err });
+        }
+        throw err;
+      }
     }
 
     let response: Response;
@@ -417,9 +436,10 @@ async function tornGetJson(url: string, apiKey: string, opts: TornClientOptions 
     const isRateLimited = response.status === 429 || tornErr?.code === 5;
 
     if (isRateLimited) {
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('Retry-After'));
+      const delayMs = retryAfterMs ?? retryBaseDelayMs * 2 ** attempt;
+      activeLimiter?.notifyRateLimited(retryAfterMs ?? delayMs);
       if (attempt < maxRetries) {
-        const retryAfterMs = parseRetryAfterMs(response.headers.get('Retry-After'));
-        const delayMs = retryAfterMs ?? retryBaseDelayMs * 2 ** attempt;
         try {
           await sleepFn(delayMs, signal);
         } catch (err) {

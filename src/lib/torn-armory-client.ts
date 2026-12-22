@@ -17,6 +17,7 @@ import {
   type TornClientOptions,
   type TornUserSession,
 } from './torn-client';
+import { sharedTornRateLimiter, type TornRateLimiter } from './torn-rate-limiter';
 
 export const TORN_API_V1_BASE_URL = 'https://api.torn.com';
 export const ARMORY_SELECTIONS_QUERY = ARMORY_CATEGORIES.join(',');
@@ -38,6 +39,7 @@ export interface ArmoryFetchProgress {
 
 export interface TornArmoryClientOptions extends Omit<TornClientOptions, 'onProgress'> {
   onProgress?: (progress: ArmoryFetchProgress) => void;
+  rateLimiter?: TornRateLimiter | null;
 }
 
 export interface ArmoryFetchResult {
@@ -175,11 +177,28 @@ async function tornArmoryGetJson(
   const sleepFn = opts.sleepFn ?? abortableSleep;
   const maxRetries = Math.max(0, opts.maxRetries ?? DEFAULT_MAX_RETRIES);
   const retryBaseDelayMs = Math.max(0, opts.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS);
+  const activeLimiter =
+    opts.rateLimiter !== undefined
+      ? opts.rateLimiter
+      : opts.fetchFn === undefined
+        ? sharedTornRateLimiter
+        : null;
   const { signal } = opts;
 
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) {
       throw new TornApiError('Request cancelled.', { kind: 'aborted' });
+    }
+
+    if (activeLimiter) {
+      try {
+        await activeLimiter.acquire('foreground', signal);
+      } catch (err) {
+        if (signal?.aborted || isAbortException(err)) {
+          throw new TornApiError('Request cancelled.', { kind: 'aborted', cause: err });
+        }
+        throw err;
+      }
     }
 
     let response: Response;
@@ -211,9 +230,10 @@ async function tornArmoryGetJson(
     const isRateLimited = response.status === 429 || tornErr?.code === 5;
 
     if (isRateLimited) {
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('Retry-After'));
+      const delayMs = retryAfterMs ?? retryBaseDelayMs * 2 ** attempt;
+      activeLimiter?.notifyRateLimited(retryAfterMs ?? delayMs);
       if (attempt < maxRetries) {
-        const retryAfterMs = parseRetryAfterMs(response.headers.get('Retry-After'));
-        const delayMs = retryAfterMs ?? retryBaseDelayMs * 2 ** attempt;
         try {
           await sleepFn(delayMs, signal);
         } catch (err) {
@@ -380,6 +400,7 @@ export async function fetchArmorySnapshot(
     maxRetries: opts.maxRetries,
     retryBaseDelayMs: opts.retryBaseDelayMs,
     sleepFn: opts.sleepFn,
+    rateLimiter: opts.rateLimiter,
   };
 
   opts.onProgress?.({
