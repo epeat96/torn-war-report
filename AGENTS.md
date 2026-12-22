@@ -23,6 +23,7 @@ Write all user-facing text (pages, buttons, tooltips, help notes, error messages
 - **No unnecessary technical jargon in the UI:** Avoid words normal Torn players do not need to know, such as `IndexedDB`, `localStorage`, `sessionStorage`, `client-only`, `static`, `API v1/v2`, `deflate`, `Base41`, `Alphanumeric`, `columnar binary`, `M3`, `QR v40-L`, `23,648-bit`, `WAI-ARIA`, `payload`, `codec`, `URL hash/fragment`, `hydration`, `sanitized`, or `semver`.
 - **Say what it does in plain words:** e.g. say *"saved in this browser"* instead of *"cached in IndexedDB"*, *"stays only until you close this tab"* instead of *"kept in sessionStorage"*, *"runs right in your browser with no outside server"* instead of *"100% static client-only architecture"*, and *"Share Link"* instead of *"Compressed #data URL payload"*.
 - **Keep familiar Torn game words and common file types:** Terms Torn players use every day (`Ranked War`, `War ID`, `Xanax`, `Chain`, `Respect`, `Retaliation`, `Armory`, `Vault`, `TCT`) and common file names (`PDF`, `PNG`, `.mp4`, `Excel`, `CSV`) are fine.
+- **UTC -> TCT:** Always display and refer to times as **TCT** (Torn City Time), never `UTC`. They are the same timezone, and Torn players are familiar with `TCT` rather than `UTC`.
 
 ## What's New / Release Notes Policy
 
