@@ -8,10 +8,16 @@ import {
   groupArmoryItemsByCategory,
   type ArmorySnapshot,
 } from './armory';
+import type {
+  ArmoryReconciliationReport,
+  ReconciliationStatus,
+} from './armory-reconciliation';
+import { createCsvBlob, type CsvCell } from './csv-export';
 
 export interface ArmoryExcelOptions {
   exportedAt?: Date;
   factionName?: string;
+  reconciliation?: ArmoryReconciliationReport | null;
 }
 
 export interface ArmoryExcelExportResult {
@@ -21,6 +27,7 @@ export interface ArmoryExcelExportResult {
 
 const CURRENCY_FORMAT = '$#,##0;-$#,##0;$0';
 const INTEGER_FORMAT = '#,##0';
+const SIGNED_INTEGER_FORMAT = '+#,##0;-#,##0;0';
 
 const HEADER_FILL = '#1C1B18';
 const HEADER_TEXT = '#F5F0E4';
@@ -576,7 +583,290 @@ export function buildArmoryWorkbookSheets(
     });
   }
 
+  if (options.reconciliation && options.reconciliation.items.length > 0) {
+    sheets.push(buildReconciliationSheet(options.reconciliation));
+  }
+
   return sheets;
+}
+
+function formatReconciliationStatusLabel(status: ReconciliationStatus): string {
+  switch (status) {
+    case 'reconciled':
+      return 'Reconciled';
+    case 'partial-history':
+      return 'Partial history';
+    case 'needs-review':
+      return 'Needs review';
+  }
+}
+
+function buildReconciliationSheet(
+  reconciliation: ArmoryReconciliationReport,
+): Sheet<ArrayBuffer | Blob> {
+  const rows: Row[] = [
+    [
+      headerCell('Item', 'left'),
+      headerCell('Category', 'left'),
+      headerCell('Deposited', 'right'),
+      headerCell('Used', 'right'),
+      headerCell('Retrieved / Given', 'right'),
+      headerCell('Loaned', 'right'),
+      headerCell('Returned', 'right'),
+      headerCell('Net Logged Change', 'right'),
+      headerCell('Current Stock', 'right'),
+      headerCell('Implied Starting Stock', 'right'),
+      headerCell('Status', 'left'),
+    ],
+  ];
+
+  let totalDeposited = 0;
+  let totalUsed = 0;
+  let totalRetrievedOrGiven = 0;
+  let totalLoaned = 0;
+  let totalReturned = 0;
+  let totalNetChange = 0;
+  let totalCurrentStock = 0;
+  let totalImpliedStarting = 0;
+  let hasCurrentStock = false;
+  let hasImpliedStarting = false;
+
+  for (const row of reconciliation.items) {
+    totalDeposited += row.deposited;
+    totalUsed += row.used;
+    totalRetrievedOrGiven += row.retrievedOrGiven;
+    totalLoaned += row.loaned;
+    totalReturned += row.returned;
+    totalNetChange += row.netLoggedChange;
+    if (row.currentStock !== null) {
+      totalCurrentStock += row.currentStock;
+      hasCurrentStock = true;
+    }
+    if (row.impliedStartingStock !== null) {
+      totalImpliedStarting += row.impliedStartingStock;
+      hasImpliedStarting = true;
+    }
+
+    const categoryLabel =
+      row.category === 'other' ? 'Other' : ARMORY_CATEGORY_LABELS[row.category];
+
+    rows.push([
+      { value: sanitizeExcelText(row.itemName), type: String },
+      { value: sanitizeExcelText(categoryLabel), type: String },
+      { value: row.deposited, type: Number, format: INTEGER_FORMAT, align: 'right' },
+      { value: row.used, type: Number, format: INTEGER_FORMAT, align: 'right' },
+      { value: row.retrievedOrGiven, type: Number, format: INTEGER_FORMAT, align: 'right' },
+      { value: row.loaned, type: Number, format: INTEGER_FORMAT, align: 'right' },
+      { value: row.returned, type: Number, format: INTEGER_FORMAT, align: 'right' },
+      { value: row.netLoggedChange, type: Number, format: SIGNED_INTEGER_FORMAT, align: 'right' },
+      row.currentStock !== null
+        ? { value: row.currentStock, type: Number, format: INTEGER_FORMAT, align: 'right' }
+        : { value: '—', type: String, align: 'right' },
+      row.impliedStartingStock !== null
+        ? { value: row.impliedStartingStock, type: Number, format: INTEGER_FORMAT, align: 'right' }
+        : { value: '—', type: String, align: 'right' },
+      { value: formatReconciliationStatusLabel(row.status), type: String },
+    ]);
+  }
+
+  const itemCount = reconciliation.items.length;
+  rows.push([
+    {
+      value: `Total (${itemCount.toLocaleString('en-US')} ${itemCount === 1 ? 'item' : 'items'})`,
+      type: String,
+      fontWeight: 'bold',
+      backgroundColor: TOTAL_FILL,
+      topBorderStyle: 'thin',
+      topBorderColor: BORDER_COLOR,
+    },
+    {
+      value: '',
+      type: String,
+      backgroundColor: TOTAL_FILL,
+      topBorderStyle: 'thin',
+      topBorderColor: BORDER_COLOR,
+    },
+    {
+      value: totalDeposited,
+      type: Number,
+      format: INTEGER_FORMAT,
+      fontWeight: 'bold',
+      align: 'right',
+      backgroundColor: TOTAL_FILL,
+      topBorderStyle: 'thin',
+      topBorderColor: BORDER_COLOR,
+    },
+    {
+      value: totalUsed,
+      type: Number,
+      format: INTEGER_FORMAT,
+      fontWeight: 'bold',
+      align: 'right',
+      backgroundColor: TOTAL_FILL,
+      topBorderStyle: 'thin',
+      topBorderColor: BORDER_COLOR,
+    },
+    {
+      value: totalRetrievedOrGiven,
+      type: Number,
+      format: INTEGER_FORMAT,
+      fontWeight: 'bold',
+      align: 'right',
+      backgroundColor: TOTAL_FILL,
+      topBorderStyle: 'thin',
+      topBorderColor: BORDER_COLOR,
+    },
+    {
+      value: totalLoaned,
+      type: Number,
+      format: INTEGER_FORMAT,
+      fontWeight: 'bold',
+      align: 'right',
+      backgroundColor: TOTAL_FILL,
+      topBorderStyle: 'thin',
+      topBorderColor: BORDER_COLOR,
+    },
+    {
+      value: totalReturned,
+      type: Number,
+      format: INTEGER_FORMAT,
+      fontWeight: 'bold',
+      align: 'right',
+      backgroundColor: TOTAL_FILL,
+      topBorderStyle: 'thin',
+      topBorderColor: BORDER_COLOR,
+    },
+    {
+      value: totalNetChange,
+      type: Number,
+      format: SIGNED_INTEGER_FORMAT,
+      fontWeight: 'bold',
+      align: 'right',
+      backgroundColor: TOTAL_FILL,
+      topBorderStyle: 'thin',
+      topBorderColor: BORDER_COLOR,
+    },
+    hasCurrentStock
+      ? {
+          value: totalCurrentStock,
+          type: Number,
+          format: INTEGER_FORMAT,
+          fontWeight: 'bold',
+          align: 'right',
+          backgroundColor: TOTAL_FILL,
+          topBorderStyle: 'thin',
+          topBorderColor: BORDER_COLOR,
+        }
+      : {
+          value: '—',
+          type: String,
+          fontWeight: 'bold',
+          align: 'right',
+          backgroundColor: TOTAL_FILL,
+          topBorderStyle: 'thin',
+          topBorderColor: BORDER_COLOR,
+        },
+    hasImpliedStarting
+      ? {
+          value: totalImpliedStarting,
+          type: Number,
+          format: INTEGER_FORMAT,
+          fontWeight: 'bold',
+          align: 'right',
+          backgroundColor: TOTAL_FILL,
+          topBorderStyle: 'thin',
+          topBorderColor: BORDER_COLOR,
+        }
+      : {
+          value: '—',
+          type: String,
+          fontWeight: 'bold',
+          align: 'right',
+          backgroundColor: TOTAL_FILL,
+          topBorderStyle: 'thin',
+          topBorderColor: BORDER_COLOR,
+        },
+    {
+      value: reconciliation.summary.fullHistoryComplete
+        ? 'Complete history'
+        : 'Partial history',
+      type: String,
+      fontWeight: 'bold',
+      backgroundColor: TOTAL_FILL,
+      topBorderStyle: 'thin',
+      topBorderColor: BORDER_COLOR,
+    },
+  ]);
+
+  return {
+    sheet: sanitizeSheetName('Reconciliation'),
+    data: rows,
+    stickyRowsCount: 1,
+    columns: [
+      { width: 32 },
+      { width: 14 },
+      { width: 13 },
+      { width: 12 },
+      { width: 18 },
+      { width: 12 },
+      { width: 12 },
+      { width: 18 },
+      { width: 15 },
+      { width: 22 },
+      { width: 16 },
+    ],
+  };
+}
+
+export function buildArmoryReconciliationCsvExport(
+  reconciliation: ArmoryReconciliationReport,
+  factionName?: string | null,
+  exportedAt: Date = new Date(),
+): { blob: Blob; filename: string } {
+  const headers: CsvCell[] = [
+    'Item',
+    'Category',
+    'Deposited',
+    'Used',
+    'Retrieved / Given',
+    'Loaned',
+    'Returned',
+    'Net Logged Change',
+    'Current Available',
+    'Current Loaned',
+    'Current Stock',
+    'Implied Starting Stock',
+    'Status',
+  ];
+
+  const rows: CsvCell[][] = reconciliation.items.map(row => [
+    row.itemName,
+    row.category === 'other' ? 'Other' : ARMORY_CATEGORY_LABELS[row.category],
+    row.deposited,
+    row.used,
+    row.retrievedOrGiven,
+    row.loaned,
+    row.returned,
+    row.netLoggedChange,
+    row.currentAvailable ?? '',
+    row.currentLoaned ?? '',
+    row.currentStock ?? '',
+    row.impliedStartingStock ?? '',
+    formatReconciliationStatusLabel(row.status),
+  ]);
+
+  const slug =
+    (factionName ?? 'faction')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'faction';
+  const dateStamp = exportedAt.toISOString().slice(0, 10);
+
+  return {
+    blob: createCsvBlob([headers, ...rows]),
+    filename: `torn-armory-reconciliation-${slug}-${dateStamp}.csv`,
+  };
 }
 
 export async function generateArmoryWorkbookArrayBuffer(

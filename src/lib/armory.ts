@@ -22,7 +22,7 @@ export const ARMORY_CATEGORY_LABELS: Record<ArmoryCategory, string> = {
   cesium: 'Cesium',
 };
 
-export type ArmoryTabId = 'all' | ArmoryCategory | 'balances';
+export type ArmoryTabId = 'all' | ArmoryCategory | 'balances' | 'history';
 export type LoanStatusFilter = 'all' | 'available' | 'loaned';
 export type ArmorySortKey =
   | 'name'
@@ -114,7 +114,7 @@ export interface NormalizeArmoryInput {
 }
 
 export interface ArmoryFilterSortOptions {
-  category?: 'all' | ArmoryCategory;
+  category?: ArmoryTabId;
   search?: string;
   loanStatus?: LoanStatusFilter;
   sortKey?: ArmorySortKey;
@@ -938,6 +938,7 @@ export function filterAndSortArmoryItems(
   options: ArmoryFilterSortOptions = {},
 ): ArmoryItem[] {
   const category = options.category ?? 'all';
+  if (category === 'balances' || category === 'history') return [];
   const loanStatus = options.loanStatus ?? 'all';
   const query = (options.search ?? '').trim().toLowerCase();
   const sortKey = options.sortKey ?? 'totalValue';
