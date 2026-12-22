@@ -1,6 +1,7 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import type { ApiKeyPersistenceMode } from '../../lib/api-key-storage';
 import { parseReportSnapshot, type WarReportSnapshot } from '../../lib/report-snapshot';
+import { tableControlFocus } from '../../lib/table-accessibility-controls';
 
 export interface PrivacyStorageControlsProps {
   storageOptedIn: boolean;
@@ -18,6 +19,7 @@ export interface PrivacyStorageControlsProps {
   canExportSnapshot?: boolean;
   onExportSnapshot?: () => void;
   onImportSnapshot?: (snapshot: WarReportSnapshot) => void;
+  onClose?: () => void;
 
   idPrefix?: string;
   className?: string;
@@ -36,6 +38,7 @@ export function PrivacyStorageControls({
   canExportSnapshot = false,
   onExportSnapshot,
   onImportSnapshot,
+  onClose,
   idPrefix = 'privacy-storage',
   className = '',
 }: PrivacyStorageControlsProps) {
@@ -45,6 +48,18 @@ export function PrivacyStorageControls({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    if (!onClose || typeof window === 'undefined') return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   const headingId = `${idPrefix}-heading`;
   const storageToggleId = `${idPrefix}-opt-in`;
   const storageHelpId = `${idPrefix}-opt-in-help`;
@@ -53,9 +68,9 @@ export function PrivacyStorageControls({
   const importInputId = `${idPrefix}-import-snapshot`;
 
   const storageStatusLabel = !storageOptedIn
-    ? 'In-memory only'
+    ? 'Temporary'
     : storagePersisted === true
-      ? 'Persisted'
+      ? 'Saved in browser'
       : 'Browser managed';
 
   const storageBadgeClass = !storageOptedIn
@@ -106,10 +121,10 @@ export function PrivacyStorageControls({
     try {
       await onClearAllLocalData();
       setConfirmingClear(false);
-      setStatusMessage('All local war caches, reports, preferences, and stored API keys were cleared.');
+      setStatusMessage('All saved wars, reports, settings, and stored API keys were cleared from this browser.');
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : 'Unable to clear all local browser data.',
+        error instanceof Error ? error.message : 'Unable to clear all saved browser data.',
       );
     } finally {
       setBusyAction(null);
@@ -128,11 +143,11 @@ export function PrivacyStorageControls({
       const snapshot = parseReportSnapshot(text);
       onImportSnapshot?.(snapshot);
       setStatusMessage(
-        `Loaded snapshot vs ${snapshot.report.meta.opposingFactionName} (offline mode ready).`,
+        `Opened saved war file vs ${snapshot.report.meta.opposingFactionName} (offline mode ready).`,
       );
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : 'Could not import JSON snapshot file.',
+        error instanceof Error ? error.message : 'Could not open this saved war file.',
       );
     } finally {
       setBusyAction(null);
@@ -157,9 +172,21 @@ export function PrivacyStorageControls({
               Runs Only in Your Browser · Nothing Is Saved Unless You Turn It On Below
             </p>
           </div>
-          <span className={`badge badge-sm ${storageBadgeClass}`} data-testid="storage-status-badge">
-            {storageStatusLabel}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className={`badge badge-sm ${storageBadgeClass}`} data-testid="storage-status-badge">
+              {storageStatusLabel}
+            </span>
+            {onClose && (
+              <button
+                type="button"
+                className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
+                onClick={onClose}
+                aria-label="Close Privacy & Saved Browser Data"
+              >
+                Close
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 1. Opt-in IndexedDB browser storage */}
@@ -263,14 +290,14 @@ export function PrivacyStorageControls({
                 setStatusMessage('Saved war backup file.');
               }}
             >
-              Export JSON Snapshot
+              Save War Backup File
             </button>
 
             <label
               htmlFor={importInputId}
               className="btn btn-outline btn-sm cursor-pointer"
             >
-              <span>Import JSON Snapshot</span>
+              <span>Open Saved War File</span>
               <input
                 ref={fileInputRef}
                 id={importInputId}
@@ -337,7 +364,7 @@ export function PrivacyStorageControls({
               className="alert alert-error alert-soft flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between"
             >
               <span className="text-xs font-medium">
-                Delete all cached wars, saved reports, scoring presets, payout progress, and stored API
+                Delete all saved wars, reports, scoring rules, payout progress, and stored API
                 keys from this browser?
               </span>
               <div className="flex shrink-0 items-center gap-2">

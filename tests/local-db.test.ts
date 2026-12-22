@@ -416,7 +416,7 @@ test('clearAllLocalData deletes IndexedDB database, clears torn-pages:* keys in 
   assert.deepEqual(sessionStorage.dump(), { 'other:session': 'keep-session' });
 });
 
-test('PrivacyStorageControls renders opt-in storage, split API key controls, clear button, and offline JSON snapshot actions', () => {
+test('PrivacyStorageControls renders opt-in storage, split API key controls, close button, clear button, and plain-English war backup actions', () => {
   const html = renderToStaticMarkup(
     createElement(PrivacyStorageControls, {
       storageOptedIn: true,
@@ -431,18 +431,21 @@ test('PrivacyStorageControls renders opt-in storage, split API key controls, cle
       canExportSnapshot: true,
       onExportSnapshot: () => {},
       onImportSnapshot: () => {},
+      onClose: () => {},
     }),
   );
 
   assert.match(html, /Save wars, reports, and scoring rules in this browser/);
-  assert.match(html, /Persisted/);
+  assert.match(html, /Saved in browser/);
+  assert.match(html, /aria-label="Close Privacy &amp; Saved Browser Data"[^>]*>Close</);
   assert.match(html, /Remember API key on this device/);
   assert.match(html, /shared/i);
   assert.match(html, /Forget API Key/);
   assert.match(html, /Clear all local data/);
-  assert.match(html, /Export JSON Snapshot/);
-  assert.match(html, /Import JSON Snapshot/);
+  assert.match(html, /Save War Backup File/);
+  assert.match(html, /Open Saved War File/);
   assert.match(html, /accept="application\/json,\.json"/);
+  assert.doesNotMatch(html, /Persisted|Export JSON Snapshot|Import JSON Snapshot/);
 
   const inMemoryHtml = renderToStaticMarkup(
     createElement(PrivacyStorageControls, {
@@ -461,9 +464,9 @@ test('PrivacyStorageControls renders opt-in storage, split API key controls, cle
     }),
   );
 
-  assert.match(inMemoryHtml, /In-memory only/);
+  assert.match(inMemoryHtml, /Temporary/);
   assert.match(inMemoryHtml, /Remembered on device/);
-  assert.match(inMemoryHtml, /disabled=""[^>]*>Export JSON Snapshot|Export JSON Snapshot/);
+  assert.match(inMemoryHtml, /disabled=""[^>]*>Save War Backup File|Save War Backup File/);
 });
 
 test('deleteWarCache, deleteSavedReport, and updatedAt sorting work when consented', async () => {

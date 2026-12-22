@@ -348,6 +348,14 @@ function resolveWarOutcome(war: RankedWarSummary): 'unknown' | 'victory' | 'defe
   return war.winnerId === war.ourFactionId ? 'victory' : 'defeat';
 }
 
+function formatWarOutcomeStamp(result?: string | null): string | null {
+  if (!result || result === 'unknown') return null;
+  if (result === 'victory') return 'VICTORY';
+  if (result === 'defeat') return 'DEFEAT';
+  if (result === 'draw') return 'DRAW';
+  return result.toUpperCase();
+}
+
 function normalizeForAccolades(report: ReportData): WarMetricsResult {
   const safeMembers = (report.attacks?.members ?? []).map((m: MemberAttackMetrics) => {
     const rec = m as unknown as Partial<WarMetricsResult['attacks']['members'][number]>;
@@ -452,6 +460,28 @@ export function WarLedgerApp({
   const rememberKeyId = `${idPrefix}-remember-key`;
   const offlineImportId = `${idPrefix}-offline-import`;
   const privacyDrawerId = `${idPrefix}-privacy-drawer`;
+  const wireHeadingId = `${idPrefix}-wire-heading`;
+  const wireDeskBodyId = `${idPrefix}-wire-desk-body`;
+  const privacyTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const reportArticleRef = useRef<HTMLElement | null>(null);
+  const hasInitialReport = Boolean(initialRawData || initialSnapshot);
+  const [wireDeskOpen, setWireDeskOpen] = useState<boolean>(() => !hasInitialReport);
+
+  const revealLoadedReport = useCallback(() => {
+    setWireDeskOpen(false);
+    if (typeof window === 'undefined') return;
+    window.requestAnimationFrame(() => {
+      const el = reportArticleRef.current;
+      if (!el || typeof el.scrollIntoView !== 'function') return;
+      const prefersReduced =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({
+        behavior: prefersReduced ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    });
+  }, []);
 
   // ── Connection & Wire Desk state ──
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -486,7 +516,9 @@ export function WarLedgerApp({
 
   // ── Privacy & Opt-In IndexedDB state ──
   const [privacyOpen, setPrivacyOpen] = useState(initialPrivacyOpen);
-  const [storageOptedIn, setStorageOptedIn] = useState(false);
+  const [storageOptedIn, setStorageOptedIn] = useState<boolean>(
+    () => providedDb?.isStorageOptedIn() ?? false,
+  );
   const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
   const [warCacheMap, setWarCacheMap] = useState<Map<string, CachedWarData>>(() => new Map());
   const [savedReports, setSavedReports] = useState<SavedReportRecord[]>([]);
@@ -946,6 +978,7 @@ export function WarLedgerApp({
     setPayoutInitialState(null);
     latestPayoutStateRef.current = normalizeLocalPayoutState(null);
     setPayoutHydrationVersion(v => v + 1);
+    setWireDeskOpen(true);
     setDeskNotice('All saved wars, reports, settings, and API keys have been cleared from this browser.');
   };
 
@@ -1135,6 +1168,7 @@ export function WarLedgerApp({
             ? `Merged ${fetchedAttacks.length} attack rows and ${fetchedRevives.length} revive rows (${mergedAttacks.length} total attacks, ${mergedRevives.length} total revives).`
             : `Fetched ${mergedAttacks.length} attacks and ${mergedRevives.length} revives for ${reportLabel}.`,
         );
+        revealLoadedReport();
       } catch (err) {
         if (err instanceof TornApiError && err.kind === 'aborted') {
           setDeskNotice('Fetch cancelled before completion.');
@@ -1157,6 +1191,7 @@ export function WarLedgerApp({
       hydratePayoutForWar,
       getDb,
       refreshLocalIndex,
+      revealLoadedReport,
     ],
   );
 
@@ -1199,9 +1234,10 @@ export function WarLedgerApp({
       await hydratePayoutForWar(session.factionId, war.warId);
       setDeskNotice(
         cached.warEnded
-          ? `Loaded finalized War #${war.warId} from local cache (${cached.attacks.length} attacks, ${cached.revives.length} revives).`
-          : `Loaded cached War #${war.warId} (recorded while live). Click "Refresh final flags" to overwrite with Torn's finalized war flags.`,
+          ? `Loaded finalized War #${war.warId} from saved browser data (${cached.attacks.length} attacks, ${cached.revives.length} revives).`
+          : `Loaded saved War #${war.warId} (recorded while live). Click "Refresh final flags" to overwrite with Torn's finalized war flags.`,
       );
+      revealLoadedReport();
       return;
     }
 
@@ -1406,10 +1442,11 @@ export function WarLedgerApp({
       latestPayoutStateRef.current = normalizeLocalPayoutState(importedPayout);
       setPayoutHydrationVersion(v => v + 1);
       setDeskNotice(
-        `Loaded offline JSON snapshot (${ourFactionLabel(snapshot.report.meta)} vs. ${opponentFactionLabel(snapshot.report.meta)}).`,
+        `Opened saved war file (${ourFactionLabel(snapshot.report.meta)} vs. ${opponentFactionLabel(snapshot.report.meta)}).`,
       );
+      revealLoadedReport();
     },
-    [],
+    [revealLoadedReport],
   );
 
   const handleWireDeskImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -1422,7 +1459,7 @@ export function WarLedgerApp({
       handleImportSnapshot(snapshot);
     } catch (err) {
       setImportError(
-        err instanceof Error ? err.message : 'Unable to parse the selected JSON snapshot file.',
+        err instanceof Error ? err.message : 'Could not read that saved war file. Make sure you chose a valid war backup file.',
       );
     } finally {
       if (offlineFileInputRef.current) offlineFileInputRef.current.value = '';
@@ -1471,7 +1508,7 @@ export function WarLedgerApp({
       updatedAt: Date.now(),
     });
     await refreshLocalIndex(session?.factionId);
-    setDeskNotice(`Saved "${name}" to local browser reports.`);
+    setDeskNotice(`Saved "${name}" in this browser.`);
   };
 
   const handleLoadSavedReport = async (record: SavedReportRecord) => {
@@ -1527,6 +1564,7 @@ export function WarLedgerApp({
     });
     await hydratePayoutForWar(record.factionId, record.warId ?? record.id);
     setDeskNotice(`Loaded saved report "${record.name}".`);
+    revealLoadedReport();
   };
 
   const handleDeleteSavedReport = async (id: string) => {
@@ -1584,6 +1622,9 @@ export function WarLedgerApp({
       : isSnapshotSource
         ? 'SNAPSHOT'
         : 'FINAL';
+
+  const outcomeStampLabel = formatWarOutcomeStamp(activeReport?.warResult);
+  const isWireDeskExpanded = !activeReport || wireDeskOpen;
 
   const payoutContextKey = activeReport
     ? `${activeReport.meta.ourFactionId}:${String(activeReportMeta.warId ?? 'custom')}:${payoutHydrationVersion}`
@@ -1690,7 +1731,7 @@ export function WarLedgerApp({
               ) : (
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-base-content/40 inline-block" aria-hidden="true" />
-                  {isSnapshotSource ? 'Offline snapshot mode' : 'Not connected'}
+                  {isSnapshotSource ? 'Offline backup file' : 'Not connected'}
                 </span>
               )}
             </div>
@@ -1698,6 +1739,7 @@ export function WarLedgerApp({
 
           <div className="flex flex-wrap items-center gap-2">
             <button
+              ref={privacyTriggerRef}
               type="button"
               className={`btn btn-sm btn-outline min-h-11 gap-2 ${tableControlFocus}`}
               aria-expanded={privacyOpen}
@@ -1709,7 +1751,7 @@ export function WarLedgerApp({
               <span
                 className={`badge badge-xs ${storageOptedIn ? 'badge-success' : 'badge-ghost'}`}
               >
-                {storageOptedIn ? 'Local DB' : 'In-memory'}
+                {storageOptedIn ? 'Browser saved' : 'Temporary'}
               </span>
             </button>
           </div>
@@ -1732,56 +1774,24 @@ export function WarLedgerApp({
             canExportSnapshot={Boolean(activeReport)}
             onExportSnapshot={handleExportSnapshot}
             onImportSnapshot={handleImportSnapshot}
+            onClose={() => {
+              setPrivacyOpen(false);
+              privacyTriggerRef.current?.focus();
+            }}
           />
         </div>
       )}
 
       {/* ── News Entry 1: Wire Desk (API Connection, Offline Archive & War Picker) ── */}
-      <section aria-labelledby={`${idPrefix}-wire-heading`} className="news-entry space-y-5">
-        <div className="news-entry-header">
-          <div className="space-y-1">
-            <h2 id={`${idPrefix}-wire-heading`} className="theme-section-title">Connect &amp; Pick a War</h2>
-            <p className="news-byline">
-              Direct Connection to Torn · Your Key Never Leaves Your Browser
-            </p>
-          </div>
-
-          {session && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="badge badge-outline badge-sm ledger-num">
-                {roster.length} roster members
-              </span>
-              <span className="badge badge-ghost badge-sm">
-                {apiKeyMode === 'device' ? 'Key remembered on device' : 'Key in session only'}
-              </span>
-              <button
-                type="button"
-                className={`btn btn-sm btn-ghost min-h-11 gap-1.5 ${tableControlFocus}`}
-                onClick={() => void handleReloadWars()}
-                disabled={isConnecting || isFetching}
-              >
-                <Icon name="refresh" />
-                <span>Reload Wars</span>
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
-                onClick={() => offlineFileInputRef.current?.click()}
-              >
-                Import JSON
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm btn-error btn-outline min-h-11 ${tableControlFocus}`}
-                onClick={handleForgetApiKey}
-              >
-                Disconnect / Forget Key
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Hidden shared file input for offline JSON snapshot import */}
+      <section
+        aria-labelledby={wireHeadingId}
+        className={
+          isWireDeskExpanded
+            ? 'news-entry space-y-5'
+            : 'px-4 sm:px-8 py-2.5 border-b border-[var(--theme-border)] bg-base-200/25'
+        }
+      >
+        {/* Hidden shared file input for opening a saved war backup file */}
         <input
           ref={offlineFileInputRef}
           id={offlineImportId}
@@ -1789,244 +1799,363 @@ export function WarLedgerApp({
           accept=".json,application/json"
           className="sr-only"
           onChange={event => void handleWireDeskImportFile(event)}
-          aria-label="Import offline JSON report snapshot"
+          aria-label="Open a saved war backup file"
         />
 
-        {!session ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
-            {/* Column 1: API Key Wire Dispatch */}
-            <form
-              method="post"
-              onSubmit={handleConnectSubmit}
-              className="lg:col-span-7 space-y-4"
-              aria-label="Connect Torn API key"
-            >
-              <div className="space-y-1">
-                <label htmlFor={apiKeyInputId} className="block font-[var(--theme-font-display)] text-lg font-bold text-base-content">
-                  Connect with Your Torn API Key
-                </label>
-                <p className="news-deck">
-                  Needs a Limited Access key with faction access to load wars, members, hits, assists, and revives.{' '}
-                  <a
-                    href={buildTornScopedApiKeyUrl()}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline font-medium text-base-content hover:text-primary"
-                  >
-                    Create a ready-made Torn API key &rarr;
-                  </a>
-                </p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  id={apiKeyInputId}
-                  type={showApiKey ? 'text' : 'password'}
-                  value={apiKeyInput}
-                  onChange={event => setApiKeyInput(event.target.value)}
-                  placeholder="Paste your 16-character Torn API key"
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={isConnecting}
-                  className={`input input-bordered flex-1 min-w-0 ledger-num ${tableControlFocus}`}
-                />
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    className={`btn btn-outline min-h-11 ${tableControlFocus}`}
-                    onClick={() => setShowApiKey(prev => !prev)}
-                    aria-pressed={showApiKey}
-                  >
-                    {showApiKey ? 'Hide' : 'Show'}
-                  </button>
-                  <button
-                    type="submit"
-                    className={`btn btn-primary min-h-11 flex-1 sm:flex-initial ${tableControlFocus}`}
-                    disabled={isConnecting || !apiKeyInput.trim()}
-                  >
-                    {isConnecting ? 'Connecting…' : 'Connect'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label htmlFor={rememberKeyId} className="cursor-pointer inline-flex items-center gap-2 text-sm">
-                  <input
-                    id={rememberKeyId}
-                    type="checkbox"
-                    className="checkbox checkbox-sm checkbox-warning"
-                    checked={rememberApiKey}
-                    onChange={event => handleToggleRememberApiKey(event.target.checked)}
-                    disabled={isConnecting}
-                  />
-                  <span>Remember API key on this device</span>
-                </label>
-
-                {apiKeyInput.trim() && (
-                  <button
-                    type="button"
-                    className={`btn btn-xs btn-ghost text-error min-h-11 ${tableControlFocus}`}
-                    onClick={handleForgetApiKey}
-                  >
-                    Forget Key
-                  </button>
+        {!isWireDeskExpanded ? (
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 text-xs">
+                <h2 id={wireHeadingId} className="news-byline font-semibold text-base-content">
+                  Connect &amp; Pick a War
+                </h2>
+                <span aria-hidden="true" className="theme-text-muted">·</span>
+                <span className="theme-text-muted">
+                  {session
+                    ? `Connected: ${session.userName}`
+                    : isSnapshotSource
+                      ? 'Offline backup file'
+                      : 'Not connected'}
+                </span>
+                {activeReportMeta.warId !== null && (
+                  <>
+                    <span aria-hidden="true" className="theme-text-muted">·</span>
+                    <span className="ledger-num font-medium text-base-content">
+                      War #{String(activeReportMeta.warId)}
+                    </span>
+                  </>
+                )}
+                {storageOptedIn && savedReports.length > 0 && (
+                  <>
+                    <span aria-hidden="true" className="theme-text-muted">·</span>
+                    <span className="ledger-num theme-text-muted">
+                      {savedReports.length} saved {savedReports.length === 1 ? 'report' : 'reports'}
+                    </span>
+                  </>
                 )}
               </div>
 
-              {rememberApiKey && (
-                <div
-                  role="note"
-                  className="news-clipping border-warning text-xs text-base-content"
-                >
-                  <strong>Shared computer warning:</strong> Remembering your key keeps it saved in this browser even after you close the window until you click <em>Forget Key</em>. Leave this unchecked on shared or public computers so it clears as soon as you close the tab.
-                </div>
-              )}
+              <button
+                type="button"
+                className={`btn btn-sm btn-outline min-h-11 shrink-0 ${tableControlFocus}`}
+                aria-expanded={false}
+                aria-controls={wireDeskBodyId}
+                onClick={() => setWireDeskOpen(true)}
+              >
+                Change War / Connection
+              </button>
+            </div>
 
-              {connectionError && (
-                <div
-                  role="alert"
-                  className="news-clipping border-error text-sm text-error space-y-2"
-                >
-                  <p>{connectionError}</p>
-                  {connectionNeedsScopedKey && (
-                    <a
-                      href={buildTornScopedApiKeyUrl()}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`btn btn-outline btn-xs min-h-9 ${tableControlFocus}`}
+            {deskNotice && (
+              <p role="status" aria-live="polite" className="text-xs theme-text-muted">
+                {deskNotice}
+              </p>
+            )}
+            {sharedMovieError && (
+              <div role="alert" className="news-clipping border-error text-xs text-error">
+                {sharedMovieError}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="news-entry-header">
+              <div className="space-y-1">
+                <h2 id={wireHeadingId} className="theme-section-title">Connect &amp; Pick a War</h2>
+                <p className="news-byline">
+                  Direct Connection to Torn · Your Key Never Leaves Your Browser
+                </p>
+              </div>
+
+              {(session || activeReport) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {session && (
+                    <>
+                      <span className="badge badge-outline badge-sm ledger-num">
+                        {roster.length} roster members
+                      </span>
+                      <span className="badge badge-ghost badge-sm">
+                        {apiKeyMode === 'device' ? 'Key remembered on device' : 'Key in session only'}
+                      </span>
+                      <button
+                        type="button"
+                        className={`btn btn-sm btn-ghost min-h-11 gap-1.5 ${tableControlFocus}`}
+                        onClick={() => void handleReloadWars()}
+                        disabled={isConnecting || isFetching}
+                      >
+                        <Icon name="refresh" />
+                        <span>Reload Wars</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
+                        onClick={() => offlineFileInputRef.current?.click()}
+                      >
+                        Open War File
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm btn-error btn-outline min-h-11 ${tableControlFocus}`}
+                        onClick={handleForgetApiKey}
+                      >
+                        Disconnect / Forget Key
+                      </button>
+                    </>
+                  )}
+                  {activeReport && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
+                      aria-expanded={true}
+                      aria-controls={wireDeskBodyId}
+                      onClick={() => setWireDeskOpen(false)}
                     >
-                      Create properly scoped key on Torn &rarr;
-                    </a>
+                      Hide Connection
+                    </button>
                   )}
                 </div>
               )}
-            </form>
+            </div>
 
-            {/* Column 2: Tear-Out Saved War File Clipping */}
-            <div className="lg:col-span-5 news-tearout flex flex-col justify-between gap-4">
-              <div className="space-y-2">
-                <h3 className="text-lg font-bold text-base-content">
-                  Open a Saved War File (Offline)
-                </h3>
-                <p className="news-deck">
-                  Open a saved war backup file right in your browser — no API key needed. View stats, copy Discord summaries or spreadsheets, and work out payouts offline.
-                </p>
-              </div>
+            <div id={wireDeskBodyId} className="space-y-5">
+              {!session ? (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2 items-start">
+                  {/* Column 1: API Key Wire Dispatch */}
+                  <form
+                    method="post"
+                    onSubmit={handleConnectSubmit}
+                    className="lg:col-span-7 space-y-4"
+                    aria-label="Connect Torn API key"
+                  >
+                    <div className="space-y-1">
+                      <label htmlFor={apiKeyInputId} className="block font-[var(--theme-font-display)] text-lg font-bold text-base-content">
+                        Connect with Your Torn API Key
+                      </label>
+                      <p className="news-deck">
+                        Needs a Limited Access key with faction access to load wars, members, hits, assists, and revives.{' '}
+                        <a
+                          href={buildTornScopedApiKeyUrl()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline font-medium text-base-content hover:text-primary"
+                        >
+                          Create a ready-made Torn API key &rarr;
+                        </a>
+                      </p>
+                    </div>
 
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  className={`btn btn-outline w-full sm:w-auto min-h-11 gap-2 ${tableControlFocus}`}
-                  onClick={() => offlineFileInputRef.current?.click()}
-                >
-                  <Icon name="book" />
-                  <span>Import JSON Snapshot</span>
-                </button>
-                {importError && (
-                  <div role="alert" className="news-clipping border-error text-xs text-error">
-                    {importError}
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        id={apiKeyInputId}
+                        type={showApiKey ? 'text' : 'password'}
+                        value={apiKeyInput}
+                        onChange={event => setApiKeyInput(event.target.value)}
+                        placeholder="Paste your 16-character Torn API key"
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={isConnecting}
+                        className={`input input-bordered flex-1 min-w-0 ledger-num ${tableControlFocus}`}
+                      />
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          className={`btn btn-outline min-h-11 ${tableControlFocus}`}
+                          onClick={() => setShowApiKey(prev => !prev)}
+                          aria-pressed={showApiKey}
+                        >
+                          {showApiKey ? 'Hide' : 'Show'}
+                        </button>
+                        <button
+                          type="submit"
+                          className={`btn btn-primary min-h-11 flex-1 sm:flex-initial ${tableControlFocus}`}
+                          disabled={isConnecting || !apiKeyInput.trim()}
+                        >
+                          {isConnecting ? 'Connecting…' : 'Connect'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <label htmlFor={rememberKeyId} className="cursor-pointer inline-flex items-center gap-2 text-sm">
+                        <input
+                          id={rememberKeyId}
+                          type="checkbox"
+                          className="checkbox checkbox-sm checkbox-warning"
+                          checked={rememberApiKey}
+                          onChange={event => handleToggleRememberApiKey(event.target.checked)}
+                          disabled={isConnecting}
+                        />
+                        <span>Remember API key on this device</span>
+                      </label>
+
+                      {apiKeyInput.trim() && (
+                        <button
+                          type="button"
+                          className={`btn btn-xs btn-ghost text-error min-h-11 ${tableControlFocus}`}
+                          onClick={handleForgetApiKey}
+                        >
+                          Forget Key
+                        </button>
+                      )}
+                    </div>
+
+                    {rememberApiKey && (
+                      <div
+                        role="note"
+                        className="news-clipping border-warning text-xs text-base-content"
+                      >
+                        <strong>Shared computer warning:</strong> Remembering your key keeps it saved in this browser even after you close the window until you click <em>Forget Key</em>. Leave this unchecked on shared or public computers so it clears as soon as you close the tab.
+                      </div>
+                    )}
+
+                    {connectionError && (
+                      <div
+                        role="alert"
+                        className="news-clipping border-error text-sm text-error space-y-2"
+                      >
+                        <p>{connectionError}</p>
+                        {connectionNeedsScopedKey && (
+                          <a
+                            href={buildTornScopedApiKeyUrl()}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`btn btn-outline btn-xs min-h-9 ${tableControlFocus}`}
+                          >
+                            Create properly scoped key on Torn &rarr;
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </form>
+
+                  {/* Column 2: Tear-Out Saved War File Clipping */}
+                  <div className="lg:col-span-5 news-tearout self-start flex flex-col gap-4">
+                    <div className="space-y-2">
+                      <h3 className="text-lg font-bold text-base-content">
+                        Open a Saved War File (Offline)
+                      </h3>
+                      <p className="news-deck">
+                        Open a saved war backup file right in your browser — no API key needed. View stats, copy Discord summaries or spreadsheets, and work out payouts offline.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        className={`btn btn-outline w-full min-h-11 gap-2 ${tableControlFocus}`}
+                        onClick={() => offlineFileInputRef.current?.click()}
+                      >
+                        <Icon name="book" />
+                        <span>Open Saved War File</span>
+                      </button>
+                      {importError && (
+                        <div role="alert" className="news-clipping border-error text-xs text-error">
+                          {importError}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4 pt-3 border-t border-[var(--theme-separator)]">
-            {connectionError && (
-              <div role="alert" className="news-clipping border-error text-sm text-error">
-                {connectionError}
-              </div>
-            )}
-            {importError && (
-              <div role="alert" className="news-clipping border-error text-sm text-error">
-                {importError}
-              </div>
-            )}
-            {fetchError && (
-              <div role="alert" className="news-clipping border-error text-sm text-error">
-                {fetchError}
-              </div>
-            )}
-
-            <WarPickerPanel
-              wars={wars}
-              selectedWarId={selectedWarId}
-              onSelectWar={war => {
-                void handleSelectWar(war).then(() => {
-                  const key = apiKeyInput.trim();
-                  if (key) {
-                    void loadWarChainsInBackground(
-                      key,
-                      war.start,
-                      war.end > 0 ? war.end : Math.floor(Date.now() / 1000),
-                    );
-                  }
-                });
-              }}
-              onLookupWarId={warId => void handleLookupWarId(warId)}
-              warIdError={warIdLookupError}
-              onFetchCustomRange={range => void handleFetchCustomRange(range)}
-              onIncrementalRefresh={war => void handleIncrementalRefresh(war)}
-              onRefreshFinalFlags={war => void handleRefreshFinalFlags(war)}
-              cachedWarIds={cachedWarIds}
-              needsFinalRefreshWarIds={needsFinalRefreshWarIds}
-              isFetching={isFetching}
-              progress={fetchProgress}
-              onCancelFetch={handleCancelFetch}
-            />
-          </div>
-        )}
-
-        {/* Saved Reports Switcher (when opt-in storage is enabled & saved reports exist) */}
-        {storageOptedIn && savedReports.length > 0 && (
-          <div className="pt-4 border-t border-[var(--theme-separator)] space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="news-byline">
-                Saved Reports in This Browser ({savedReports.length})
-              </h3>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {savedReports.map(rec => (
-                <div
-                  key={rec.id}
-                  className="inline-flex items-center border border-[var(--theme-separator)] bg-base-300/50"
-                >
-                  <button
-                    type="button"
-                    className={`btn btn-xs btn-ghost min-h-11 px-3 ${tableControlFocus}`}
-                    onClick={() => void handleLoadSavedReport(rec)}
-                  >
-                    {rec.name}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Delete saved report ${rec.name}`}
-                    className={`btn btn-xs btn-ghost text-error min-h-11 px-2 ${tableControlFocus}`}
-                    onClick={() => void handleDeleteSavedReport(rec.id)}
-                  >
-                    ×
-                  </button>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
+              ) : (
+                <div className="space-y-4 pt-3 border-t border-[var(--theme-separator)]">
+                  {connectionError && (
+                    <div role="alert" className="news-clipping border-error text-sm text-error">
+                      {connectionError}
+                    </div>
+                  )}
+                  {importError && (
+                    <div role="alert" className="news-clipping border-error text-sm text-error">
+                      {importError}
+                    </div>
+                  )}
+                  {fetchError && (
+                    <div role="alert" className="news-clipping border-error text-sm text-error">
+                      {fetchError}
+                    </div>
+                  )}
 
-        {deskNotice && (
-          <p role="status" aria-live="polite" className="text-xs theme-text-muted">
-            {deskNotice}
-          </p>
-        )}
-        {sharedMovieError && (
-          <div role="alert" className="news-clipping border-error text-xs text-error">
-            {sharedMovieError}
-          </div>
+                  <WarPickerPanel
+                    wars={wars}
+                    selectedWarId={selectedWarId}
+                    onSelectWar={war => {
+                      void handleSelectWar(war).then(() => {
+                        const key = apiKeyInput.trim();
+                        if (key) {
+                          void loadWarChainsInBackground(
+                            key,
+                            war.start,
+                            war.end > 0 ? war.end : Math.floor(Date.now() / 1000),
+                          );
+                        }
+                      });
+                    }}
+                    onLookupWarId={warId => void handleLookupWarId(warId)}
+                    warIdError={warIdLookupError}
+                    onFetchCustomRange={range => void handleFetchCustomRange(range)}
+                    onIncrementalRefresh={war => void handleIncrementalRefresh(war)}
+                    onRefreshFinalFlags={war => void handleRefreshFinalFlags(war)}
+                    cachedWarIds={cachedWarIds}
+                    needsFinalRefreshWarIds={needsFinalRefreshWarIds}
+                    isFetching={isFetching}
+                    progress={fetchProgress}
+                    onCancelFetch={handleCancelFetch}
+                  />
+                </div>
+              )}
+
+              {/* Saved Reports Switcher (when opt-in storage is enabled & saved reports exist) */}
+              {storageOptedIn && savedReports.length > 0 && (
+                <div className="pt-4 border-t border-[var(--theme-separator)] space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="news-byline">
+                      Saved Reports in This Browser ({savedReports.length})
+                    </h3>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {savedReports.map(rec => (
+                      <div
+                        key={rec.id}
+                        className="inline-flex items-center border border-[var(--theme-separator)] bg-base-300/50"
+                      >
+                        <button
+                          type="button"
+                          className={`btn btn-xs btn-ghost min-h-11 px-3 ${tableControlFocus}`}
+                          onClick={() => void handleLoadSavedReport(rec)}
+                        >
+                          {rec.name}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete saved report ${rec.name}`}
+                          className={`btn btn-xs btn-ghost text-error min-h-11 px-2 ${tableControlFocus}`}
+                          onClick={() => void handleDeleteSavedReport(rec.id)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {deskNotice && (
+                <p role="status" aria-live="polite" className="text-xs theme-text-muted">
+                  {deskNotice}
+                </p>
+              )}
+              {sharedMovieError && (
+                <div role="alert" className="news-clipping border-error text-xs text-error">
+                  {sharedMovieError}
+                </div>
+              )}
+            </div>
+          </>
         )}
       </section>
 
       {/* ── Front-Page Broadsheet Report Workspace ── */}
       {activeReport && kpis && (
-        <article aria-label="War Dispatch Ledger">
+        <article ref={reportArticleRef} aria-label="War Dispatch Ledger">
           {/* Compact War Headline & Matchup Banner (always visible above tabs) */}
           <header className="news-entry space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2056,13 +2185,17 @@ export function WarLedgerApp({
                     {editionStampLabel}
                   </span>
                 )}
-                {activeReport.warResult && activeReport.warResult !== 'unknown' && (
+                {outcomeStampLabel && (
                   <span
-                    className={`badge badge-sm font-semibold uppercase ${
-                      activeReport.warResult === 'victory' ? 'badge-success' : 'badge-warning'
+                    className={`dispatch-stamp tabular-nums ${
+                      activeReport.warResult === 'victory'
+                        ? 'border-success text-success'
+                        : activeReport.warResult === 'defeat'
+                          ? 'border-warning text-warning'
+                          : 'border-base-content/50 text-base-content'
                     }`}
                   >
-                    {activeReport.warResult}
+                    {outcomeStampLabel}
                   </span>
                 )}
               </div>
@@ -2272,16 +2405,17 @@ export function WarLedgerApp({
                     onClick={handleExportSnapshot}
                   >
                     <Icon name="download" />
-                    <span>Export JSON Snapshot</span>
+                    <span>Save War Backup File</span>
                   </button>
 
                   {storageOptedIn && (
                     <button
                       type="button"
-                      className={`btn btn-ghost btn-sm min-h-11 ${tableControlFocus}`}
+                      className={`btn btn-outline btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
                       onClick={() => void handleSaveCurrentReport()}
                     >
-                      Save Report Locally
+                      <Icon name="book" />
+                      <span>Save in Browser</span>
                     </button>
                   )}
                 </div>
@@ -2398,7 +2532,7 @@ export function WarLedgerApp({
                       onClick={() => setShowAllAccolades(prev => !prev)}
                     >
                       {showAllAccolades
-                        ? 'Show fewer accolades'
+                        ? 'Show fewer awards'
                         : `Show all ${accolades.length} recipients`}
                     </button>
                   )}
