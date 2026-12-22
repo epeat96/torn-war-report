@@ -10,7 +10,7 @@ import { createDefaultScoringConfig } from '../../src/lib/warConfig';
 import { member } from '../exports-charts/fixtures';
 
 for (const [name, render, count] of [
-  ['attacks', () => React.createElement(AttacksTable, { members: [], onExportCsv() {} }), 12],
+  ['attacks', () => React.createElement(AttacksTable, { members: [], onExportCsv() {} }), 15],
   ['revives', () => React.createElement(RevivesTable, { members: [], onExportCsv() {} }), 8],
 ] as const) {
   test(`${name} exposes named tables and native scoped sort buttons`, () => {
@@ -70,7 +70,7 @@ test('attack table exposes War Wins, Verified Assists, Unverified Assists, and W
 
 test('attack columns keep member identity available and disclosure collapsed by default with count summary', () => {
   const html = renderToStaticMarkup(React.createElement(AttacksTable, { members: [], onExportCsv() {} }));
-  assert.match(html, /<details class="[^"]*"><summary[^>]*>Choose columns \(12 of 15 shown\)<\/summary>/);
+  assert.match(html, /<details class="[^"]*"><summary[^>]*>Choose columns \(15 of 20 shown\)<\/summary>/);
   assert.doesNotMatch(html, /<details[^>]*\bopen(?:=""|(?:\s|>))[^>]*><summary[^>]*>Choose columns/);
   assert.match(html, /<input[^>]*disabled=""[^>]*checked=""/);
   assert.match(html, /Member \(always shown\)/);
@@ -94,8 +94,8 @@ test('AttacksTable and RevivesTable use singular/plural member counts and sticky
   }));
   assert.match(twoAttacksHtml, /Report order\.\s+2 members\./);
   assert.match(twoAttacksHtml, /<th[^>]*scope="col"[^>]*class="[^"]*\[overflow-wrap:normal\] break-normal[^"]*sticky left-0 z-20 bg-base-100[^"]*"[^>]*>[\s\S]*?Member/);
-  assert.match(twoAttacksHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-100[^"]*"[^>]*>Kaladin<\/th>/);
-  assert.match(twoAttacksHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-200[^"]*"[^>]*>Adolin<\/th>/);
+  assert.match(twoAttacksHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-100[^"]*"[^>]*><a[^>]*href="https:\/\/www\.torn\.com\/profiles\.php\?XID=1"[^>]*rel="noopener noreferrer"[^>]*>Kaladin<\/a><\/th>/);
+  assert.match(twoAttacksHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-200[^"]*"[^>]*><a[^>]*href="https:\/\/www\.torn\.com\/profiles\.php\?XID=2"[^>]*rel="noopener noreferrer"[^>]*>Adolin<\/a><\/th>/);
 
   const oneReviveHtml = renderToStaticMarkup(React.createElement(RevivesTable, {
     members: [

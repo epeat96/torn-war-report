@@ -34,6 +34,7 @@ import {
   buildTacticalRows,
   buildWarCombatRows,
   computeMemberAxisWidth,
+  resolveWarWins,
   type ActivityBarTone,
 } from '../../lib/war-chart-data';
 import {
@@ -63,6 +64,8 @@ export interface WarChartsSuiteProps {
   canLoadArmoryXanax?: boolean;
   onEnableArmoryTracking?: () => void;
   armoryPageHref?: string;
+  /** Initial state of the "Include 0-hit members" toggle (defaults to `false`). */
+  defaultIncludeZeroHitMembers?: boolean;
 }
 
 const LOOKBACK_PRESET_HOURS = [0, 24, 48, 72, 96] as const;
@@ -134,7 +137,10 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
   canLoadArmoryXanax,
   onEnableArmoryTracking,
   armoryPageHref = '/armory',
+  defaultIncludeZeroHitMembers = false,
 }) => {
+  const [includeZeroHitMembers, setIncludeZeroHitMembers] = useState(defaultIncludeZeroHitMembers);
+  const zeroHitMemberCount = members.filter(m => resolveWarWins(m) === 0).length;
   const showArmorySection =
     armoryTrackingEnabled !== undefined ||
     armoryXanaxAudit !== null ||
@@ -223,13 +229,13 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
     ...item,
     fill: TONE_COLOR[item.tone],
   }));
-  const warCombatRows = buildWarCombatRows(members);
+  const warCombatRows = buildWarCombatRows(members, { includeZeroHitMembers });
   const outsideAuditRows = buildOutsideAuditRows(members);
   const assistsRows = buildAssistsRows(members);
   const revivesRows = buildRevivesRows(members, revives);
-  const respectRows = buildRespectRows(members);
+  const respectRows = buildRespectRows(members, { includeZeroHitMembers });
   const tacticalRows = buildTacticalRows(members);
-  const fairFightRows = buildFairFightRows(members);
+  const fairFightRows = buildFairFightRows(members, { includeZeroHitMembers });
 
   const totalWarWins = activityItems.find(i => i.key === 'warWins')?.count ?? 0;
   const totalAssists = activityItems.find(i => i.key === 'assists')?.count ?? 0;
@@ -266,28 +272,43 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Quick Jump Strip */}
-      <nav
-        aria-label="Jump to chart section"
-        className="flex flex-wrap items-center gap-1.5 border-y border-[var(--theme-separator)] py-2.5"
-      >
-        <span className="news-byline mr-1">Jump to:</span>
-        {jumpLinks.map(link => (
-          <button
-            key={link.id}
-            type="button"
-            data-jump-target={link.id}
-            onClick={() => {
-              document
-                .getElementById(link.id)
-                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }}
-            className="btn btn-ghost btn-xs min-h-8 border border-[var(--theme-separator)] px-2.5 text-xs font-medium text-[var(--theme-text-body)] hover:border-[var(--theme-border)]"
-          >
-            {link.label}
-          </button>
-        ))}
-      </nav>
+      {/* Quick Jump Strip & 0-Hit Roster Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-y border-[var(--theme-separator)] py-2.5">
+        <nav
+          aria-label="Jump to chart section"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          <span className="news-byline mr-1">Jump to:</span>
+          {jumpLinks.map(link => (
+            <button
+              key={link.id}
+              type="button"
+              data-jump-target={link.id}
+              onClick={() => {
+                document
+                  .getElementById(link.id)
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className="btn btn-ghost btn-xs min-h-8 border border-[var(--theme-separator)] px-2.5 text-xs font-medium text-[var(--theme-text-body)] hover:border-[var(--theme-border)]"
+            >
+              {link.label}
+            </button>
+          ))}
+        </nav>
+
+        <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-base-content min-h-9 px-2.5 border border-[var(--theme-separator)] bg-base-100 shrink-0">
+          <input
+            type="checkbox"
+            checked={includeZeroHitMembers}
+            onChange={(e) => setIncludeZeroHitMembers(e.target.checked)}
+            className="checkbox checkbox-xs checkbox-primary"
+          />
+          <span>Include 0-hit members</span>
+          {zeroHitMemberCount > 0 && (
+            <span className="ledger-num theme-text-muted">({zeroHitMemberCount})</span>
+          )}
+        </label>
+      </div>
 
       {/* ── #1: Faction War Activity Overview (Upright Vertical Columns) ── */}
       <section
@@ -1595,7 +1616,10 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                         width={44}
                       />
                       <Tooltip
-                        formatter={(value) => [`${Number(value ?? 0).toFixed(2)}x`, 'Average Fair Fight']}
+                        formatter={(value) => [
+                          Number(value ?? 0) > 0 ? `${Number(value ?? 0).toFixed(2)}x` : 'No war wins',
+                          'Average Fair Fight',
+                        ]}
                         contentStyle={chartTooltipStyle}
                         labelStyle={chartTooltipTextStyle}
                         itemStyle={chartTooltipTextStyle}
@@ -1611,7 +1635,10 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                         <LabelList
                           dataKey="avgFairFight"
                           position="top"
-                          formatter={(v: unknown) => `${Number(v ?? 0).toFixed(2)}x`}
+                          formatter={(v: unknown) => {
+                            const num = Number(v ?? 0);
+                            return num > 0 ? `${num.toFixed(2)}x` : '—';
+                          }}
                           style={{ fontSize: 11, fill: chartColors.text }}
                         />
                       </Bar>
@@ -1642,7 +1669,10 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                         tick={{ fontSize: 12, fill: chartColors.text }}
                       />
                       <Tooltip
-                        formatter={(value) => [`${Number(value ?? 0).toFixed(2)}x`, 'Average Fair Fight']}
+                        formatter={(value) => [
+                          Number(value ?? 0) > 0 ? `${Number(value ?? 0).toFixed(2)}x` : 'No war wins',
+                          'Average Fair Fight',
+                        ]}
                         contentStyle={chartTooltipStyle}
                         labelStyle={chartTooltipTextStyle}
                         itemStyle={chartTooltipTextStyle}
@@ -1676,7 +1706,9 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                       {fairFightRows.map(row => (
                         <tr key={row.attackerId}>
                           <th scope="row">{row.member}</th>
-                          <td className="text-right ledger-num font-semibold">{row.avgFairFight.toFixed(2)}x</td>
+                          <td className="text-right ledger-num font-semibold">
+                            {row.warWins > 0 && row.avgFairFight > 0 ? `${row.avgFairFight.toFixed(2)}x` : '—'}
+                          </td>
                           <td className="text-right ledger-num">{formatInt(row.warWins)}</td>
                           <td className="text-right ledger-num">{formatInt(row.warAttempts)}</td>
                         </tr>

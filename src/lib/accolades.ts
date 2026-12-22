@@ -284,6 +284,80 @@ export interface AssignedAccolade extends AccoladeDefinition {
   description: string;
   metric: string;
   icon: string;
+  statValue: number;
+  statLabel: string;
+}
+
+function pluralize(count: number, singular: string, plural: string): string {
+  return `${count.toLocaleString('en-US')} ${count === 1 ? singular : plural}`;
+}
+
+function formatScorePoints(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  const formatted = Number.isInteger(rounded)
+    ? rounded.toLocaleString('en-US')
+    : rounded.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${formatted} ${rounded === 1 ? 'pt' : 'pts'}`;
+}
+
+/**
+ * Formats an accolade's winning numeric stat into concise, plain-English text
+ * for Overview award cards and badge tooltips.
+ */
+export function formatAccoladeStat(accoladeId: string, value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  const intVal = Math.round(safe);
+
+  switch (accoladeId) {
+    case 'sweatlord':
+    case 'violinist_on_titanic':
+    case 'the_hitchhiker':
+    case 'the_ghost':
+      return formatScorePoints(safe);
+    case 'free_respect_dispenser':
+    case 'tactical_decoy':
+      return pluralize(intVal, 'hit taken', 'hits taken');
+    case 'collateral_damage':
+      return pluralize(intVal, 'other outside hit', 'other outside hits');
+    case 'teachers_pet': {
+      const pct = Math.round(safe);
+      return `${pct >= 0 ? '+' : ''}${pct}% vs avg`;
+    }
+    case 'tough_love':
+    case 'the_mercy_killer':
+      return pluralize(intVal, 'friendly hosp', 'friendly hosps');
+    case 'i_didnt_hear_no_bell':
+      return pluralize(intVal, 'offensive revive', 'offensive revives');
+    case 'malpractice_suit':
+    case 'grave_robber':
+      return pluralize(intVal, 'failed revive', 'failed revives');
+    case 'the_defibrillator':
+    case 'sisyphus':
+      return pluralize(intVal, 'war revive', 'war revives');
+    case 'lunch_money_thief':
+    case 'ankle_biter':
+    case 'the_giant_slayer':
+    case 'the_morale_booster':
+      return `${safe.toFixed(2)}x avg FF`;
+    case 'petty_avenger':
+    case 'spite_machine':
+      return pluralize(intVal, 'retaliation', 'retaliations');
+    case 'coward_in_numbers':
+      return pluralize(intVal, 'group attack', 'group attacks');
+    case 'vacation_ruiner':
+    case 'the_escapist':
+      return pluralize(intVal, 'overseas hit', 'overseas hits');
+    case 'chain_smoking_hero':
+      return pluralize(intVal, 'chain bonus hit', 'chain bonus hits');
+    case 'war_profiteer':
+    case 'the_silver_lining':
+      return pluralize(intVal, 'mug', 'mugs');
+    case 'pillow_fighter':
+    case 'the_brick_wall':
+      return pluralize(intVal, 'stalemate', 'stalemates');
+    default:
+      return safe.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  }
 }
 
 export interface MemberAccoladeData {
@@ -310,8 +384,21 @@ export function assignAccolades(report: WarMetricsResult, isVictory: boolean = t
   );
 
   const attackMap = new Map(attacks.map(a => [a.attackerId, a]));
+  const reviveMap = new Map(revives.map(r => [r.reviverId, r]));
   const memberWarWins = (m: MemberAttackMetrics): number =>
     typeof m.warWins === 'number' && Number.isFinite(m.warWins) ? m.warWins : m.inside;
+
+  const evaluateAccoladeValue = (acc: AccoladeDefinition, memberId: number): number => {
+    if (acc.evaluateAttack) {
+      const m = attackMap.get(memberId);
+      return m ? acc.evaluateAttack(m) : 0;
+    }
+    if (acc.evaluateRevive) {
+      const r = reviveMap.get(memberId);
+      return r ? acc.evaluateRevive(r) : 0;
+    }
+    return 0;
+  };
 
   for (const accolade of applicableAccolades) {
     let candidates: Array<{ id: number; score: number }> = [];
@@ -439,20 +526,26 @@ export function assignAccolades(report: WarMetricsResult, isVictory: boolean = t
         memberName: name,
         assigned: a.sort((x, y) => y.prestige - x.prestige).map(acc => {
           const titleIdx = Math.floor(Math.random() * acc.titles.length);
+          const statValue = evaluateAccoladeValue(acc, id);
           return {
             ...acc,
             title: acc.titles[titleIdx],
             icon: accoladeGlyph(acc.id),
-            description: acc.descriptions[Math.floor(Math.random() * acc.descriptions.length)]
+            description: acc.descriptions[Math.floor(Math.random() * acc.descriptions.length)],
+            statValue,
+            statLabel: formatAccoladeStat(acc.id, statValue),
           };
         }),
         applicable: app.sort((x, y) => y.prestige - x.prestige).map(acc => {
           const titleIdx = Math.floor(Math.random() * acc.titles.length);
+          const statValue = evaluateAccoladeValue(acc, id);
           return {
             ...acc,
             title: acc.titles[titleIdx],
             icon: accoladeGlyph(acc.id),
-            description: acc.descriptions[Math.floor(Math.random() * acc.descriptions.length)]
+            description: acc.descriptions[Math.floor(Math.random() * acc.descriptions.length)],
+            statValue,
+            statLabel: formatAccoladeStat(acc.id, statValue),
           };
         })
       });

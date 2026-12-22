@@ -4,16 +4,23 @@ import type { MemberAttackMetrics } from './types';
 import { DEFAULT_SCORING_CONFIG, type ScoringConfig } from '../../lib/warConfig';
 import { TableMobileSort, tableControlFocus } from '../../lib/table-accessibility-controls';
 
-interface AttacksTableProps {
+const TORN_PROFILE_BASE = 'https://www.torn.com/profiles.php?XID=';
+
+export type AttacksQuickFilter = 'all' | 'zero-war-hits' | 'below-average' | 'has-outside-hits';
+
+export interface AttacksTableProps {
   members: MemberAttackMetrics[];
   onExportCsv: () => void;
   scoringConfig?: ScoringConfig;
+  initialSearch?: string;
+  initialQuickFilter?: AttacksQuickFilter;
 }
 
 interface AttackColumnDef {
   key: keyof MemberAttackMetrics;
   label: string;
   defaultVisible: boolean;
+  hideWhenAllZero?: boolean;
   tooltip?: string;
 }
 
@@ -36,6 +43,7 @@ const ALL_COLUMNS: readonly AttackColumnDef[] = [
     key: 'unverifiedAssists',
     label: 'Unverified Assists',
     defaultVisible: true,
+    hideWhenAllZero: true,
     tooltip: 'War assists that were interrupted or did not match a teammate’s winning group attack on the same defender within ±10s.',
   },
   {
@@ -56,11 +64,70 @@ const ALL_COLUMNS: readonly AttackColumnDef[] = [
     defaultVisible: false,
     tooltip: 'Score points earned from outgoing war attacks with a Lost result under the active scoring rules.',
   },
-  { key: 'validOutside', label: 'Outside hits', defaultVisible: true },
-  { key: 'invalidOutside', label: 'Other outside hits', defaultVisible: false },
-  { key: 'defensiveHosps', label: 'Hospitalized teammates', defaultVisible: true },
-  { key: 'defensiveRevives', label: 'Our faction revives', defaultVisible: true },
-  { key: 'offensiveRevives', label: 'Other faction revives', defaultVisible: true },
+  {
+    key: 'validOutside',
+    label: 'Outside hits (chain)',
+    defaultVisible: true,
+    hideWhenAllZero: true,
+    tooltip: 'Winning outside hits that counted as part of a faction war chain.',
+  },
+  {
+    key: 'invalidOutside',
+    label: 'Other outside hits',
+    defaultVisible: true,
+    tooltip: 'Outside attacks that were not part of a valid war chain (0 score points).',
+  },
+  {
+    key: 'defensiveHosps',
+    label: 'Hospitalized teammates',
+    defaultVisible: true,
+    hideWhenAllZero: true,
+    tooltip: 'Friendly hits that put our own teammates in hospital to deny the enemy easy points.',
+  },
+  {
+    key: 'defensiveRevives',
+    label: 'Our faction revives',
+    defaultVisible: true,
+    hideWhenAllZero: true,
+    tooltip: 'Successful revives on our own faction teammates.',
+  },
+  {
+    key: 'offensiveRevives',
+    label: 'Other faction revives',
+    defaultVisible: true,
+    hideWhenAllZero: true,
+    tooltip: 'Successful revives on opposing war faction targets.',
+  },
+  {
+    key: 'totalRespect',
+    label: 'Respect',
+    defaultVisible: true,
+    tooltip: 'Total respect earned across war hits, chain bonuses, and outside hits.',
+  },
+  {
+    key: 'avgFairFight',
+    label: 'Avg Fair Fight',
+    defaultVisible: true,
+    tooltip: 'Average Fair Fight multiplier (1.00x to 3.00x) on winning war hits.',
+  },
+  {
+    key: 'mugs',
+    label: 'Mugs',
+    defaultVisible: false,
+    tooltip: 'Successful mug attacks recorded during the war window.',
+  },
+  {
+    key: 'overseasAttacks',
+    label: 'Overseas Hits',
+    defaultVisible: false,
+    tooltip: 'Attacks landed on targets while traveling overseas.',
+  },
+  {
+    key: 'retaliationHits',
+    label: 'Retaliations',
+    defaultVisible: false,
+    tooltip: 'Retaliation hits landed shortly after an enemy attacked a teammate.',
+  },
   { key: 'validScore', label: 'Score', defaultVisible: true },
   { key: 'losses', label: 'Hits taken', defaultVisible: true },
   {
@@ -84,10 +151,249 @@ const ARMORY_XANAX_COLUMN_KEYS = new Set<keyof MemberAttackMetrics>([
 
 const LEGACY_BREAKDOWN_TOOLTIP = 'Not recorded in this saved report; regenerate to see war breakdown';
 
+const QUICK_FILTERS: readonly { id: AttacksQuickFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'zero-war-hits', label: '0 war hits' },
+  { id: 'below-average', label: 'Below average' },
+  { id: 'has-outside-hits', label: 'Has outside hits' },
+];
+
+function resolveWarHitCount(member: MemberAttackMetrics): number {
+  if (typeof member.warWins === 'number' && Number.isFinite(member.warWins)) {
+    return Math.max(0, member.warWins);
+  }
+  const losses = member.warLosses ?? member.lostWarAttacks ?? 0;
+  return Math.max(0, (member.inside ?? 0) - losses);
+}
+
+function resolveMemberTotalRespect(member: MemberAttackMetrics): number | undefined {
+  if (typeof member.totalRespect === 'number' && Number.isFinite(member.totalRespect)) {
+    return Math.max(0, member.totalRespect);
+  }
+  if (
+    member.warRespect !== undefined ||
+    member.chainBonusRespect !== undefined ||
+    member.outsideRespect !== undefined
+  ) {
+    const sum =
+      (member.warRespect ?? 0) +
+      (member.chainBonusRespect ?? 0) +
+      (member.outsideRespect ?? 0);
+    return Math.max(0, sum);
+  }
+  return undefined;
+}
+
+function resolveMemberAvgFairFight(member: MemberAttackMetrics): number | undefined {
+  if (
+    typeof member.avgFairFight === 'number' &&
+    Number.isFinite(member.avgFairFight) &&
+    member.avgFairFight > 0
+  ) {
+    return member.avgFairFight;
+  }
+  return undefined;
+}
+
+function isColumnAllZero(members: MemberAttackMetrics[], key: keyof MemberAttackMetrics): boolean {
+  if (members.length === 0) return false;
+  return members.every(m => {
+    const raw = m[key];
+    return typeof raw !== 'number' || !Number.isFinite(raw) || raw === 0;
+  });
+}
+
+export function computeDefaultVisibleColumns(members: MemberAttackMetrics[]): Set<string> {
+  const initial = new Set<string>();
+  for (const col of ALL_COLUMNS) {
+    if (!col.defaultVisible) continue;
+    if (col.hideWhenAllZero && isColumnAllZero(members, col.key)) continue;
+    initial.add(col.key);
+  }
+  if (members.some(m => m.armoryXanaxTotal !== undefined)) {
+    initial.add('armoryXanaxTotal');
+    initial.add('attacksPerXanax');
+  }
+  return initial;
+}
+
+export function filterAttackMembers(
+  members: MemberAttackMetrics[],
+  options: { search: string; quickFilter: AttacksQuickFilter },
+): MemberAttackMetrics[] {
+  const query = options.search.trim().toLowerCase();
+  const meanScore =
+    members.length > 0
+      ? members.reduce((sum, m) => sum + (Number.isFinite(m.validScore) ? m.validScore : 0), 0) /
+        members.length
+      : 0;
+
+  return members.filter(m => {
+    if (query && !m.member.toLowerCase().includes(query)) {
+      return false;
+    }
+    switch (options.quickFilter) {
+      case 'zero-war-hits':
+        return resolveWarHitCount(m) === 0;
+      case 'below-average':
+        return (Number.isFinite(m.validScore) ? m.validScore : 0) < meanScore;
+      case 'has-outside-hits':
+        return (m.invalidOutside ?? 0) > 0 || (m.validOutside ?? 0) > 0;
+      case 'all':
+      default:
+        return true;
+    }
+  });
+}
+
+export interface AttackTableFooterTotals {
+  memberCount: number;
+  warWins: number | undefined;
+  verifiedAssists: number | undefined;
+  unverifiedAssists: number | undefined;
+  warLosses: number | undefined;
+  inside: number;
+  lostWarScore: number | undefined;
+  validOutside: number;
+  invalidOutside: number;
+  defensiveHosps: number;
+  defensiveRevives: number;
+  offensiveRevives: number;
+  totalRespect: number | undefined;
+  meanAvgFairFight: number | undefined;
+  mugs: number | undefined;
+  overseasAttacks: number | undefined;
+  retaliationHits: number | undefined;
+  totalValidScore: number;
+  meanValidScore: number;
+  losses: number;
+  armoryXanaxTotal: number;
+  attacksPerXanax: number | null;
+}
+
+function sumOptionalField(
+  members: MemberAttackMetrics[],
+  read: (m: MemberAttackMetrics) => number | undefined,
+): number | undefined {
+  let hasAny = false;
+  let sum = 0;
+  for (const m of members) {
+    const val = read(m);
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      hasAny = true;
+      sum += val;
+    }
+  }
+  return hasAny ? sum : undefined;
+}
+
+export function computeAttackTableFooter(members: MemberAttackMetrics[]): AttackTableFooterTotals {
+  const memberCount = members.length;
+  const warWins = sumOptionalField(members, m => m.warWins);
+  const verifiedAssists = sumOptionalField(members, m => m.verifiedAssists);
+  const unverifiedAssists = sumOptionalField(members, m => m.unverifiedAssists);
+  const warLosses = sumOptionalField(members, m => m.warLosses);
+  const lostWarScore = sumOptionalField(members, m => m.lostWarScore);
+  const totalRespect = sumOptionalField(members, resolveMemberTotalRespect);
+  const mugs = sumOptionalField(members, m => m.mugs);
+  const overseasAttacks = sumOptionalField(members, m => m.overseasAttacks);
+  const retaliationHits = sumOptionalField(members, m => m.retaliationHits);
+
+  let inside = 0;
+  let validOutside = 0;
+  let invalidOutside = 0;
+  let defensiveHosps = 0;
+  let defensiveRevives = 0;
+  let offensiveRevives = 0;
+  let totalValidScore = 0;
+  let losses = 0;
+  let armoryXanaxTotal = 0;
+  let totalAttacksForXanax = 0;
+  let ffSum = 0;
+  let ffCount = 0;
+
+  for (const m of members) {
+    inside += m.inside ?? 0;
+    validOutside += m.validOutside ?? 0;
+    invalidOutside += m.invalidOutside ?? 0;
+    defensiveHosps += m.defensiveHosps ?? 0;
+    defensiveRevives += m.defensiveRevives ?? 0;
+    offensiveRevives += m.offensiveRevives ?? 0;
+    totalValidScore += Number.isFinite(m.validScore) ? m.validScore : 0;
+    losses += m.losses ?? 0;
+    const xan = m.armoryXanaxTotal ?? 0;
+    if (xan > 0) {
+      armoryXanaxTotal += xan;
+      totalAttacksForXanax += m.total ?? 0;
+    }
+    const ff = resolveMemberAvgFairFight(m);
+    if (ff !== undefined) {
+      ffSum += ff;
+      ffCount += 1;
+    }
+  }
+
+  return {
+    memberCount,
+    warWins,
+    verifiedAssists,
+    unverifiedAssists,
+    warLosses,
+    inside,
+    lostWarScore,
+    validOutside,
+    invalidOutside,
+    defensiveHosps,
+    defensiveRevives,
+    offensiveRevives,
+    totalRespect,
+    meanAvgFairFight: ffCount > 0 ? ffSum / ffCount : undefined,
+    mugs,
+    overseasAttacks,
+    retaliationHits,
+    totalValidScore,
+    meanValidScore: memberCount > 0 ? totalValidScore / memberCount : 0,
+    losses,
+    armoryXanaxTotal,
+    attacksPerXanax: armoryXanaxTotal > 0 ? totalAttacksForXanax / armoryXanaxTotal : null,
+  };
+}
+
+function formatRespectValue(value: number | undefined): string {
+  if (value === undefined) return '—';
+  return value.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatFairFightValue(value: number | undefined): string {
+  if (value === undefined) return '—';
+  return `${value.toFixed(2)}x`;
+}
+
+function MemberLink({ member }: { member: MemberAttackMetrics }) {
+  if (!Number.isFinite(member.attackerId) || member.attackerId <= 0) {
+    return <>{member.member}</>;
+  }
+  return (
+    <a
+      href={`${TORN_PROFILE_BASE}${member.attackerId}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`text-inherit hover:text-primary underline-offset-2 hover:underline ${tableControlFocus}`}
+    >
+      {member.member}
+    </a>
+  );
+}
+
 export default function AttacksTable({
   members,
   onExportCsv,
   scoringConfig = DEFAULT_SCORING_CONFIG,
+  initialSearch = '',
+  initialQuickFilter = 'all',
 }: AttacksTableProps) {
   const hasArmoryXanax = useMemo(
     () => members.some(m => m.armoryXanaxTotal !== undefined),
@@ -101,18 +407,33 @@ export default function AttacksTable({
     [hasArmoryXanax],
   );
   const [sortConfig, setSortConfig] = useState<{ key: keyof MemberAttackMetrics; direction: 'asc' | 'desc' } | null>(null);
-  const [visibleCols, setVisibleCols] = useState<Set<string>>(() => {
-    const initial = new Set(ALL_COLUMNS.filter(c => c.defaultVisible).map(c => c.key));
-    if (members.some(m => m.armoryXanaxTotal !== undefined)) {
-      initial.add('armoryXanaxTotal');
-      initial.add('attacksPerXanax');
-    }
-    return initial;
-  });
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
+  const [quickFilter, setQuickFilter] = useState<AttacksQuickFilter>(initialQuickFilter);
+  const userToggledColsRef = useRef<Set<string>>(new Set());
+  const [visibleCols, setVisibleCols] = useState<Set<string>>(() =>
+    computeDefaultVisibleColumns(members),
+  );
   const prevHasArmoryXanaxRef = useRef(hasArmoryXanax);
+  const prevRosterSignatureRef = useRef(members.map(m => m.attackerId).join(','));
   const [detailsOpen, setDetailsOpen] = useState(false);
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
+
+  // Sync smart default visibility if the loaded war roster changes (respecting manual toggles)
+  useEffect(() => {
+    const signature = members.map(m => m.attackerId).join(',');
+    if (signature === prevRosterSignatureRef.current) return;
+    prevRosterSignatureRef.current = signature;
+    const defaults = computeDefaultVisibleColumns(members);
+    setVisibleCols(current => {
+      const next = new Set<string>(defaults);
+      for (const key of userToggledColsRef.current) {
+        if (current.has(key)) next.add(key);
+        else next.delete(key);
+      }
+      return next;
+    });
+  }, [members]);
 
   useEffect(() => {
     const prev = prevHasArmoryXanaxRef.current;
@@ -143,6 +464,41 @@ export default function AttacksTable({
     [availableColumns, visibleCols],
   );
 
+  const filteredMembers = useMemo(
+    () => filterAttackMembers(members, { search: searchQuery, quickFilter }),
+    [members, searchQuery, quickFilter],
+  );
+
+  const sortedMembers = useMemo(() => {
+    const sortableMembers = [...filteredMembers];
+    if (sortConfig !== null) {
+      sortableMembers.sort((a, b) => {
+        const readSortValue = (m: MemberAttackMetrics) => {
+          if (sortConfig.key === 'totalRespect') return resolveMemberTotalRespect(m);
+          if (sortConfig.key === 'avgFairFight') return resolveMemberAvgFairFight(m);
+          return m[sortConfig.key];
+        };
+        const aValue = readSortValue(a);
+        const bValue = readSortValue(b);
+        if (aValue == null) return bValue == null ? 0 : 1;
+        if (bValue == null) return -1;
+        if (aValue < bValue) {
+          return sortConfig.direction === 'asc' ? -1 : 1;
+        }
+        if (aValue > bValue) {
+          return sortConfig.direction === 'asc' ? 1 : -1;
+        }
+        return 0;
+      });
+    }
+    return sortableMembers;
+  }, [filteredMembers, sortConfig]);
+
+  const footerTotals = useMemo(
+    () => computeAttackTableFooter(sortedMembers),
+    [sortedMembers],
+  );
+
   useEffect(() => {
     const el = tableScrollRef.current;
     if (!el) return;
@@ -157,10 +513,11 @@ export default function AttacksTable({
     }
     window.addEventListener('resize', checkOverflow);
     return () => window.removeEventListener('resize', checkOverflow);
-  }, [visibleCols, members.length]);
+  }, [visibleCols, sortedMembers.length]);
 
   const toggleColumn = (key: string) => {
     if (key === 'member') return;
+    userToggledColsRef.current.add(key);
     setVisibleCols(prev => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -168,26 +525,6 @@ export default function AttacksTable({
       return next;
     });
   };
-
-  const sortedMembers = useMemo(() => {
-    const sortableMembers = [...members];
-    if (sortConfig !== null) {
-      sortableMembers.sort((a, b) => {
-        const aValue = a[sortConfig.key];
-        const bValue = b[sortConfig.key];
-        if (aValue == null) return bValue == null ? 0 : 1;
-        if (bValue == null) return -1;
-        if (aValue < bValue) {
-          return sortConfig.direction === 'asc' ? -1 : 1;
-        }
-        if (aValue > bValue) {
-          return sortConfig.direction === 'asc' ? 1 : -1;
-        }
-        return 0;
-      });
-    }
-    return sortableMembers;
-  }, [members, sortConfig]);
 
   const requestSort = (key: keyof MemberAttackMetrics) => {
     let direction: 'asc' | 'desc' = 'asc';
@@ -198,13 +535,14 @@ export default function AttacksTable({
   };
 
   const weights = scoringConfig.weights;
+  const isFiltered = searchQuery.trim().length > 0 || quickFilter !== 'all';
 
   return (
     <div>
       <div className="news-entry-header mb-4">
         <div className="space-y-1">
           <h3 className="theme-section-title">Front-Page Attack Report</h3>
-          <p className="news-byline">War Wins · Assists · Losses · Outside Hits · Score</p>
+          <p className="news-byline">War Wins · Assists · Losses · Outside Hits · Respect · Fair Fight · Score</p>
         </div>
         <button
           type="button"
@@ -215,6 +553,51 @@ export default function AttacksTable({
           <Icon name="download" />
           <span className="text-sm font-medium">Export CSV</span>
         </button>
+      </div>
+
+      {/* Search & Quick Filter Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3 p-3 border border-[var(--theme-separator)] bg-base-100">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="sr-only" htmlFor="attacks-member-search">
+            Search members
+          </label>
+          <input
+            id="attacks-member-search"
+            type="search"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            placeholder="Search member…"
+            aria-label="Search members"
+            className={`input input-bordered input-sm min-h-10 w-full sm:w-52 ${tableControlFocus}`}
+          />
+          <div
+            role="group"
+            aria-label="Quick member filters"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {QUICK_FILTERS.map(filter => {
+              const active = quickFilter === filter.id;
+              return (
+                <button
+                  key={filter.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setQuickFilter(filter.id)}
+                  className={`btn btn-xs min-h-9 px-2.5 ${
+                    active
+                      ? 'btn-primary font-semibold'
+                      : 'btn-outline border-[var(--theme-separator)]'
+                  } ${tableControlFocus}`}
+                >
+                  {filter.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <p className="text-xs ledger-num theme-text-muted shrink-0">
+          Showing {sortedMembers.length} of {members.length} {members.length === 1 ? 'member' : 'members'}
+        </p>
       </div>
 
       {/* Column toggles */}
@@ -256,7 +639,10 @@ export default function AttacksTable({
         {sortConfig
           ? `Sorted by ${availableColumns.find(col => col.key === sortConfig.key)?.label}, ${sortConfig.direction === 'asc' ? 'ascending' : 'descending'}.`
           : 'Report order.'}
-        {' '}{members.length} {members.length === 1 ? 'member' : 'members'}.
+        {' '}
+        {isFiltered
+          ? `Showing ${sortedMembers.length} of ${members.length} ${members.length === 1 ? 'member' : 'members'}.`
+          : `${members.length} ${members.length === 1 ? 'member' : 'members'}.`}
       </p>
       <details className="mb-3 border border-[var(--theme-separator)] bg-base-100">
         <summary className={`cursor-pointer min-h-11 p-3 text-sm ${tableControlFocus}`}>How scores work</summary>
@@ -325,7 +711,10 @@ export default function AttacksTable({
             </tr>
           </thead>
           <tbody>
-            {sortedMembers.map((m, rowIndex) => (
+            {sortedMembers.map((m, rowIndex) => {
+              const memberRespect = resolveMemberTotalRespect(m);
+              const memberAvgFf = resolveMemberAvgFairFight(m);
+              return (
                 <tr key={m.attackerId}>
                   {visibleCols.has('member') && (
                     <th
@@ -334,7 +723,7 @@ export default function AttacksTable({
                         rowIndex % 2 === 1 ? 'bg-base-200' : 'bg-base-100'
                       }`}
                     >
-                      {m.member}
+                      <MemberLink member={m} />
                     </th>
                   )}
                   {visibleCols.has('rank') && (
@@ -402,7 +791,13 @@ export default function AttacksTable({
                     <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.validOutside}</td>
                   )}
                   {visibleCols.has('invalidOutside') && (
-                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.invalidOutside}</td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                      {m.invalidOutside > 0 ? (
+                        <span className="text-warning font-medium">{m.invalidOutside}</span>
+                      ) : (
+                        m.invalidOutside
+                      )}
+                    </td>
                   )}
                   {visibleCols.has('defensiveHosps') && (
                     <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.defensiveHosps}</td>
@@ -412,6 +807,39 @@ export default function AttacksTable({
                   )}
                   {visibleCols.has('offensiveRevives') && (
                     <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.offensiveRevives}</td>
+                  )}
+                  {visibleCols.has('totalRespect') && (
+                    <td
+                      className="px-2 py-2 text-right whitespace-nowrap tabular-nums"
+                      title={
+                        memberRespect !== undefined
+                          ? `War: ${(m.warRespect ?? 0).toFixed(2)} · Chain bonus: ${(m.chainBonusRespect ?? 0).toFixed(2)} · Outside: ${(m.outsideRespect ?? 0).toFixed(2)}`
+                          : 'Respect not recorded in this saved report'
+                      }
+                    >
+                      {formatRespectValue(memberRespect)}
+                    </td>
+                  )}
+                  {visibleCols.has('avgFairFight') && (
+                    <td
+                      className="px-2 py-2 text-right whitespace-nowrap tabular-nums"
+                      title={
+                        memberAvgFf !== undefined
+                          ? `Average Fair Fight ${memberAvgFf.toFixed(2)}x on winning war hits`
+                          : 'No winning war hits with Fair Fight recorded'
+                      }
+                    >
+                      {formatFairFightValue(memberAvgFf)}
+                    </td>
+                  )}
+                  {visibleCols.has('mugs') && (
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.mugs ?? '—'}</td>
+                  )}
+                  {visibleCols.has('overseasAttacks') && (
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.overseasAttacks ?? '—'}</td>
+                  )}
+                  {visibleCols.has('retaliationHits') && (
+                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.retaliationHits ?? '—'}</td>
                   )}
                   {visibleCols.has('validScore') && (
                     <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.validScore.toFixed(1)}</td>
@@ -442,29 +870,176 @@ export default function AttacksTable({
                     </td>
                   )}
                 </tr>
-            ))}
+              );
+            })}
             {sortedMembers.length === 0 && (
               <tr>
                 <td
                   colSpan={visibleAvailableColumns.length}
                   className="text-center py-4 text-base-content/60 italic"
                 >
-                  No attack data available.
+                  {isFiltered ? 'No members match the current search or filter.' : 'No attack data available.'}
                 </td>
               </tr>
             )}
           </tbody>
+          {sortedMembers.length > 0 && (
+            <tfoot>
+              <tr className="font-semibold border-t-2 border-[var(--theme-border)] bg-base-200">
+                {visibleCols.has('member') && (
+                  <th
+                    scope="row"
+                    className="text-left font-bold whitespace-nowrap px-2.5 py-2 sticky left-0 z-10 bg-base-200 border-r border-[var(--theme-separator)]"
+                  >
+                    Totals / Avg
+                  </th>
+                )}
+                {visibleCols.has('rank') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap text-xs font-normal theme-text-muted">
+                    {footerTotals.memberCount} {footerTotals.memberCount === 1 ? 'member' : 'members'}
+                  </td>
+                )}
+                {visibleCols.has('warWins') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.warWins ?? '—'}
+                  </td>
+                )}
+                {visibleCols.has('verifiedAssists') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.verifiedAssists ?? '—'}
+                  </td>
+                )}
+                {visibleCols.has('unverifiedAssists') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.unverifiedAssists ?? '—'}
+                  </td>
+                )}
+                {visibleCols.has('warLosses') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.warLosses ?? '—'}
+                  </td>
+                )}
+                {visibleCols.has('inside') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.inside}
+                  </td>
+                )}
+                {visibleCols.has('lostWarScore') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.lostWarScore ?? '—'}
+                  </td>
+                )}
+                {visibleCols.has('validOutside') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.validOutside}
+                  </td>
+                )}
+                {visibleCols.has('invalidOutside') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.invalidOutside}
+                  </td>
+                )}
+                {visibleCols.has('defensiveHosps') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.defensiveHosps}
+                  </td>
+                )}
+                {visibleCols.has('defensiveRevives') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.defensiveRevives}
+                  </td>
+                )}
+                {visibleCols.has('offensiveRevives') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.offensiveRevives}
+                  </td>
+                )}
+                {visibleCols.has('totalRespect') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {formatRespectValue(footerTotals.totalRespect)}
+                  </td>
+                )}
+                {visibleCols.has('avgFairFight') && (
+                  <td
+                    className="px-2 py-2 text-right whitespace-nowrap tabular-nums"
+                    title="Mean Avg Fair Fight across visible attackers"
+                  >
+                    {formatFairFightValue(footerTotals.meanAvgFairFight)}
+                    {footerTotals.meanAvgFairFight !== undefined && (
+                      <small className="block text-xs font-normal text-base-content/70">avg</small>
+                    )}
+                  </td>
+                )}
+                {visibleCols.has('mugs') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.mugs ?? '—'}
+                  </td>
+                )}
+                {visibleCols.has('overseasAttacks') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.overseasAttacks ?? '—'}
+                  </td>
+                )}
+                {visibleCols.has('retaliationHits') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.retaliationHits ?? '—'}
+                  </td>
+                )}
+                {visibleCols.has('validScore') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.totalValidScore.toFixed(1)}
+                    <small className="block text-xs font-normal text-base-content/70">
+                      avg {footerTotals.meanValidScore.toFixed(1)}
+                    </small>
+                  </td>
+                )}
+                {visibleCols.has('losses') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.losses}
+                  </td>
+                )}
+                {hasArmoryXanax && visibleCols.has('armoryXanaxTotal') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.armoryXanaxTotal}
+                  </td>
+                )}
+                {hasArmoryXanax && visibleCols.has('attacksPerXanax') && (
+                  <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                    {footerTotals.attacksPerXanax !== null ? footerTotals.attacksPerXanax.toFixed(1) : '—'}
+                  </td>
+                )}
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
 
       {/* Mobile view */}
       <div className="md:hidden flex flex-col gap-3 mt-3">
-        {sortedMembers.map((m) => (
+        {sortedMembers.length > 0 && (
+          <div className="news-clipping p-3 text-xs space-y-1.5">
+            <div className="font-bold text-base-content border-b border-[var(--theme-separator)] pb-1">
+              Totals / Avg ({footerTotals.memberCount} {footerTotals.memberCount === 1 ? 'member' : 'members'})
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 ledger-num">
+              <div>War Wins: <strong>{footerTotals.warWins ?? '—'}</strong></div>
+              <div>Other Outside: <strong>{footerTotals.invalidOutside}</strong></div>
+              <div>Respect: <strong>{formatRespectValue(footerTotals.totalRespect)}</strong></div>
+              <div>Avg FF: <strong>{formatFairFightValue(footerTotals.meanAvgFairFight)}</strong></div>
+              <div>Total Score: <strong>{footerTotals.totalValidScore.toFixed(1)}</strong></div>
+              <div>Avg Score: <strong>{footerTotals.meanValidScore.toFixed(1)}</strong></div>
+            </div>
+          </div>
+        )}
+        {sortedMembers.map((m) => {
+          const memberRespect = resolveMemberTotalRespect(m);
+          const memberAvgFf = resolveMemberAvgFairFight(m);
+          return (
             <div key={m.attackerId} className="theme-panel p-3">
               {visibleCols.has('member') && (
                 <div className="flex items-center justify-between pb-2 border-b border-base-content/10 mb-2">
                   <span className="font-[var(--theme-font-display)] font-bold text-base text-primary">
-                    {m.member}
+                    <MemberLink member={m} />
                   </span>
                 </div>
               )}
@@ -553,7 +1128,7 @@ export default function AttacksTable({
                 )}
                 {visibleCols.has('validOutside') && (
                   <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
-                    <span className="text-base-content/70">Outside hits:</span>
+                    <span className="text-base-content/70">Outside hits (chain):</span>
                     <span className="font-medium tabular-nums">{m.validOutside}</span>
                   </div>
                 )}
@@ -579,6 +1154,36 @@ export default function AttacksTable({
                   <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
                     <span className="text-base-content/70">Other revives:</span>
                     <span className="font-medium tabular-nums">{m.offensiveRevives}</span>
+                  </div>
+                )}
+                {visibleCols.has('totalRespect') && (
+                  <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
+                    <span className="text-base-content/70">Respect:</span>
+                    <span className="font-medium tabular-nums">{formatRespectValue(memberRespect)}</span>
+                  </div>
+                )}
+                {visibleCols.has('avgFairFight') && (
+                  <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
+                    <span className="text-base-content/70">Avg Fair Fight:</span>
+                    <span className="font-medium tabular-nums">{formatFairFightValue(memberAvgFf)}</span>
+                  </div>
+                )}
+                {visibleCols.has('mugs') && (
+                  <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
+                    <span className="text-base-content/70">Mugs:</span>
+                    <span className="font-medium tabular-nums">{m.mugs ?? '—'}</span>
+                  </div>
+                )}
+                {visibleCols.has('overseasAttacks') && (
+                  <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
+                    <span className="text-base-content/70">Overseas Hits:</span>
+                    <span className="font-medium tabular-nums">{m.overseasAttacks ?? '—'}</span>
+                  </div>
+                )}
+                {visibleCols.has('retaliationHits') && (
+                  <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
+                    <span className="text-base-content/70">Retaliations:</span>
+                    <span className="font-medium tabular-nums">{m.retaliationHits ?? '—'}</span>
                   </div>
                 )}
                 {visibleCols.has('validScore') && (
@@ -623,10 +1228,11 @@ export default function AttacksTable({
                 )}
               </div>
             </div>
-        ))}
+          );
+        })}
         {sortedMembers.length === 0 && (
           <div className="text-center py-4 text-base-content/60 italic text-xs">
-            No attack data available.
+            {isFiltered ? 'No members match the current search or filter.' : 'No attack data available.'}
           </div>
         )}
       </div>

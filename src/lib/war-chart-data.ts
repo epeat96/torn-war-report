@@ -109,6 +109,11 @@ export interface FairFightChartRow {
   totalValid: number;
 }
 
+export interface ChartRowFilterOptions {
+  /** When true, includes 0-hit roster members so leaders can view the entire faction. */
+  includeZeroHitMembers?: boolean;
+}
+
 /**
  * Computes a left Y-axis width large enough for long Torn usernames (up to 16+ chars)
  * without clipping on horizontal bar charts.
@@ -319,7 +324,11 @@ export function buildFactionActivitySummary(
 /**
  * Rank #2 — War Target Hits, Assists & War Losses by Member.
  */
-export function buildWarCombatRows(members: MemberAttackMetrics[]): WarCombatChartRow[] {
+export function buildWarCombatRows(
+  members: MemberAttackMetrics[],
+  options?: ChartRowFilterOptions,
+): WarCombatChartRow[] {
+  const includeZero = options?.includeZeroHitMembers === true;
   return members
     .map(m => {
       const warWins = resolveWarWins(m);
@@ -343,7 +352,7 @@ export function buildWarCombatRows(members: MemberAttackMetrics[]): WarCombatCha
         winRatePct,
       };
     })
-    .filter(row => row.totalWarAttempts > 0)
+    .filter(row => includeZero || row.totalWarAttempts > 0)
     .sort((a, b) => {
       if (b.warWins !== a.warWins) return b.warWins - a.warWins;
       if (b.totalAssists !== a.totalAssists) return b.totalAssists - a.totalAssists;
@@ -528,7 +537,11 @@ export function buildRevivesRows(
 /**
  * Rank #8 — Respect Earned Breakdown by Member (War, Chain Bonus, Outside).
  */
-export function buildRespectRows(members: MemberAttackMetrics[]): RespectChartRow[] {
+export function buildRespectRows(
+  members: MemberAttackMetrics[],
+  options?: ChartRowFilterOptions,
+): RespectChartRow[] {
+  const includeZero = options?.includeZeroHitMembers === true;
   return members
     .map(m => {
       const warRespect = roundToTwo(safeNonNegative(m.warRespect));
@@ -546,7 +559,7 @@ export function buildRespectRows(members: MemberAttackMetrics[]): RespectChartRo
         totalRespect,
       };
     })
-    .filter(row => row.totalRespect > 0)
+    .filter(row => includeZero || row.totalRespect > 0)
     .sort((a, b) => {
       if (b.totalRespect !== a.totalRespect) return b.totalRespect - a.totalRespect;
       return a.member.localeCompare(b.member);
@@ -598,7 +611,11 @@ export function buildTacticalRows(members: MemberAttackMetrics[]): TacticalChart
 /**
  * Rank #9B — Average Fair Fight Quality by Member (1.00x to 3.00x on winning war hits).
  */
-export function buildFairFightRows(members: MemberAttackMetrics[]): FairFightChartRow[] {
+export function buildFairFightRows(
+  members: MemberAttackMetrics[],
+  options?: ChartRowFilterOptions,
+): FairFightChartRow[] {
+  const includeZero = options?.includeZeroHitMembers === true;
   return members
     .map(m => {
       const warWins = resolveWarWins(m);
@@ -609,16 +626,17 @@ export function buildFairFightRows(members: MemberAttackMetrics[]): FairFightCha
         warWins + verifiedAssists + unverifiedAssists + warLosses,
         safeNonNegative(m.inside),
       );
+      const avgFairFight = warWins > 0 ? roundToTwo(safeNonNegative(m.avgFairFight)) : 0;
       return {
         attackerId: m.attackerId,
         member: m.member,
-        avgFairFight: roundToTwo(safeNonNegative(m.avgFairFight)),
+        avgFairFight,
         warWins,
         warAttempts,
         totalValid: safeNonNegative(m.totalValid),
       };
     })
-    .filter(row => row.avgFairFight > 0 && row.warWins > 0)
+    .filter(row => includeZero || (row.avgFairFight > 0 && row.warWins > 0))
     .sort((a, b) => {
       if (b.avgFairFight !== a.avgFairFight) return b.avgFairFight - a.avgFairFight;
       if (b.warWins !== a.warWins) return b.warWins - a.warWins;
