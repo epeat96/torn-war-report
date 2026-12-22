@@ -5,7 +5,8 @@
     "**/*"
   ],
   "exclude": [
-    "dist"
+    "dist",
+    "brag-output"
   ],
   "compilerOptions": {
     "jsx": "react-jsx",

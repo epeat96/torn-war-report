@@ -51,6 +51,39 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.12',
+    date: '2026-12-22',
+    headline: 'Stay Logged In Across Sections, Clearer Donate Guide & Cleaner Tables',
+    summary:
+      'Logging in once now keeps you connected between War Report and Armory, the donation message command box is front and center without scrolling, and war reports, charts, payouts, and armory tables are cleaner on both desktop and phones.',
+    entries: [
+      {
+        category: 'new',
+        title: 'Stay Logged In Between War Report and Armory',
+        summary:
+          'Connect your Torn API key once on either War Report or Armory and stay logged in when switching pages or refreshing. Clicking Forget Key immediately logs you out and clears your key across both sections.',
+      },
+      {
+        category: 'updated',
+        title: 'Donation Message Commands Right at the Top',
+        summary:
+          'Moved the optional Xanax message commands (shoutout, anon, and gift) right beside the Patronage Coupon on Support / Donate so you can see every option right away without scrolling.',
+      },
+      {
+        category: 'updated',
+        title: 'Faster Access to Loaded Wars, Charts & Armory Stock',
+        summary:
+          'The setup box now folds away automatically once a war or armory loads so your report sits right at the top, clicking Charts opens your charts in one click, and the Privacy & Storage panel now has a clear Close button with simpler labels.',
+      },
+      {
+        category: 'fixed',
+        title: 'Cleaner Payout Numbers, Tables & Phone Layout',
+        summary:
+          'Fixed large payout numbers breaking onto two lines, kept player and item names pinned while scrolling wide tables sideways, folded the Attack column picker by default, fixed Armory phone alignment, and tightened the top bar on phones.',
+      },
+    ],
+  },
+  {
     version: '0.3.11',
     date: '2026-12-21',
     headline: 'Donation Item Message Commands for Shout-Outs, Gifts & Anonymity',
