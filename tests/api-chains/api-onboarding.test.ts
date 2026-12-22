@@ -11,10 +11,12 @@ import {
 } from '../../src/lib/torn-api-helper';
 import { TornApiError } from '../../src/lib/torn-client';
 import { ApiKeyConnectForm } from '../../src/components/war/ApiKeyConnectForm';
+import { TORN_ARMORY_KEY_CREATE_URL } from '../../src/components/armory/ArmoryManagerApp';
 
-test('buildTornScopedApiKeyUrl builds Torn pre-filled creation link with exact minimal selections', () => {
+test('buildTornScopedApiKeyUrl builds unified Torn pre-filled creation link with every required War Report and Armory selection', () => {
   const url = buildTornScopedApiKeyUrl();
   assert.equal(url, TORN_SCOPED_API_KEY_URL);
+  assert.equal(TORN_ARMORY_KEY_CREATE_URL, TORN_SCOPED_API_KEY_URL);
   assert.ok(url.startsWith('https://www.torn.com/preferences.php#tab=api?step=addNewKey&'));
 
   const queryPart = url.split('?')[1] ?? '';
@@ -22,18 +24,38 @@ test('buildTornScopedApiKeyUrl builds Torn pre-filled creation link with exact m
 
   assert.equal(params.get('step'), 'addNewKey');
   assert.equal(params.get('title'), 'Torn War Report');
+  assert.equal(params.get('user'), 'basic,faction');
   assert.equal(
     params.get('faction'),
-    'basic,attacks,rankedwarreport,chains,chainreport,balance,armor,boosters,caches,cesium,drugs,medical,temporary,weapons,armorynews',
+    'basic,attacks,revives,rankedwarreport,chains,chainreport,members,balance,armor,boosters,caches,cesium,drugs,medical,temporary,weapons,armorynews',
   );
-  assert.equal(params.get('torn'), 'stats');
+  assert.equal(params.get('torn'), 'stats,items');
   assert.equal(params.get('market'), 'itemmarket');
-  // Ensure no extra unintended selection groups (like user/company/key) are requested
-  assert.equal(params.get('user'), null);
+  // Ensure no extra unintended selection groups (like company/type) are requested
   assert.equal(params.get('company'), null);
   assert.equal(params.get('type'), null);
 
-  assert.deepEqual(TORN_MINIMAL_API_SELECTIONS.torn, ['stats']);
+  assert.deepEqual(TORN_MINIMAL_API_SELECTIONS.user, ['basic', 'faction']);
+  assert.deepEqual(TORN_MINIMAL_API_SELECTIONS.faction, [
+    'basic',
+    'attacks',
+    'revives',
+    'rankedwarreport',
+    'chains',
+    'chainreport',
+    'members',
+    'balance',
+    'armor',
+    'boosters',
+    'caches',
+    'cesium',
+    'drugs',
+    'medical',
+    'temporary',
+    'weapons',
+    'armorynews',
+  ]);
+  assert.deepEqual(TORN_MINIMAL_API_SELECTIONS.torn, ['stats', 'items']);
   assert.deepEqual(TORN_MINIMAL_API_SELECTIONS.market, ['itemmarket']);
 
   const customTitled = buildTornScopedApiKeyUrl({ title: 'My Faction Ledger' });

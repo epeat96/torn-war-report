@@ -94,7 +94,7 @@ test('shouldAutoFetchArmory blocks auto-fetch when armoryTrackingEnabled is fals
   );
 });
 
-test('ArmoryManagerApp renders calm disabled card, pre-login tracking checkbox, and zero technical jargon when tracking is OFF', () => {
+test('ArmoryManagerApp renders calm disabled card, hides connect form, and uses zero technical jargon when tracking is OFF', () => {
   const html = renderToStaticMarkup(<ArmoryManagerApp />);
 
   // Calm disabled card with plain-English explanation and 44px-tall primary CTA
@@ -113,12 +113,9 @@ test('ArmoryManagerApp renders calm disabled card, pre-login tracking checkbox, 
   // Browser saving note is surfaced when browser saving is off
   assert.match(html, /browser saving/i);
 
-  // Pre-login tracking checkbox inside setup panel is unchecked by default
-  assert.match(html, /Enable Armory Status &amp; History Tracking/);
-  assert.match(
-    html,
-    /Optional\. Lets you check current armory stock, compare armory Xanax against war attacks, and save faction item history\. Uses extra Torn requests—leave off for the fastest War Report\./,
-  );
+  // API key form and duplicate tracking controls are hidden while tracking is OFF
+  assert.doesNotMatch(html, /<form[^>]*aria-label="Fetch Torn faction armory data"/i);
+  assert.doesNotMatch(html, /Enable Armory Status &amp; History Tracking/);
   assert.doesNotMatch(
     html,
     /Also turn on browser saving \(required to load full armory history\)/,
@@ -131,7 +128,7 @@ test('ArmoryManagerApp renders calm disabled card, pre-login tracking checkbox, 
   assert.doesNotMatch(html, FORBIDDEN_JARGON_REGEX);
 });
 
-test('ArmoryManagerApp renders inline browser-saving companion prompt and folio off toggle when tracking is ON before connecting', () => {
+test('ArmoryManagerApp renders inline browser-saving companion prompt, accurate ON-state copy, and single folio off toggle when tracking is ON before connecting', () => {
   const html = renderToStaticMarkup(
     <ArmoryManagerApp
       initialArmoryTrackingEnabled={true}
@@ -142,11 +139,16 @@ test('ArmoryManagerApp renders inline browser-saving companion prompt and folio 
   // Disabled card is gone once tracking is enabled
   assert.doesNotMatch(html, /Armory Status &amp; History Tracking Is Turned Off/);
 
-  // Folio bar offers a 44px-friendly Turn Off Armory Tracking control
+  // Folio bar offers a 44px-friendly Turn Off Armory Tracking control, with no duplicate checkbox in the form
   const offBtnMatch = html.match(
     /<button[^>]*class="[^"]*min-h-11[^"]*"[^>]*>(?:(?!<\/button>)[\s\S])*?Turn Off Armory Tracking(?:(?!<\/button>)[\s\S])*?<\/button>/,
   );
   assert.ok(offBtnMatch, 'Expected Turn Off Armory Tracking button with min-h-11 touch target');
+  assert.doesNotMatch(html, /Enable Armory Status &amp; History Tracking/);
+  assert.match(
+    html,
+    /Armory status and history tracking is on\. Turn it off anytime to skip armory calls\./,
+  );
 
   // Inline browser-saving companion prompt is shown in setup panel
   assert.match(

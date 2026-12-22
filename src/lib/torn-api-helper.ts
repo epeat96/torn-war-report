@@ -9,12 +9,15 @@ export const DEFAULT_TORN_API_KEY_TITLE = 'Torn War Report';
  * Minimal Torn API selections required across War Report (`/`) and Armory (`/armory`) routes.
  */
 export const TORN_MINIMAL_API_SELECTIONS = {
+  user: ['basic', 'faction'] as const,
   faction: [
     'basic',
     'attacks',
+    'revives',
     'rankedwarreport',
     'chains',
     'chainreport',
+    'members',
     'balance',
     'armor',
     'boosters',
@@ -26,7 +29,7 @@ export const TORN_MINIMAL_API_SELECTIONS = {
     'weapons',
     'armorynews',
   ] as const,
-  torn: ['stats'] as const,
+  torn: ['stats', 'items'] as const,
   market: ['itemmarket'] as const,
 } as const;
 
@@ -42,6 +45,7 @@ export function buildTornScopedApiKeyUrl(options: BuildScopedKeyUrlOptions = {})
   const title = (options.title ?? DEFAULT_TORN_API_KEY_TITLE).trim() || DEFAULT_TORN_API_KEY_TITLE;
   const params = [
     `title=${encodeURIComponent(title)}`,
+    `user=${TORN_MINIMAL_API_SELECTIONS.user.join(',')}`,
     `faction=${TORN_MINIMAL_API_SELECTIONS.faction.join(',')}`,
     `torn=${TORN_MINIMAL_API_SELECTIONS.torn.join(',')}`,
     `market=${TORN_MINIMAL_API_SELECTIONS.market.join(',')}`,

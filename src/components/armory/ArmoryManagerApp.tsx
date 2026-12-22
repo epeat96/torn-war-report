@@ -48,6 +48,7 @@ import {
   type LocalDb,
 } from '../../lib/local-db';
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
+import { TORN_SCOPED_API_KEY_URL } from '../../lib/torn-api-helper';
 import {
   fetchArmorySnapshot,
   type ArmoryFetchProgress,
@@ -67,8 +68,7 @@ import { ArmoryInventoryTable } from './ArmoryInventoryTable';
 import { ArmoryKpiStrip } from './ArmoryKpiStrip';
 import { MemberBalancesTable } from './MemberBalancesTable';
 
-export const TORN_ARMORY_KEY_CREATE_URL =
-  'https://www.torn.com/preferences.php#tab=api?step=addNewKey&title=The%20Torn%20Pages%20Armory&user=basic,faction&faction=weapons,armor,drugs,boosters,medical,temporary,caches,cesium,balance,members,armorynews&torn=items';
+export const TORN_ARMORY_KEY_CREATE_URL = TORN_SCOPED_API_KEY_URL;
 
 export interface ArmoryManagerAppProps {
   /** Base URL path for internal navigation links. */
@@ -167,8 +167,6 @@ export function ArmoryManagerApp({
   const idPrefix = useId();
   const apiKeyInputId = `${idPrefix}-api-key`;
   const rememberKeyId = `${idPrefix}-remember-key`;
-  const armoryTrackingId = `${idPrefix}-armory-tracking`;
-  const armoryTrackingHelpId = `${idPrefix}-armory-tracking-help`;
   const browserSavingCompanionId = `${idPrefix}-browser-saving-companion`;
   const browserSavingCompanionHelpId = `${idPrefix}-browser-saving-companion-help`;
   const searchInputId = `${idPrefix}-search`;
@@ -570,18 +568,6 @@ export function ArmoryManagerApp({
       'Armory Status & History Tracking is turned off. No armory requests will be sent to Torn.',
     );
   }, [initialSnapshot, setArmoryTrackingEnabled]);
-
-  const handleSetupArmoryTrackingCheckbox = (checked: boolean) => {
-    if (checked) {
-      armoryTrackingEnabledRef.current = true;
-      setHasHydratedConfig(true);
-      autoFetchStateRef.current = 'done';
-      setArmoryTrackingEnabled(true);
-      setFetchError(null);
-    } else {
-      handleDisableArmoryTracking();
-    }
-  };
 
   const handleFetchSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -999,7 +985,9 @@ export function ArmoryManagerApp({
               <span className="ledger-num">
                 {snapshot
                   ? `Updated ${formatFetchedAtUtc(snapshot.fetchedAt)}`
-                  : 'Connect a Torn API key to inspect faction armory stock, loans, and vault balances.'}
+                  : showDisabledGate
+                    ? 'Armory tracking is turned off. Turn it on below to view faction armory stock, loans, and vault balances.'
+                    : 'Connect a Torn API key to inspect faction armory stock, loans, and vault balances.'}
               </span>
               {session ? (
                 <span className="inline-flex items-center gap-1.5 text-success font-medium">
@@ -1053,26 +1041,37 @@ export function ArmoryManagerApp({
         </div>
       </section>
 
-      {/* ── Disabled Gate Card when Armory Tracking is Turned Off ── */}
-      {showDisabledGate && (
+      {/* ── Disabled Gate Card when Armory Tracking is Turned Off, or Entry 1: API Connection ── */}
+      {showDisabledGate ? (
         <section
           aria-labelledby={`${idPrefix}-disabled-heading`}
-          className="news-entry space-y-4"
+          className="news-entry space-y-5"
         >
+          <div className="news-entry-header">
+            <div className="space-y-1">
+              <h1
+                id={`${idPrefix}-disabled-heading`}
+                className="text-2xl sm:text-3xl font-extrabold text-base-content"
+              >
+                Faction Armory Manager
+              </h1>
+              <p className="news-byline">
+                Optional Faction Inventory, Vault Balances &amp; History Tracking
+              </p>
+            </div>
+
+            <span className="badge badge-outline badge-sm">Off by default</span>
+          </div>
+
           <div className="news-clipping space-y-4">
             <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2
-                  id={`${idPrefix}-disabled-heading`}
-                  className="text-lg sm:text-xl font-bold text-base-content"
-                >
-                  Armory Status &amp; History Tracking Is Turned Off
-                </h2>
-                <span className="badge badge-outline badge-sm">Off by default</span>
-              </div>
+              <h2 className="text-lg sm:text-xl font-bold text-base-content">
+                Armory Status &amp; History Tracking Is Turned Off
+              </h2>
               <p className="text-sm text-base-content">
-                Armory Status &amp; History Tracking is currently turned off to keep War Reports
-                light and fast. No armory requests are sent to Torn until you turn it on.
+                Armory Status &amp; History Tracking is optional and turned off by default to keep
+                War Reports light and fast. No armory requests are sent to Torn until you turn it
+                on.
               </p>
               {!storageOptedIn && (
                 <p className="text-xs theme-text-muted">
@@ -1104,10 +1103,7 @@ export function ArmoryManagerApp({
             </div>
           </div>
         </section>
-      )}
-
-      {/* ── Entry 1: Torn API Connection & Privacy Wire Desk ── */}
-      {showFullSetup ? (
+      ) : showFullSetup ? (
         <section
           id={setupPanelId}
           aria-labelledby={`${idPrefix}-connect-heading`}
@@ -1256,64 +1252,44 @@ export function ArmoryManagerApp({
                 </div>
               )}
 
-              {/* Pre-Login Armory Status & History Tracking Option */}
-              <div className="rounded-lg border border-base-300 bg-base-200/40 p-3 space-y-2.5">
-                <label
-                  htmlFor={armoryTrackingId}
-                  className={`flex min-h-11 items-start gap-3 ${
-                    isFetching ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-                  }`}
-                >
-                  <input
-                    id={armoryTrackingId}
-                    type="checkbox"
-                    className={`checkbox checkbox-sm checkbox-primary mt-0.5 shrink-0 ${tableControlFocus}`}
-                    checked={effectiveArmoryTrackingEnabled}
-                    onChange={event => handleSetupArmoryTrackingCheckbox(event.target.checked)}
-                    disabled={isFetching}
-                    aria-describedby={armoryTrackingHelpId}
-                  />
-                  <span className="flex flex-col gap-0.5">
-                    <span className="text-sm font-semibold text-base-content">
-                      Enable Armory Status &amp; History Tracking
-                    </span>
-                    <span id={armoryTrackingHelpId} className="text-xs theme-text-muted">
-                      Optional. Lets you check current armory stock, compare armory Xanax against
-                      war attacks, and save faction item history. Uses extra Torn requests—leave off
-                      for the fastest War Report.
-                    </span>
-                  </span>
-                </label>
+              {/* Armory Tracking Status & Optional Browser Saving Companion */}
+              {effectiveArmoryTrackingEnabled && (
+                <div className="rounded-lg border border-base-300 bg-base-200/40 p-3 space-y-2.5">
+                  <p className="text-xs theme-text-muted">
+                    Armory status and history tracking is on. Turn it off anytime to skip armory
+                    calls.
+                  </p>
 
-                {showBrowserSavingCompanion && (
-                  <label
-                    htmlFor={browserSavingCompanionId}
-                    className={`flex min-h-11 items-start gap-3 border-t border-base-300 pt-2.5 pl-1 ${
-                      isFetching || isSavingStoragePreference
-                        ? 'cursor-not-allowed opacity-60'
-                        : 'cursor-pointer'
-                    }`}
-                  >
-                    <input
-                      id={browserSavingCompanionId}
-                      type="checkbox"
-                      className={`checkbox checkbox-sm checkbox-secondary mt-0.5 shrink-0 ${tableControlFocus}`}
-                      checked={storageOptedIn}
-                      onChange={event => void handleToggleBrowserSaving(event.target.checked)}
-                      disabled={isFetching || isSavingStoragePreference}
-                      aria-describedby={browserSavingCompanionHelpId}
-                    />
-                    <span className="flex flex-col gap-0.5">
-                      <span className="text-sm font-medium text-base-content">
-                        Also turn on browser saving (required to load full armory history)
+                  {showBrowserSavingCompanion && (
+                    <label
+                      htmlFor={browserSavingCompanionId}
+                      className={`flex min-h-11 items-start gap-3 border-t border-base-300 pt-2.5 pl-1 ${
+                        isFetching || isSavingStoragePreference
+                          ? 'cursor-not-allowed opacity-60'
+                          : 'cursor-pointer'
+                      }`}
+                    >
+                      <input
+                        id={browserSavingCompanionId}
+                        type="checkbox"
+                        className={`checkbox checkbox-sm checkbox-secondary mt-0.5 shrink-0 ${tableControlFocus}`}
+                        checked={storageOptedIn}
+                        onChange={event => void handleToggleBrowserSaving(event.target.checked)}
+                        disabled={isFetching || isSavingStoragePreference}
+                        aria-describedby={browserSavingCompanionHelpId}
+                      />
+                      <span className="flex flex-col gap-0.5">
+                        <span className="text-sm font-medium text-base-content">
+                          Also turn on browser saving (required to load full armory history)
+                        </span>
+                        <span id={browserSavingCompanionHelpId} className="text-xs theme-text-muted">
+                          Saves armory history in this browser so you only do the full load once.
+                        </span>
                       </span>
-                      <span id={browserSavingCompanionHelpId} className="text-xs theme-text-muted">
-                        Saves armory history in this browser so you only do the full load once.
-                      </span>
-                    </span>
-                  </label>
-                )}
-              </div>
+                    </label>
+                  )}
+                </div>
+              )}
             </form>
 
             {/* Privacy Notice Clipping */}
@@ -1332,8 +1308,8 @@ export function ArmoryManagerApp({
                 </p>
               </div>
               <p className="text-xs theme-text-muted border-t border-[var(--theme-separator)] pt-2">
-                Need a safe key? Use the ready-made key link to create one with only the armory,
-                balance, member list, and market permissions this page needs.
+                Need a safe key? Use the ready-made key link to create one with only the War Report
+                and Armory access these pages need.
               </p>
             </aside>
           </div>

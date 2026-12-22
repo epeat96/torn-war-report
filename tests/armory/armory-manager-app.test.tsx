@@ -10,6 +10,7 @@ import {
 } from '../../src/components/armory/ArmoryManagerApp';
 import { MemberBalancesTable } from '../../src/components/armory/MemberBalancesTable';
 import { normalizeArmoryData } from '../../src/lib/armory';
+import { TORN_SCOPED_API_KEY_URL } from '../../src/lib/torn-api-helper';
 import { TornApiError } from '../../src/lib/torn-client';
 
 function makeFixtureSnapshot() {
@@ -78,8 +79,40 @@ function makeSingleItemSnapshot() {
   });
 }
 
-test('ArmoryManagerApp disconnected SSR view uses plain-English copy, mobile-safe input layout, layout-agnostic privacy card, and GET-leak guards', () => {
+test('TORN_ARMORY_KEY_CREATE_URL matches unified TORN_SCOPED_API_KEY_URL with all War Report and Armory selections', () => {
+  assert.equal(TORN_ARMORY_KEY_CREATE_URL, TORN_SCOPED_API_KEY_URL);
+  const queryPart = TORN_ARMORY_KEY_CREATE_URL.split('?')[1] ?? '';
+  const params = new URLSearchParams(queryPart);
+
+  assert.equal(params.get('user'), 'basic,faction');
+  assert.equal(
+    params.get('faction'),
+    'basic,attacks,revives,rankedwarreport,chains,chainreport,members,balance,armor,boosters,caches,cesium,drugs,medical,temporary,weapons,armorynews',
+  );
+  assert.equal(params.get('torn'), 'stats,items');
+  assert.equal(params.get('market'), 'itemmarket');
+});
+
+test('ArmoryManagerApp OFF state hides the API key connect form and renders a single Turned Off card with Turn On Armory Tracking CTA', () => {
   const html = renderToStaticMarkup(<ArmoryManagerApp />);
+
+  assert.match(html, /Faction Armory Manager/);
+  assert.match(html, /Armory Status &amp; History Tracking Is Turned Off/);
+  assert.match(html, /Off by default/);
+  assert.match(html, /Turn On Armory Tracking/);
+
+  // API key form and redundant tracking controls must be hidden while Armory Tracking is OFF
+  assert.doesNotMatch(html, /<form[^>]*aria-label="Fetch Torn faction armory data"/i);
+  assert.doesNotMatch(html, /<input[^>]*type="password"/i);
+  assert.doesNotMatch(html, /Fetch Armory Data/);
+  assert.doesNotMatch(html, /Turn Off Armory Tracking/);
+  assert.doesNotMatch(html, /Enable Armory Status &amp; History Tracking/);
+});
+
+test('ArmoryManagerApp disconnected ON state renders plain-English connect form, unified key link, single Turn Off control, no duplicate checkbox, and GET-leak guards', () => {
+  const html = renderToStaticMarkup(
+    <ArmoryManagerApp initialArmoryTrackingEnabled={true} />,
+  );
 
   assert.match(html, /Faction Armory Manager/);
   assert.match(html, /Browser-Only Privacy Guarantee/);
@@ -88,6 +121,17 @@ test('ArmoryManagerApp disconnected SSR view uses plain-English copy, mobile-saf
   assert.match(html, /Uses the same Torn API key as War Report/);
   assert.match(html, /Use the ready-made key link to create one/);
   assert.equal(html.includes(TORN_ARMORY_KEY_CREATE_URL.replace(/&/g, '&amp;')), true);
+  assert.equal(html.includes(TORN_SCOPED_API_KEY_URL.replace(/&/g, '&amp;')), true);
+
+  // Single tracking control in folio bar, accurate ON-state helper copy, and NO redundant checkbox inside form
+  assert.match(html, /Turn Off Armory Tracking/);
+  assert.match(
+    html,
+    /Armory status and history tracking is on\. Turn it off anytime to skip armory calls\./,
+  );
+  assert.doesNotMatch(html, /Enable Armory Status &amp; History Tracking/);
+  assert.doesNotMatch(html, /leave off for the fastest War Report/i);
+  assert.doesNotMatch(html, /Armory Status &amp; History Tracking Is Turned Off/);
 
   // No jargon, no directional copy, and no redundant folio nav link
   assert.doesNotMatch(html, /key store/i);
