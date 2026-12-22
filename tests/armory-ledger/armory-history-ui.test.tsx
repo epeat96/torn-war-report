@@ -304,8 +304,9 @@ test('complete history shows Check for New Entries, reconciliation table, member
   assert.match(html, /30/);
   assert.match(html, /Armalite M-15A4/);
   assert.match(html, /Reconciled/);
-  assert.match(html, /Needs review/);
-  assert.match(html, /Implied Starting Stock/);
+  assert.match(html, /\+30 before logs/);
+  assert.match(html, /Needs review \(-4\)/);
+  assert.doesNotMatch(html, /Implied Starting Stock/);
 
   // Member resource activity view
   assert.match(html, /Member Resource Activity/);

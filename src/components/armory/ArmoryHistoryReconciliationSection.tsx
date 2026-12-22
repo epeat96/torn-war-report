@@ -203,23 +203,53 @@ function parseUtcDateBoundary(dateStr: string, endOfDay: boolean): number | null
   return Math.floor(ms / 1000);
 }
 
-function ReconciliationStatusBadge({ status }: { status: ReconciliationStatus }) {
+function ReconciliationStatusBadge({
+  status,
+  impliedStartingStock,
+}: {
+  status: ReconciliationStatus;
+  impliedStartingStock: number | null;
+}) {
   if (status === 'reconciled') {
+    if (impliedStartingStock !== null && impliedStartingStock > 0) {
+      const formatted = impliedStartingStock.toLocaleString('en-US');
+      return (
+        <span
+          className="inline-flex items-center px-2 py-0.5 text-xs font-medium border border-[var(--theme-border)] text-base-content whitespace-nowrap"
+          title={`${formatted} already in the armory before the oldest saved log, or from an unlogged source.`}
+        >
+          +{formatted} before logs
+        </span>
+      );
+    }
     return (
-      <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium border border-[var(--color-success)] text-[var(--color-success)] whitespace-nowrap">
+      <span
+        className="inline-flex items-center px-2 py-0.5 text-xs font-medium border border-[var(--color-success)] text-[var(--color-success)] whitespace-nowrap"
+        title="Current stock matches logged history exactly."
+      >
         Reconciled
       </span>
     );
   }
   if (status === 'needs-review') {
+    const diffSuffix =
+      impliedStartingStock !== null && impliedStartingStock < 0
+        ? ` (-${Math.abs(impliedStartingStock).toLocaleString('en-US')})`
+        : '';
     return (
-      <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium border border-[var(--color-error)] text-[var(--color-error)] whitespace-nowrap">
-        Needs review
+      <span
+        className="inline-flex items-center px-2 py-0.5 text-xs font-medium border border-[var(--color-error)] text-[var(--color-error)] whitespace-nowrap"
+        title="Logs show more items leaving than entering plus current stock."
+      >
+        Needs review{diffSuffix}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium border border-[var(--color-warning)] text-[var(--color-warning)] whitespace-nowrap">
+    <span
+      className="inline-flex items-center px-2 py-0.5 text-xs font-medium border border-[var(--color-warning)] text-[var(--color-warning)] whitespace-nowrap"
+      title="Load all historical entries to finish checking this item."
+    >
       Partial history
     </span>
   );
@@ -899,12 +929,6 @@ export function ArmoryHistoryReconciliationSection({
                         </th>
                         <th
                           scope="col"
-                          className="text-right text-xs uppercase tracking-wider text-base-content whitespace-nowrap"
-                        >
-                          Implied Starting Stock
-                        </th>
-                        <th
-                          scope="col"
                           className="text-left text-xs uppercase tracking-wider text-base-content whitespace-nowrap"
                         >
                           Status
@@ -944,7 +968,10 @@ export function ArmoryHistoryReconciliationSection({
                             {formatCategoryLabel(row.category)}
                           </p>
                         </div>
-                        <ReconciliationStatusBadge status={row.status} />
+                        <ReconciliationStatusBadge
+                          status={row.status}
+                          impliedStartingStock={row.impliedStartingStock}
+                        />
                       </div>
 
                       <dl className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--theme-separator)] text-xs">
@@ -987,20 +1014,6 @@ export function ArmoryHistoryReconciliationSection({
                               : '—'}
                           </dd>
                         </div>
-                        <div className="col-span-2">
-                          <dt className="theme-text-muted">Implied Starting Stock</dt>
-                          <dd
-                            className={`ledger-num font-semibold ${
-                              row.impliedStartingStock !== null && row.impliedStartingStock < 0
-                                ? 'text-error'
-                                : 'text-base-content'
-                            }`}
-                          >
-                            {row.impliedStartingStock !== null
-                              ? row.impliedStartingStock.toLocaleString('en-US')
-                              : '—'}
-                          </dd>
-                        </div>
                       </dl>
                     </li>
                   ))}
@@ -1008,26 +1021,15 @@ export function ArmoryHistoryReconciliationSection({
               </>
             )}
 
-            {/* Plain-English Implied Starting Stock Legend */}
-            <div className="news-clipping text-xs sm:text-sm space-y-1.5">
-              <p className="font-semibold text-base-content">
-                How to read Implied Starting Stock
-              </p>
-              <p className="text-base-content">
-                <strong>Implied Starting Stock</strong> is the amount that was already in your
-                faction armory before the oldest saved log entry (Current Stock minus Net Logged
-                Change). Loaned and returned gear still belongs to the faction, so loans do not
-                reduce Net Logged Change.
-              </p>
-              <p className="theme-text-muted">
-                A negative number (marked <strong>Needs review</strong>) usually means older
-                deposits happened before Torn&apos;s kept log started, or some log lines could not
-                be matched automatically
-                {reconciliation.otherEvents.length > 0
-                  ? '—check the Unclassified Entries drawer below.'
-                  : '.'}
-              </p>
-            </div>
+            <p className="text-xs theme-text-muted">
+              Loaned and returned gear stay faction-owned. Status compares Current Stock against Net
+              Logged Change: <strong>Reconciled</strong> means an exact match,{' '}
+              <strong>+N before logs</strong> means items already on hand before the oldest saved
+              log, and <strong>Needs review</strong> means more left than logs show entering
+              {reconciliation.otherEvents.length > 0
+                ? ' (check Unclassified Entries below).'
+                : '.'}
+            </p>
           </section>
 
           {/* ── (d) By-Member Resource Activity View ── */}
@@ -1570,19 +1572,11 @@ function ReconciliationDesktopRow({
           '—'
         )}
       </td>
-      <td
-        className={`text-right ledger-num font-semibold whitespace-nowrap ${
-          row.impliedStartingStock !== null && row.impliedStartingStock < 0
-            ? 'text-error'
-            : 'text-base-content'
-        }`}
-      >
-        {row.impliedStartingStock !== null
-          ? row.impliedStartingStock.toLocaleString('en-US')
-          : '—'}
-      </td>
       <td className="whitespace-nowrap">
-        <ReconciliationStatusBadge status={row.status} />
+        <ReconciliationStatusBadge
+          status={row.status}
+          impliedStartingStock={row.impliedStartingStock}
+        />
       </td>
     </tr>
   );
