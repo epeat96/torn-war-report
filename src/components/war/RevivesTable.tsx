@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import type { MemberReviveMetrics } from './types';
 import { TableMobileSort, tableControlFocus } from '../../lib/table-accessibility-controls';
 
@@ -19,6 +19,24 @@ const COLUMNS = [
 
 export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv }) => {
   const [sortConfig, setSortConfig] = useState<{ key: keyof MemberReviveMetrics, direction: 'asc' | 'desc' } | null>(null);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
+
+  useEffect(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    const checkOverflow = () => {
+      setHasHorizontalOverflow(el.scrollWidth > el.clientWidth + 1);
+    };
+    checkOverflow();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(checkOverflow);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', checkOverflow);
+    return () => window.removeEventListener('resize', checkOverflow);
+  }, [members.length]);
 
   const sortedMembers = useMemo(() => {
     const sortableMembers = [...members];
@@ -60,46 +78,75 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
         onChange={(key, direction) => setSortConfig({ key: key as keyof MemberReviveMetrics, direction })} />
       <p role="status" aria-live="polite" aria-atomic="true" className="text-xs text-base-content/80 mb-3">
         {sortConfig ? `Sorted by ${COLUMNS.find(col => col.key === sortConfig.key)?.label}, ${sortConfig.direction === 'asc' ? 'ascending' : 'descending'}.` : 'Report order.'}
-        {' '}{members.length} members.
+        {' '}{members.length} {members.length === 1 ? 'member' : 'members'}.
       </p>
       <details className="mb-3 border border-[var(--theme-separator)] bg-base-100">
         <summary className={`cursor-pointer min-h-11 p-3 text-sm ${tableControlFocus}`}>About these counts</summary>
         <p className="p-3 pt-0 text-sm">Total counts all tries. Our faction and Other factions count successful revives. Average chance is the reported chance of success across all tries.</p>
       </details>
 
+      {hasHorizontalOverflow && (
+        <p className="hidden md:block text-xs theme-text-muted mb-1.5">
+          Scroll sideways to see more columns. Member names stay pinned on the left.
+        </p>
+      )}
+
       {/* Desktop view */}
-      <div className="hidden md:block overflow-x-auto theme-panel-raised">
+      <div
+        ref={tableScrollRef}
+        tabIndex={hasHorizontalOverflow ? 0 : undefined}
+        className="hidden md:block overflow-x-auto theme-panel-raised"
+      >
         <table className="table table-sm table-zebra w-full">
           <caption className="sr-only">Member revives. Activate a column button to sort.</caption>
           <thead>
             <tr>
-              {COLUMNS.map(col => (
-                <th
-                  key={col.key}
-                  scope="col"
-                  aria-sort={sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : undefined}
-                  className={`text-sm font-semibold whitespace-nowrap ${col.align === 'left' ? 'text-left' : 'text-right'}`}
-                >
-                  <button type="button" onClick={() => requestSort(col.key)}
-                    aria-label={`${col.label}: sort ${sortConfig?.key === col.key && sortConfig.direction === 'asc' ? 'descending' : 'ascending'}`}
-                    className={`min-h-11 min-w-11 px-2 w-full cursor-pointer text-inherit normal-case tracking-normal ${col.align === 'left' ? 'text-left' : 'text-right'} ${tableControlFocus}`}>
-                    {col.label}
-                    <span aria-hidden="true">{sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? ' ↑' : ' ↓') : ' ↕'}</span>
-                  </button>
-                </th>
-              ))}
+              {COLUMNS.map(col => {
+                const isMember = col.key === 'member';
+                return (
+                  <th
+                    key={col.key}
+                    scope="col"
+                    aria-sort={sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : undefined}
+                    className={`px-1.5 py-1 text-xs font-semibold align-bottom [overflow-wrap:normal] break-normal ${
+                      isMember
+                        ? 'text-left whitespace-nowrap sticky left-0 z-20 bg-base-300 border-r border-[var(--theme-separator)]'
+                        : 'text-right whitespace-normal leading-tight'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => requestSort(col.key)}
+                      aria-label={`${col.label}: sort ${sortConfig?.key === col.key && sortConfig.direction === 'asc' ? 'descending' : 'ascending'}`}
+                      className={`inline-flex items-center gap-1 min-h-11 min-w-11 px-1.5 py-1 w-full cursor-pointer text-inherit normal-case tracking-normal leading-tight [overflow-wrap:normal] break-normal ${
+                        isMember ? 'justify-start text-left whitespace-nowrap' : 'justify-end text-right whitespace-normal'
+                      } ${tableControlFocus}`}
+                    >
+                      <span>{col.label}</span>
+                      <span aria-hidden="true" className="shrink-0 whitespace-nowrap">{sortConfig?.key === col.key ? (sortConfig.direction === 'asc' ? '↑' : '↓') : '↕'}</span>
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
-            {sortedMembers.map((m) => (
+            {sortedMembers.map((m, rowIndex) => (
               <tr key={m.reviverId}>
-                <th scope="row" className="text-left font-medium whitespace-nowrap">{m.member}</th>
-                <td className="text-right whitespace-nowrap">{m.total}</td>
-                <td className="text-right whitespace-nowrap">{m.successful}</td>
-                <td className="text-right whitespace-nowrap text-warning">{m.offensive}</td>
-                <td className="text-right whitespace-nowrap text-info">{m.defensive}</td>
-                <td className="text-right whitespace-nowrap text-error">{m.failed}</td>
-                <td className="text-right whitespace-nowrap">{m.avgChancePct.toFixed(1)}%</td>
+                <th
+                  scope="row"
+                  className={`text-left font-medium whitespace-nowrap px-2.5 py-2 sticky left-0 z-10 border-r border-[var(--theme-separator)] ${
+                    rowIndex % 2 === 1 ? 'bg-base-200' : 'bg-base-300'
+                  }`}
+                >
+                  {m.member}
+                </th>
+                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.total}</td>
+                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.successful}</td>
+                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums text-warning">{m.offensive}</td>
+                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums text-info">{m.defensive}</td>
+                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums text-error">{m.failed}</td>
+                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.avgChancePct.toFixed(1)}%</td>
               </tr>
             ))}
             {members.length === 0 && (
