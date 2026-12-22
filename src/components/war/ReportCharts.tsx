@@ -5,6 +5,25 @@ import type {
   ReportMeta,
 } from "./types";
 import type { ScoringConfig } from "../../lib/warConfig";
+import type { WarArmoryXanaxAudit } from "../../lib/war-armory-audit";
+
+export interface ReportChartsProps {
+  members: MemberAttackMetrics[];
+  meta: ReportMeta;
+  revives?: MemberReviveMetrics[];
+  scoringConfig?: ScoringConfig;
+  defaultVisible?: boolean;
+  armoryTrackingEnabled?: boolean;
+  armoryXanaxAudit?: WarArmoryXanaxAudit | null;
+  armoryXanaxLoading?: boolean;
+  armoryXanaxError?: unknown;
+  armoryXanaxFromCache?: boolean;
+  xanaxLookbackHours?: number;
+  onChangeLookbackHours?: (hours: number) => void;
+  onLoadWarArmoryXanax?: () => void;
+  onEnableArmoryTracking?: () => void;
+  armoryPageHref?: string;
+}
 
 const WarChartsSuite = lazy(() =>
   import("./WarChartsSuite").then((module) => ({
@@ -37,13 +56,17 @@ export function ReportCharts({
   revives = [],
   scoringConfig,
   defaultVisible = true,
-}: {
-  members: MemberAttackMetrics[];
-  meta: ReportMeta;
-  revives?: MemberReviveMetrics[];
-  scoringConfig?: ScoringConfig;
-  defaultVisible?: boolean;
-}) {
+  armoryTrackingEnabled,
+  armoryXanaxAudit,
+  armoryXanaxLoading,
+  armoryXanaxError,
+  armoryXanaxFromCache,
+  xanaxLookbackHours,
+  onChangeLookbackHours,
+  onLoadWarArmoryXanax,
+  onEnableArmoryTracking,
+  armoryPageHref,
+}: ReportChartsProps) {
   const [visible, setVisible] = useState(defaultVisible);
   const id = useId();
   return (
@@ -78,6 +101,16 @@ export function ReportCharts({
                 revives={revives}
                 scoringConfig={scoringConfig}
                 sectionPrefix={id}
+                armoryTrackingEnabled={armoryTrackingEnabled}
+                armoryXanaxAudit={armoryXanaxAudit}
+                armoryXanaxLoading={armoryXanaxLoading}
+                armoryXanaxError={armoryXanaxError}
+                armoryXanaxFromCache={armoryXanaxFromCache}
+                xanaxLookbackHours={xanaxLookbackHours}
+                onChangeLookbackHours={onChangeLookbackHours}
+                onLoadWarArmoryXanax={onLoadWarArmoryXanax}
+                onEnableArmoryTracking={onEnableArmoryTracking}
+                armoryPageHref={armoryPageHref}
               />
             </Suspense>
           </ChartBoundary>

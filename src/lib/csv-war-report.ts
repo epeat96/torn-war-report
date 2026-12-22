@@ -14,11 +14,15 @@ export function buildWarCsvExport(
     isFactionName(report.meta.ourFactionName) ? report.meta.ourFactionName : 'Unknown',
     opponentFactionLabel(report.meta), timestamp, 'TCT'];
   // Keep one rectangular CSV with its regular header first, for easy reimport.
+  const hasArmoryXanax =
+    kind === 'attacks' &&
+    report.attacks.members.some(m => m.armoryXanaxTotal !== undefined);
   const headers = kind === 'attacks'
     ? ['Member', 'Rank', 'Total', 'Inside', 'War Wins', 'Verified Assists', 'Unverified Assists', 'War Losses',
       'Lost War Attacks', 'Lost War Points', 'Valid Outside', 'Invalid Outside',
       'Defensive Hosps', 'Defensive Revives', 'Offensive Revives', 'Valid Score',
-      'Deviation %', 'Losses']
+      'Deviation %', 'Losses',
+      ...(hasArmoryXanax ? ['Armory Xanax', 'Attacks / Xan'] : [])]
     : ['Member', 'Total Revives', 'Successful Revives', 'Offensive Revives',
       'Defensive Revives', 'Failed Revives', 'Avg Chance %'];
   const rows: CsvCell[][] = kind === 'attacks'
@@ -26,7 +30,8 @@ export function buildWarCsvExport(
       m.warWins ?? '', m.verifiedAssists ?? '', m.unverifiedAssists ?? '', m.warLosses ?? '',
       m.lostWarAttacks ?? '', m.lostWarScore ?? '',
       m.validOutside, m.invalidOutside, m.defensiveHosps, m.defensiveRevives,
-      m.offensiveRevives, m.validScore, m.deviationPct, m.losses])
+      m.offensiveRevives, m.validScore, m.deviationPct, m.losses,
+      ...(hasArmoryXanax ? [m.armoryXanaxTotal ?? '', m.attacksPerXanax ?? ''] : [])])
     : report.revives.members.map(m => [m.member, m.total, m.successful,
       m.offensive, m.defensive, m.failed, m.avgChancePct]);
 

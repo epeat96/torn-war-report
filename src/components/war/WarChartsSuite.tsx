@@ -18,6 +18,13 @@ import type {
 } from './types';
 import type { ScoringConfig } from '../../lib/warConfig';
 import {
+  DEFAULT_XANAX_LOOKBACK_HOURS,
+  MAX_XANAX_LOOKBACK_HOURS,
+  MIN_XANAX_LOOKBACK_HOURS,
+} from '../../lib/armory-ledger-config';
+import { getPermissionErrorGuidance } from '../../lib/torn-api-helper';
+import type { WarArmoryXanaxAudit } from '../../lib/war-armory-audit';
+import {
   buildAssistsRows,
   buildFactionActivitySummary,
   buildFairFightRows,
@@ -43,6 +50,38 @@ export interface WarChartsSuiteProps {
   revives?: MemberReviveMetrics[];
   scoringConfig?: ScoringConfig;
   sectionPrefix?: string;
+  armoryTrackingEnabled?: boolean;
+  armoryXanaxAudit?: WarArmoryXanaxAudit | null;
+  armoryXanaxLoading?: boolean;
+  armoryXanaxError?: unknown;
+  armoryXanaxFromCache?: boolean;
+  xanaxLookbackHours?: number;
+  onChangeLookbackHours?: (hours: number) => void;
+  onLoadWarArmoryXanax?: () => void;
+  onEnableArmoryTracking?: () => void;
+  armoryPageHref?: string;
+}
+
+const LOOKBACK_PRESET_HOURS = [0, 24, 48, 72, 96] as const;
+
+function clampLookbackHours(hours: number | undefined): number {
+  if (typeof hours !== 'number' || !Number.isFinite(hours)) {
+    return DEFAULT_XANAX_LOOKBACK_HOURS;
+  }
+  return Math.min(
+    MAX_XANAX_LOOKBACK_HOURS,
+    Math.max(MIN_XANAX_LOOKBACK_HOURS, Math.round(hours)),
+  );
+}
+
+function getArmoryErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message.trim();
+  }
+  if (typeof error === 'string' && error.trim()) {
+    return error.trim();
+  }
+  return 'Could not load faction armory Xanax right now. Try again in a moment.';
 }
 
 const TONE_COLOR: Record<ActivityBarTone, string> = {
@@ -82,7 +121,46 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
   revives = [],
   scoringConfig,
   sectionPrefix = 'war-chart',
+  armoryTrackingEnabled,
+  armoryXanaxAudit = null,
+  armoryXanaxLoading = false,
+  armoryXanaxError = null,
+  armoryXanaxFromCache = false,
+  xanaxLookbackHours = DEFAULT_XANAX_LOOKBACK_HOURS,
+  onChangeLookbackHours,
+  onLoadWarArmoryXanax,
+  onEnableArmoryTracking,
+  armoryPageHref = '/armory',
 }) => {
+  const showArmorySection =
+    armoryTrackingEnabled !== undefined ||
+    armoryXanaxAudit !== null ||
+    onEnableArmoryTracking !== undefined;
+  const isArmoryEnabled =
+    armoryTrackingEnabled === true ||
+    (armoryTrackingEnabled === undefined && armoryXanaxAudit !== null);
+  const effectiveLookbackHours = clampLookbackHours(xanaxLookbackHours);
+  const armoryXanaxRows = armoryXanaxAudit
+    ? armoryXanaxAudit.rows
+        .filter(row => row.armoryXanaxTotal > 0)
+        .slice()
+        .sort((a, b) => {
+          if (b.armoryXanaxTotal !== a.armoryXanaxTotal) {
+            return b.armoryXanaxTotal - a.armoryXanaxTotal;
+          }
+          return a.totalAttacks - b.totalAttacks;
+        })
+    : [];
+  const armoryPermissionGuidance =
+    armoryXanaxError != null ? getPermissionErrorGuidance(armoryXanaxError) : null;
+  const armoryStatusPill = armoryXanaxLoading
+    ? 'Loading armory Xanax…'
+    : armoryXanaxAudit
+      ? armoryXanaxFromCache
+        ? 'Loaded from saved history'
+        : 'War window loaded'
+      : 'Not loaded yet';
+
   const activityItems = buildFactionActivitySummary(members, revives, meta).map(item => ({
     ...item,
     fill: TONE_COLOR[item.tone],
@@ -116,6 +194,9 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
     { id: `${sectionPrefix}-combat`, label: 'War Combat' },
     { id: `${sectionPrefix}-score`, label: 'Score vs Avg' },
     { id: `${sectionPrefix}-outside`, label: 'Outside & Xanax' },
+    ...(showArmorySection
+      ? [{ id: `${sectionPrefix}-armory-xanax`, label: 'Armory Xanax' }]
+      : []),
     { id: `${sectionPrefix}-losses`, label: 'Losses & Hits Taken' },
     { id: `${sectionPrefix}-assists`, label: 'Assists' },
     { id: `${sectionPrefix}-revives`, label: 'Revives' },
@@ -507,6 +588,389 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
           </>
         )}
       </section>
+
+      {/* ── #4b: Armory Xanax vs. Attacks ── */}
+      {showArmorySection && (
+        isArmoryEnabled ? (
+          <section
+            id={`${sectionPrefix}-armory-xanax`}
+            aria-labelledby={`${sectionPrefix}-armory-xanax-heading`}
+            className="news-clipping p-4 sm:p-5 space-y-4 scroll-mt-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3
+                  id={`${sectionPrefix}-armory-xanax-heading`}
+                  className="text-lg font-bold text-base-content"
+                >
+                  Armory Xanax vs. Attacks
+                </h3>
+                <p className="text-sm text-base-content/80">
+                  Compares Xanax taken from the faction armory against each member&apos;s actual war and outside attacks.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="ledger-num text-xs font-semibold px-2.5 py-1 border border-[var(--theme-separator)] bg-base-200/60 text-base-content">
+                  {armoryStatusPill}
+                </span>
+                {armoryXanaxAudit?.cappedByPayoutCutoff && (
+                  <span className="ledger-num text-xs font-semibold px-2.5 py-1 border border-warning text-warning">
+                    Capped at payout cutoff
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Lookback & Actions Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-y border-[var(--theme-separator)] py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide theme-text-muted">
+                  Pre-war lookback:
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Pre-war lookback hours">
+                  {LOOKBACK_PRESET_HOURS.map(preset => {
+                    const isActive = effectiveLookbackHours === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        aria-pressed={isActive}
+                        disabled={!onChangeLookbackHours}
+                        onClick={() => onChangeLookbackHours?.(preset)}
+                        className={`btn btn-sm min-h-11 px-3 ledger-num ${
+                          isActive
+                            ? 'btn-primary'
+                            : 'btn-ghost border border-[var(--theme-separator)] text-base-content'
+                        }`}
+                      >
+                        {preset}h
+                      </button>
+                    );
+                  })}
+                </div>
+                <label
+                  htmlFor={`${sectionPrefix}-xanax-lookback-input`}
+                  className="flex items-center gap-1.5 text-xs text-base-content/85 ml-1"
+                >
+                  <span>Custom hours</span>
+                  <input
+                    id={`${sectionPrefix}-xanax-lookback-input`}
+                    type="number"
+                    min={MIN_XANAX_LOOKBACK_HOURS}
+                    max={MAX_XANAX_LOOKBACK_HOURS}
+                    step={1}
+                    value={effectiveLookbackHours}
+                    disabled={!onChangeLookbackHours}
+                    onChange={e => {
+                      const parsed = Number(e.target.value);
+                      if (Number.isFinite(parsed)) {
+                        onChangeLookbackHours?.(clampLookbackHours(parsed));
+                      }
+                    }}
+                    className="input input-bordered input-sm min-h-11 w-20 text-right ledger-num"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {onLoadWarArmoryXanax && (
+                  <button
+                    type="button"
+                    disabled={armoryXanaxLoading}
+                    onClick={onLoadWarArmoryXanax}
+                    className="btn btn-primary btn-sm min-h-11"
+                  >
+                    {armoryXanaxAudit ? 'Refresh' : 'Load Armory Xanax'}
+                  </button>
+                )}
+                <a
+                  href={armoryPageHref}
+                  className="btn btn-ghost btn-sm min-h-11 border border-[var(--theme-separator)] text-base-content"
+                >
+                  Load full faction history in Armory
+                </a>
+              </div>
+            </div>
+
+            {/* Plain-English Armory-Only & Overdose Disclaimer */}
+            <div
+              role="note"
+              className="border-l-4 border-warning bg-base-200/60 px-3.5 py-2.5 text-sm text-base-content"
+            >
+              Only counts Xanax taken from the <strong>faction armory</strong> (from{' '}
+              {effectiveLookbackHours} hours before war start through war end). Personal Xanax is
+              not tracked, and overdoses are not shown here—please check faction chat before
+              drawing conclusions.
+            </div>
+
+            {/* Loading / Error / Empty / Data */}
+            {armoryXanaxLoading ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-3 py-6 text-sm text-base-content/85"
+              >
+                <span className="loading loading-spinner loading-sm text-primary" aria-hidden="true" />
+                <span>Loading faction armory Xanax history…</span>
+              </div>
+            ) : armoryXanaxError != null ? (
+              <div
+                role="alert"
+                className="border border-error/50 bg-error/10 p-4 space-y-2.5 text-sm text-base-content"
+              >
+                {armoryPermissionGuidance ? (
+                  <>
+                    <p className="font-semibold text-error">{armoryPermissionGuidance.title}</p>
+                    <p>{armoryPermissionGuidance.message}</p>
+                    <a
+                      href={armoryPermissionGuidance.createKeyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-outline btn-sm min-h-11"
+                    >
+                      {armoryPermissionGuidance.ctaLabel}
+                    </a>
+                  </>
+                ) : (
+                  <p>{getArmoryErrorMessage(armoryXanaxError)}</p>
+                )}
+              </div>
+            ) : armoryXanaxAudit == null ? (
+              <p className="py-5 text-center text-sm theme-text-muted">
+                Click Load Armory Xanax above to compare faction armory Xanax taken during this war
+                window against member attacks.
+              </p>
+            ) : armoryXanaxRows.length === 0 ? (
+              <p className="py-6 text-center text-sm theme-text-muted">
+                No faction armory Xanax was taken during this window.
+              </p>
+            ) : (
+              <>
+                <dl className="news-ledger-strip" aria-label="Armory Xanax summary">
+                  <div className="news-ledger-cell">
+                    <dt className="news-byline">Total Armory Xanax</dt>
+                    <dd className="mt-1 ledger-num text-lg font-bold text-base-content">
+                      {formatInt(armoryXanaxAudit.summary.totalArmoryXanax)}
+                    </dd>
+                    <dd className="text-xs theme-text-muted ledger-num">
+                      {formatInt(armoryXanaxAudit.summary.totalXanaxUsed)} used ·{' '}
+                      {formatInt(armoryXanaxAudit.summary.totalXanaxPulled)} pulled/given
+                    </dd>
+                  </div>
+                  <div className="news-ledger-cell">
+                    <dt className="news-byline">Members Using Armory Xanax</dt>
+                    <dd className="mt-1 ledger-num text-lg font-bold text-base-content">
+                      {formatInt(armoryXanaxAudit.summary.membersUsingArmoryXanax)}
+                    </dd>
+                    <dd className="text-xs theme-text-muted ledger-num">
+                      {formatInt(armoryXanaxAudit.summary.totalAttacksByArmoryUsers)} total attacks
+                    </dd>
+                  </div>
+                  <div className="news-ledger-cell">
+                    <dt className="news-byline">Avg Attacks / Xanax</dt>
+                    <dd className="mt-1 ledger-num text-lg font-bold text-base-content">
+                      {armoryXanaxAudit.summary.averageAttacksPerXanax !== null
+                        ? armoryXanaxAudit.summary.averageAttacksPerXanax.toFixed(1)
+                        : '—'}
+                    </dd>
+                    <dd className="text-xs theme-text-muted ledger-num">
+                      10 expected per Xanax
+                    </dd>
+                  </div>
+                  <div className="news-ledger-cell">
+                    <dt className="news-byline">Below-Expected Count</dt>
+                    <dd
+                      className={`mt-1 ledger-num text-lg font-bold ${
+                        armoryXanaxAudit.summary.belowExpectedCount > 0
+                          ? 'text-warning'
+                          : 'text-success'
+                      }`}
+                    >
+                      {formatInt(armoryXanaxAudit.summary.belowExpectedCount)}
+                    </dd>
+                    <dd className="text-xs theme-text-muted ledger-num">
+                      {armoryXanaxAudit.summary.belowExpectedCount === 1
+                        ? 'member to check in chat'
+                        : 'members to check in chat'}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div aria-hidden="true">
+                  <ResponsiveContainer
+                    width="100%"
+                    height={horizontalHeight(armoryXanaxRows.length, 240, 42)}
+                  >
+                    <BarChart
+                      accessibilityLayer={false}
+                      layout="vertical"
+                      data={armoryXanaxRows}
+                      margin={{ top: 8, right: 18, left: 0, bottom: 16 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
+                      <XAxis
+                        type="number"
+                        allowDecimals={false}
+                        stroke={chartColors.text}
+                        tick={{ fontSize: 12, fill: chartColors.text }}
+                        height={42}
+                        label={{
+                          value: 'Attacks (expected vs. actual)',
+                          position: 'insideBottom',
+                          offset: -4,
+                          fill: chartColors.text,
+                          fontSize: 12,
+                        }}
+                      />
+                      <YAxis
+                        dataKey="member"
+                        type="category"
+                        width={memberAxisWidth(armoryXanaxRows.map(r => r.member))}
+                        stroke={chartColors.text}
+                        tick={{ fontSize: 12, fill: chartColors.text }}
+                      />
+                      <Tooltip
+                        formatter={(value, name) => [`${formatInt(Number(value ?? 0))}`, String(name)]}
+                        contentStyle={chartTooltipStyle}
+                        labelStyle={chartTooltipTextStyle}
+                        itemStyle={chartTooltipTextStyle}
+                        cursor={{ fill: chartGridColor }}
+                      />
+                      <Legend wrapperStyle={{ paddingTop: 12 }} />
+                      <Bar
+                        dataKey="expectedAttacksFromArmory"
+                        name="Expected Attacks from Armory Xan (×10)"
+                        fill={chartColors.warning}
+                        isAnimationActive={false}
+                      />
+                      <Bar
+                        dataKey="totalAttacks"
+                        name="Actual Total Attacks"
+                        fill={chartColors.primary}
+                        isAnimationActive={false}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <details className="mt-4">
+                  <summary className="cursor-pointer text-primary font-semibold py-2">
+                    View armory Xanax vs. attacks table
+                  </summary>
+                  <div
+                    className="overflow-x-auto mt-3"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Armory Xanax vs. attacks details"
+                  >
+                    <table className="table table-sm">
+                      <caption className="text-left text-sm text-base-content/80 pb-2">
+                        Faction armory Xanax compared with total attacks per member, ranked by
+                        armory Xanax taken.
+                      </caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Member</th>
+                          <th scope="col" className="text-right">
+                            Armory Xanax (Used / Pulled)
+                          </th>
+                          <th scope="col" className="text-right">
+                            Expected Attacks (×10)
+                          </th>
+                          <th scope="col" className="text-right">
+                            Total Attacks
+                          </th>
+                          <th scope="col" className="text-right">
+                            War Wins + Verified Assists
+                          </th>
+                          <th scope="col" className="text-right">
+                            Attacks / Xan
+                          </th>
+                          <th scope="col" className="text-right">
+                            Status
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {armoryXanaxRows.map(row => (
+                          <tr key={row.memberId}>
+                            <th scope="row">{row.member}</th>
+                            <td className="text-right ledger-num font-semibold">
+                              {formatInt(row.armoryXanaxTotal)}{' '}
+                              <span className="font-normal theme-text-muted">
+                                ({formatInt(row.xanaxUsed)} / {formatInt(row.xanaxRetrievedOrGiven)})
+                              </span>
+                            </td>
+                            <td className="text-right ledger-num">
+                              {formatInt(row.expectedAttacksFromArmory)}
+                            </td>
+                            <td className="text-right ledger-num font-semibold">
+                              {formatInt(row.totalAttacks)}
+                            </td>
+                            <td className="text-right ledger-num">
+                              {formatInt(row.warWinsAndVerifiedAssists)}
+                            </td>
+                            <td className="text-right ledger-num">
+                              {row.attacksPerXanax !== null ? row.attacksPerXanax.toFixed(1) : '—'}
+                            </td>
+                            <td className="text-right whitespace-nowrap">
+                              <span
+                                className={`text-xs font-semibold px-2 py-0.5 border ${
+                                  row.status === 'below-expected'
+                                    ? 'border-warning text-warning'
+                                    : 'border-success text-success'
+                                }`}
+                              >
+                                {row.status === 'below-expected' ? 'Check in chat' : 'On track'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              </>
+            )}
+          </section>
+        ) : (
+          <section
+            id={`${sectionPrefix}-armory-xanax`}
+            aria-labelledby={`${sectionPrefix}-armory-xanax-heading`}
+            className="news-clipping p-4 sm:p-5 scroll-mt-4 opacity-80 bg-base-200/40 border border-dashed border-[var(--theme-separator)]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3
+                    id={`${sectionPrefix}-armory-xanax-heading`}
+                    className="text-base font-bold text-base-content/85"
+                  >
+                    Armory Xanax vs. Attacks
+                  </h3>
+                  <span className="text-xs font-semibold px-2 py-0.5 border border-[var(--theme-separator)] theme-text-muted">
+                    Turned off
+                  </span>
+                </div>
+                <p className="text-sm theme-text-muted">
+                  Armory Xanax tracking is turned off to keep War Reports fast. Turn it on to
+                  compare Xanax taken from the faction armory against each member&apos;s war
+                  attacks.
+                </p>
+              </div>
+              {onEnableArmoryTracking && (
+                <button
+                  type="button"
+                  onClick={onEnableArmoryTracking}
+                  className="btn btn-outline btn-sm min-h-11 shrink-0"
+                >
+                  Turn On Armory Tracking
+                </button>
+              )}
+            </div>
+          </section>
+        )
+      )}
 
       {/* ── #5: Enemy Hits Taken & Outgoing War Losses (Grouped Horizontal) ── */}
       <div id={`${sectionPrefix}-losses`} className="scroll-mt-4">
