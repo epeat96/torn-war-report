@@ -17,6 +17,7 @@ import {
 } from '../../lib/payout-rules';
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
 import { Icon } from '../ui/Icon';
+import { PayoutNumberInput } from './PayoutNumberInput';
 
 export interface PayoutRulesEditorProps {
   idPrefix?: string;
@@ -34,7 +35,7 @@ export interface PayoutRulesEditorProps {
   onSelectPreset: (presetId: string | null) => void;
   onSavePreset: (name: string, overwriteExistingId?: string) => void;
   onDeletePreset: (presetId: string) => void;
-  onResetDefaults: () => void;
+  onResetDefaults?: () => void;
 }
 
 const OPERATOR_LABELS: Record<RuleOperator, string> = {
@@ -46,7 +47,7 @@ const OPERATOR_LABELS: Record<RuleOperator, string> = {
 };
 
 function parseNonNegativeNumber(raw: string, integerOnly = false): number | null {
-  const trimmed = raw.trim();
+  const trimmed = raw.replace(/,/g, '').trim();
   if (trimmed === '') return 0;
   const num = Number(trimmed);
   if (!Number.isFinite(num) || num < 0) return null;
@@ -81,6 +82,7 @@ export function PayoutRulesEditor({
   const [presetError, setPresetError] = useState<string | null>(null);
   const [thresholdDrafts, setThresholdDrafts] = useState<Record<string, string>>({});
   const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
+  const [confirmingReset, setConfirmingReset] = useState(false);
 
   const normalizedCap = normalizePenaltyCap(penaltyCap);
   const capMode: 'none' | 'fixed' | 'percent' = normalizedCap ? normalizedCap.type : 'none';
@@ -159,14 +161,41 @@ export function PayoutRulesEditor({
                 {draftStatusText}
               </span>
             )}
-            <button
-              type="button"
-              className={`btn btn-ghost btn-xs min-h-9 gap-1 ${tableControlFocus}`}
-              onClick={onResetDefaults}
-            >
-              <Icon name="reset" />
-              <span>Reset to defaults</span>
-            </button>
+            {onResetDefaults &&
+              (confirmingReset ? (
+                <div
+                  className="inline-flex flex-wrap items-center gap-1.5 rounded border border-warning/60 bg-base-200 px-2 py-1 text-xs"
+                  role="alert"
+                >
+                  <span className="font-semibold text-base-content">Reset payout settings?</span>
+                  <button
+                    type="button"
+                    className={`btn btn-error btn-xs min-h-8 ${tableControlFocus}`}
+                    onClick={() => {
+                      setConfirmingReset(false);
+                      onResetDefaults();
+                    }}
+                  >
+                    Yes, Reset
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-ghost btn-xs min-h-8 ${tableControlFocus}`}
+                    onClick={() => setConfirmingReset(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className={`btn btn-ghost btn-xs min-h-9 gap-1 ${tableControlFocus}`}
+                  onClick={() => setConfirmingReset(true)}
+                >
+                  <Icon name="reset" />
+                  <span>Reset to defaults</span>
+                </button>
+              ))}
           </div>
         </div>
 
@@ -313,21 +342,34 @@ export function PayoutRulesEditor({
                 <span className="text-xs font-semibold">
                   {capMode === 'fixed' ? 'Max deduction ($)' : 'Max deduction (%)'}
                 </span>
-                <input
-                  id={`${idPrefix}-penalty-cap-value`}
-                  type="number"
-                  min={0}
-                  max={capMode === 'percent' ? 100 : undefined}
-                  step={capMode === 'percent' ? '0.5' : '1'}
-                  className="input input-bordered input-sm text-right"
-                  value={formatCleanDecimal(normalizedCap.value)}
-                  onChange={e => {
-                    const parsed = parseNonNegativeNumber(e.target.value, capMode === 'fixed');
-                    if (parsed === null) return;
-                    const bounded = capMode === 'percent' ? Math.min(100, parsed) : parsed;
-                    onPenaltyCapChange({ type: capMode, value: bounded });
-                  }}
-                />
+                {capMode === 'fixed' ? (
+                  <PayoutNumberInput
+                    id={`${idPrefix}-penalty-cap-value`}
+                    className="input input-bordered input-sm text-right ledger-num tabular-nums"
+                    placeholder="0"
+                    value={String(Math.round(normalizedCap.value))}
+                    onChange={raw => {
+                      const parsed = parseNonNegativeNumber(raw, true);
+                      if (parsed === null) return;
+                      onPenaltyCapChange({ type: 'fixed', value: parsed });
+                    }}
+                  />
+                ) : (
+                  <input
+                    id={`${idPrefix}-penalty-cap-value`}
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    className="input input-bordered input-sm text-right ledger-num tabular-nums"
+                    value={formatCleanDecimal(normalizedCap.value)}
+                    onChange={e => {
+                      const parsed = parseNonNegativeNumber(e.target.value, false);
+                      if (parsed === null) return;
+                      onPenaltyCapChange({ type: 'percent', value: Math.min(100, parsed) });
+                    }}
+                  />
+                )}
               </label>
             )}
           </div>
@@ -494,28 +536,55 @@ export function PayoutRulesEditor({
                       <span className="text-xs theme-text-muted">
                         {rule.amountType === 'fixed' ? 'Amount ($)' : 'Percent (%)'}
                       </span>
-                      <input
-                        type="text"
-                        inputMode={rule.amountType === 'percent' ? 'decimal' : 'numeric'}
-                        className="input input-bordered input-sm text-right"
-                        aria-label={`Rule ${index + 1} amount`}
-                        value={amountDisplay}
-                        onChange={e => {
-                          const raw = e.target.value;
-                          setAmountDrafts(prev => ({ ...prev, [rule.id]: raw }));
-                          const parsed = parseNonNegativeNumber(raw, rule.amountType === 'fixed');
-                          if (parsed !== null) {
-                            handleUpdateRule(rule.id, { amount: parsed });
+                      {rule.amountType === 'fixed' ? (
+                        <PayoutNumberInput
+                          className="input input-bordered input-sm text-right ledger-num tabular-nums"
+                          aria-label={`Rule ${index + 1} amount`}
+                          placeholder="0"
+                          value={
+                            amountDrafts[rule.id] !== undefined
+                              ? amountDrafts[rule.id]
+                              : String(Math.round(rule.amount))
                           }
-                        }}
-                        onBlur={() => {
-                          setAmountDrafts(prev => {
-                            const next = { ...prev };
-                            delete next[rule.id];
-                            return next;
-                          });
-                        }}
-                      />
+                          onChange={raw => {
+                            setAmountDrafts(prev => ({ ...prev, [rule.id]: raw }));
+                            const parsed = parseNonNegativeNumber(raw, true);
+                            if (parsed !== null) {
+                              handleUpdateRule(rule.id, { amount: parsed });
+                            }
+                          }}
+                          onBlur={() => {
+                            setAmountDrafts(prev => {
+                              const next = { ...prev };
+                              delete next[rule.id];
+                              return next;
+                            });
+                          }}
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          className="input input-bordered input-sm text-right ledger-num tabular-nums"
+                          aria-label={`Rule ${index + 1} amount`}
+                          value={amountDisplay}
+                          onChange={e => {
+                            const raw = e.target.value;
+                            setAmountDrafts(prev => ({ ...prev, [rule.id]: raw }));
+                            const parsed = parseNonNegativeNumber(raw, false);
+                            if (parsed !== null) {
+                              handleUpdateRule(rule.id, { amount: parsed });
+                            }
+                          }}
+                          onBlur={() => {
+                            setAmountDrafts(prev => {
+                              const next = { ...prev };
+                              delete next[rule.id];
+                              return next;
+                            });
+                          }}
+                        />
+                      )}
                     </label>
                   </div>
 

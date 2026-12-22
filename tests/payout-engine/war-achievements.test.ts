@@ -73,9 +73,9 @@ test('evaluates all 8 per-war achievement cards accurately in canonical order', 
   assert.equal(byId.get('the-mugger')?.formattedValue, '14 mugs');
 
   assert.equal(byId.get('the-glass-cannon')?.winner?.memberName, 'GlassSniper');
-  assert.equal(byId.get('the-glass-cannon')?.value, 20);
-  assert.equal(byId.get('the-glass-cannon')?.formattedValue, '20:1');
-  assert.equal(byId.get('the-glass-cannon')?.detail, '40 hits / 2 losses');
+  assert.equal(byId.get('the-glass-cannon')?.value, 40);
+  assert.equal(byId.get('the-glass-cannon')?.formattedValue, '40:1');
+  assert.equal(byId.get('the-glass-cannon')?.detail, '40 war hits / 1 attack loss');
 
   assert.equal(byId.get('the-treasurer')?.winner?.memberName, 'RichBoss');
   assert.equal(byId.get('the-treasurer')?.formattedValue, '$25,000,000');
@@ -120,8 +120,37 @@ test('The Glass Cannon handles 0 losses sensibly without Infinity/NaN and favors
   assert.equal(gcB.winner?.memberName, 'Undefeated');
   assert.equal(gcB.value, 20);
   assert.equal(gcB.formattedValue, '20:0');
-  assert.equal(gcB.detail, '20 hits / 0 losses');
+  assert.equal(gcB.detail, '20 war hits / 0 attack losses');
   assert.equal(gcB.tiedWinners.length, 1);
+});
+
+test('The Glass Cannon uses outgoing warLosses only and never adds incoming lossesTaken', () => {
+  // 95% win-rate attacker (38 war hits, 2 outgoing war losses) who also got hit 38 times defensively
+  const cards = evaluateWarAchievements([
+    makeAchiever({
+      memberId: 1,
+      memberName: 'FrontlineAce',
+      warHits: 38,
+      warLosses: 2,
+      lossesTaken: 38,
+    }),
+    makeAchiever({
+      memberId: 2,
+      memberName: 'CautiousHitter',
+      warHits: 20,
+      warLosses: 4,
+      lossesTaken: 0,
+    }),
+  ]);
+
+  const gc = cards.find((c) => c.id === 'the-glass-cannon')!;
+  assert.equal(gc.awarded, true);
+  assert.equal(gc.subtitle, 'Highest war hits to attack losses ratio');
+  assert.equal(gc.winner?.memberName, 'FrontlineAce');
+  assert.equal(gc.value, 19);
+  assert.equal(gc.formattedValue, '19:1');
+  assert.equal(gc.detail, '38 war hits / 2 attack losses');
+  assert.equal(gc.detail?.includes('40'), false);
 });
 
 test('handles exact ties deterministically and skips excluded members by default', () => {

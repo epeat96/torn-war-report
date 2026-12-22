@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   buildShareSnapshotUrl,
   downloadShareSnapshotJson,
-  shareSnapshotLink,
+  encodeShareSnapshotPayloadSync,
+  SHARE_HASH_PREFIX,
   type ShareablePayoutSnapshot,
 } from '../../lib/share-snapshot';
 import { formatDollarAmount } from '../../lib/payout-rules';
@@ -19,11 +20,24 @@ export interface PayoutShareModalProps {
   onPreviewSnapshot?: (snapshot: ShareablePayoutSnapshot) => void;
 }
 
+function buildSyncShareFallbackUrl(snapshot: ShareablePayoutSnapshot): string {
+  const payload = encodeShareSnapshotPayloadSync(snapshot);
+  let cleanBase = '';
+  if (typeof window !== 'undefined' && window.location) {
+    cleanBase = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+  }
+  const hashPos = cleanBase.indexOf('#');
+  if (hashPos !== -1) {
+    cleanBase = cleanBase.slice(0, hashPos);
+  }
+  return `${cleanBase}${SHARE_HASH_PREFIX}${payload}`;
+}
+
 /**
  * Client-only Share Results modal (#28).
  * - Optional vault-payment reminder when unpaid members remain
- * - Generates self-contained compressed `#share=...` URL (zero backend, zero API keys)
- * - Uses Web Share API (`navigator.share`) with clipboard fallback + portable JSON download
+ * - Generates self-contained read-only share link (zero backend, zero API keys)
+ * - Single clipboard copy action + portable backup file download + read-only preview
  */
 export function PayoutShareModal({
   open,
@@ -39,30 +53,65 @@ export function PayoutShareModal({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [acknowledgedUnpaid, setAcknowledgedUnpaid] = useState(false);
 
+  const hasUnpaidWarning = unpaidCount > 0;
+  const waitingForUnpaidAck = hasUnpaidWarning && !acknowledgedUnpaid;
+
+  // Reset acknowledgment and feedback whenever the modal opens fresh
   useEffect(() => {
-    if (!open || !snapshot) return;
+    if (!open) return;
+    setAcknowledgedUnpaid(false);
+    setStatusMessage(null);
+    setShareUrl('');
+    setGenerating(false);
+  }, [open]);
+
+  // Generate the share link only when the modal is open and ready (not blocked by unpaid reminder)
+  useEffect(() => {
+    if (!open || !snapshot || waitingForUnpaidAck) {
+      setGenerating(false);
+      if (waitingForUnpaidAck) setShareUrl('');
+      return;
+    }
+
     let active = true;
     setGenerating(true);
     setStatusMessage(null);
-    setAcknowledgedUnpaid(false);
+
+    const fallbackTimer = setTimeout(() => {
+      if (!active) return;
+      try {
+        setShareUrl(buildSyncShareFallbackUrl(snapshot));
+      } catch {
+        setStatusMessage('Could not create a share link. Use Download Backup File instead.');
+      } finally {
+        setGenerating(false);
+      }
+    }, 600);
 
     void buildShareSnapshotUrl(snapshot)
       .then(({ url }) => {
         if (!active) return;
+        clearTimeout(fallbackTimer);
         setShareUrl(url);
+        setGenerating(false);
       })
       .catch(() => {
         if (!active) return;
-        setStatusMessage('Could not create a share link. Use Download Backup instead.');
-      })
-      .finally(() => {
-        if (active) setGenerating(false);
+        clearTimeout(fallbackTimer);
+        try {
+          setShareUrl(buildSyncShareFallbackUrl(snapshot));
+        } catch {
+          setStatusMessage('Could not create a share link. Use Download Backup File instead.');
+        } finally {
+          setGenerating(false);
+        }
       });
 
     return () => {
       active = false;
+      clearTimeout(fallbackTimer);
     };
-  }, [open, snapshot]);
+  }, [open, snapshot, waitingForUnpaidAck]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,23 +124,7 @@ export function PayoutShareModal({
 
   if (!open || !snapshot) return null;
 
-  const hasUnpaidWarning = unpaidCount > 0;
-  const shareTitle = snapshot.warSummary.opposingFactionName
-    ? `War Payouts vs. ${snapshot.warSummary.opposingFactionName}`
-    : 'Ranked War Payout Snapshot';
-  const shareText = `Read-only payout breakdown (${snapshot.result.qualifiedMembers.length} qualified members · ${formatDollarAmount(snapshot.result.budget.totalAllocatedCash)} allocated).`;
-
-  const handleWebShareOrCopy = async () => {
-    if (!shareUrl) return;
-    const res = await shareSnapshotLink({
-      title: shareTitle,
-      text: shareText,
-      url: shareUrl,
-    });
-    setStatusMessage(res.message);
-  };
-
-  const handleCopyOnly = async () => {
+  const handleCopyShareLink = async () => {
     if (!shareUrl) return;
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -101,10 +134,19 @@ export function PayoutShareModal({
     }
   };
 
-  const handleDownloadJson = () => {
+  const handleDownloadBackup = () => {
     const { filename } = downloadShareSnapshotJson(snapshot);
     setStatusMessage(`Saved payout backup file (${filename}).`);
   };
+
+  const textareaValue = waitingForUnpaidAck
+    ? ''
+    : generating
+      ? 'Creating your share link…'
+      : shareUrl;
+  const textareaPlaceholder = waitingForUnpaidAck
+    ? 'Check the box above to create a share link before all vault payments are complete.'
+    : 'Your read-only share link will appear here.';
 
   return (
     <div
@@ -168,13 +210,18 @@ export function PayoutShareModal({
             readOnly
             rows={3}
             className="textarea textarea-bordered w-full text-xs ledger-num"
-            value={generating ? 'Creating your share link…' : shareUrl}
+            placeholder={textareaPlaceholder}
+            value={textareaValue}
           />
-          {shareUrl && (
+          {waitingForUnpaidAck ? (
+            <p className="text-xs theme-text-muted">
+              Check the box above when you are ready to create a read-only share link.
+            </p>
+          ) : shareUrl ? (
             <p className="text-xs theme-text-muted">
               Anyone with this link can view the payout summary — no API key or server needed.
             </p>
-          )}
+          ) : null}
         </div>
 
         {/* Primary & Secondary Share Actions */}
@@ -182,35 +229,26 @@ export function PayoutShareModal({
           <button
             type="button"
             className={`btn btn-primary btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
-            disabled={generating || !shareUrl || (hasUnpaidWarning && !acknowledgedUnpaid)}
-            onClick={() => void handleWebShareOrCopy()}
+            disabled={generating || !shareUrl || waitingForUnpaidAck}
+            onClick={() => void handleCopyShareLink()}
           >
             <Icon name="letters" />
-            <span>Share / Copy Link</span>
-          </button>
-
-          <button
-            type="button"
-            className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
-            disabled={generating || !shareUrl || (hasUnpaidWarning && !acknowledgedUnpaid)}
-            onClick={() => void handleCopyOnly()}
-          >
-            Copy Link
+            <span>Copy Share Link</span>
           </button>
 
           <button
             type="button"
             className={`btn btn-outline btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
-            onClick={handleDownloadJson}
+            onClick={handleDownloadBackup}
           >
             <Icon name="download" />
-            <span>Download JSON</span>
+            <span>Download Backup File</span>
           </button>
 
           {onPreviewSnapshot && (
             <button
               type="button"
-              className={`btn btn-ghost btn-sm min-h-11 ${tableControlFocus}`}
+              className={`btn btn-outline btn-sm min-h-11 ${tableControlFocus}`}
               onClick={() => {
                 onPreviewSnapshot(snapshot);
                 onClose();

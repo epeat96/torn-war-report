@@ -371,10 +371,82 @@ export function openBulkVaultLinksInTabs(
 
 // ── Member Metric Derivation (Backwards-Compatible with Roster-Only Callers) ─
 
+type ExtendedAttackMetrics = MemberAttackMetrics & {
+  respect?: number;
+  totalRespect?: number;
+  warRespect?: number;
+  chainBonusRespect?: number;
+  outsideRespect?: number;
+  mugs?: number;
+  hospitalizations?: number;
+  avgFairFight?: number;
+};
+
 function isPayoutMemberMetrics(
   entry: PayoutMemberMetrics | MemberAttackMetrics,
 ): entry is PayoutMemberMetrics {
   return 'memberId' in entry && 'memberName' in entry && 'warHits' in entry;
+}
+
+function hasRealRespectFields(entry: ExtendedAttackMetrics): boolean {
+  return (
+    entry.totalRespect !== undefined ||
+    entry.respect !== undefined ||
+    entry.warRespect !== undefined ||
+    entry.chainBonusRespect !== undefined ||
+    entry.outsideRespect !== undefined
+  );
+}
+
+/**
+ * Build a stable per-war scope key so auto-saved drafts and live state
+ * remain strictly isolated between different wars of the same faction.
+ */
+export function buildPayoutWarScopeKey(
+  factionId: number,
+  warSummary?: Partial<ShareableWarSummary>,
+): string {
+  const rawWarId = warSummary?.warId;
+  if (rawWarId !== null && rawWarId !== undefined && String(rawWarId).trim() !== '') {
+    return `${factionId}:war:${String(rawWarId).trim()}`;
+  }
+  if (warSummary?.from || warSummary?.to) {
+    return `${factionId}:window:${warSummary.from ?? 0}-${warSummary.to ?? 0}`;
+  }
+  if (warSummary?.opposingFactionName && warSummary.opposingFactionName.trim() !== '') {
+    return `${factionId}:opp:${warSummary.opposingFactionName.trim().toLowerCase()}`;
+  }
+  return `${factionId}:default`;
+}
+
+/**
+ * Guard against hydrating a stale `SavedPayoutState` from a different war or faction
+ * while async war hydration is in flight.
+ */
+export function resolveInitialStateForWar(
+  factionId: number,
+  warSummary: Partial<ShareableWarSummary> | undefined,
+  initialState: LocalPayoutInitialState | Partial<LocalPayoutState> | null | undefined,
+): LocalPayoutInitialState | Partial<LocalPayoutState> | null {
+  if (!initialState || typeof initialState !== 'object') return null;
+  const scoped = initialState as Record<string, unknown>;
+  if (typeof scoped.factionId === 'number' && Number.isFinite(scoped.factionId) && scoped.factionId !== factionId) {
+    return null;
+  }
+  const activeWarId = warSummary?.warId;
+  const savedWarId = scoped.warId;
+  if (
+    activeWarId !== null &&
+    activeWarId !== undefined &&
+    String(activeWarId).trim() !== '' &&
+    savedWarId !== null &&
+    savedWarId !== undefined &&
+    String(savedWarId).trim() !== '' &&
+    String(savedWarId).trim() !== String(activeWarId).trim()
+  ) {
+    return null;
+  }
+  return initialState;
 }
 
 /**
@@ -388,6 +460,10 @@ export function derivePayoutMembers(
   enabledByMemberId: Readonly<Record<string, boolean>>,
 ): PayoutMemberMetrics[] {
   if (memberMetrics && memberMetrics.length > 0) {
+    const hasAnyRealRespect = memberMetrics.some(
+      entry => !isPayoutMemberMetrics(entry) && hasRealRespectFields(entry as ExtendedAttackMetrics),
+    );
+
     return memberMetrics.map(entry => {
       if (isPayoutMemberMetrics(entry)) {
         const enabled = enabledByMemberId[String(entry.memberId)] ?? !entry.excluded;
@@ -396,21 +472,29 @@ export function derivePayoutMembers(
           excluded: !enabled,
         };
       }
-      const ext = entry as MemberAttackMetrics & {
-        respect?: number;
-        mugs?: number;
-        hospitalizations?: number;
-        avgFairFight?: number;
-      };
+      const ext = entry as ExtendedAttackMetrics;
       const losses = ext.warLosses ?? ext.lostWarAttacks ?? 0;
       const warHits = ext.warWins ?? Math.max(0, (ext.inside ?? 0) - losses);
       const enabled = enabledByMemberId[String(ext.attackerId)] ?? true;
+
+      let respectValue: number;
+      if (hasAnyRealRespect) {
+        const rawRespect =
+          ext.totalRespect !== undefined
+            ? ext.totalRespect
+            : ext.respect !== undefined
+              ? ext.respect
+              : (ext.warRespect ?? 0) + (ext.chainBonusRespect ?? 0) + (ext.outsideRespect ?? 0);
+        respectValue = Number.isFinite(rawRespect) ? Math.max(0, rawRespect) : 0;
+      } else {
+        respectValue = Number.isFinite(ext.validScore) ? Math.max(0, ext.validScore) : 0;
+      }
 
       return {
         memberId: ext.attackerId,
         memberName: ext.member,
         warHits: Math.max(0, warHits),
-        respect: Math.max(0, ext.respect ?? ext.validScore ?? 0),
+        respect: respectValue,
         outsideHits: Math.max(0, ext.validOutside ?? 0),
         verifiedAssists: Math.max(0, ext.verifiedAssists ?? 0),
         unverifiedAssists: Math.max(0, ext.unverifiedAssists ?? 0),
@@ -539,10 +623,28 @@ export function LocalPayoutSection({
   rewardValuation = null,
   initialSharedSnapshot = null,
 }: LocalPayoutSectionProps) {
-  const initialNormalized = useMemo(
-    () => normalizeLocalPayoutState(initialState),
-    [initialState],
+  const warScopeKey = useMemo(
+    () => buildPayoutWarScopeKey(factionId, warSummary),
+    [factionId, warSummary?.warId, warSummary?.from, warSummary?.to, warSummary?.opposingFactionName],
   );
+
+  const scopedInitialState = useMemo(
+    () => resolveInitialStateForWar(factionId, warSummary, initialState),
+    [factionId, warSummary?.warId, initialState],
+  );
+
+  const initialNormalized = useMemo(
+    () => normalizeLocalPayoutState(scopedInitialState),
+    [scopedInitialState],
+  );
+
+  const initialStateFingerprint = useMemo(() => {
+    try {
+      return JSON.stringify(initialNormalized);
+    } catch {
+      return '';
+    }
+  }, [initialNormalized]);
 
   const [legacyState, setLegacyState] = useState<LocalPayoutState>(() => initialNormalized);
   const [engineConfig, setEngineConfig] = useState<PayoutEngineConfig>(() =>
@@ -563,8 +665,15 @@ export function LocalPayoutSection({
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [draftStatusText, setDraftStatusText] = useState<string | null>(null);
   const [restoredDraftNotice, setRestoredDraftNotice] = useState<string | null>(null);
+  const [confirmingReset, setConfirmingReset] = useState(false);
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasHydratedRef = useRef(false);
+  const hasEditedCurrentWarRef = useRef(false);
+  const lastAppliedScopeRef = useRef<{ warScopeKey: string; initialStateFingerprint: string }>({
+    warScopeKey,
+    initialStateFingerprint,
+  });
+  const lastEmittedFingerprintRef = useRef<string | null>(null);
 
   // War Reward Valuation helper state
   const [rewardItems, setRewardItems] = useState<RewardItemInput[]>(() =>
@@ -601,31 +710,15 @@ export function LocalPayoutSection({
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const presetsStorageKey = `${PRESETS_STORAGE_PREFIX}${factionId}`;
-  const draftStorageKey = `${DRAFT_STORAGE_PREFIX}${factionId}`;
+  const draftStorageKey = `${DRAFT_STORAGE_PREFIX}${warScopeKey}`;
 
-  // Hydrate presets, optional draft, and `#share=` URL hash on mount (client-only)
+  // Hydrate presets & `#share=` URL hash on mount (client-only)
   useEffect(() => {
     const storedPresetsRaw = safeReadLocalStorage(presetsStorageKey);
     if (storedPresetsRaw) {
       const parsed = deserializePresets(storedPresetsRaw);
       setPresets(parsed.presets);
     }
-
-    if (storageOptedIn && !initialState?.engineConfig) {
-      const storedDraftRaw = safeReadLocalStorage(draftStorageKey);
-      const draft = deserializeDraft(storedDraftRaw);
-      if (draft) {
-        setEngineConfig(draft.config);
-        setGrossDraft(String(draft.config.grossBudget));
-        setExpensesDraft(String(draft.config.expenses));
-        setActivePresetId(draft.activePresetId);
-        setRestoredDraftNotice(
-          `Restored auto-saved payout draft from ${draft.savedAt.slice(0, 19).replace('T', ' ')} UTC.`,
-        );
-      }
-    }
-
-    hasHydratedRef.current = true;
 
     const tryLoadFromHash = () => {
       if (typeof window === 'undefined') return;
@@ -651,7 +744,96 @@ export function LocalPayoutSection({
       };
     }
     return undefined;
-  }, [presetsStorageKey, draftStorageKey, storageOptedIn, initialState?.engineConfig]);
+  }, [presetsStorageKey]);
+
+  // Isolate and reset ALL draft state whenever the active war or saved initialState changes
+  useEffect(() => {
+    const scopeChanged = lastAppliedScopeRef.current.warScopeKey !== warScopeKey;
+    const initialChanged =
+      lastAppliedScopeRef.current.initialStateFingerprint !== initialStateFingerprint;
+    const isEchoOfLocalEdit =
+      !scopeChanged &&
+      initialChanged &&
+      lastEmittedFingerprintRef.current !== null &&
+      initialStateFingerprint === lastEmittedFingerprintRef.current;
+
+    if (hasHydratedRef.current && !scopeChanged && (!initialChanged || isEchoOfLocalEdit)) {
+      return;
+    }
+
+    if (draftTimerRef.current) {
+      clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+
+    hasEditedCurrentWarRef.current = false;
+    lastAppliedScopeRef.current = { warScopeKey, initialStateFingerprint };
+    if (scopeChanged) {
+      lastEmittedFingerprintRef.current = null;
+    }
+
+    const freshConfig = buildInitialEngineConfig(initialNormalized);
+    let resolvedConfig = freshConfig;
+    let resolvedPresetId: string | null = null;
+    let resolvedRestoredNotice: string | null = null;
+
+    if (storageOptedIn && !scopedInitialState?.engineConfig) {
+      const storedDraftRaw = safeReadLocalStorage(draftStorageKey);
+      const draft = deserializeDraft(storedDraftRaw);
+      if (draft) {
+        resolvedConfig = draft.config;
+        resolvedPresetId = draft.activePresetId;
+        resolvedRestoredNotice = `Restored auto-saved payout draft from ${draft.savedAt.slice(0, 19).replace('T', ' ')} UTC.`;
+      }
+    }
+
+    if (scopeChanged || initialChanged || resolvedRestoredNotice !== null) {
+      setLegacyState(initialNormalized);
+      setEngineConfig(resolvedConfig);
+      setGrossDraft(String(resolvedConfig.grossBudget));
+      setExpensesDraft(String(resolvedConfig.expenses));
+      setWeightDrafts({});
+      setRateDrafts({});
+      setBudgetInputError(null);
+      setActivePresetId(resolvedPresetId);
+      setRestoredDraftNotice(resolvedRestoredNotice);
+      setDraftStatusText(null);
+      setConfirmingReset(false);
+    }
+
+    if (scopeChanged) {
+      setHideSlackers(false);
+      setBulkStatusMessage(null);
+      setPopupBlockerWarning(null);
+      setExportNotice(null);
+      setShareModalOpen(false);
+      setRewardItems(
+        rewardValuation?.items && rewardValuation.items.length > 0
+          ? [...rewardValuation.items]
+          : [
+              { name: 'Armor Cache', quantity: 0, unitPrice: null },
+              { name: 'Heavy Arms Cache', quantity: 0, unitPrice: null },
+            ],
+      );
+      setRewardPoints(rewardValuation?.points ?? 0);
+      setRewardPointPrice(
+        rewardValuation?.pointPrice !== null && rewardValuation?.pointPrice !== undefined
+          ? String(rewardValuation.pointPrice)
+          : '',
+      );
+      setRewardBonusCash(String(rewardValuation?.bonusCash ?? 0));
+    }
+
+    hasHydratedRef.current = true;
+  }, [
+    warScopeKey,
+    initialStateFingerprint,
+    initialNormalized,
+    scopedInitialState?.engineConfig,
+    storageOptedIn,
+    draftStorageKey,
+    rewardValuation,
+  ]);
 
   useEffect(
     () => () => {
@@ -664,6 +846,7 @@ export function LocalPayoutSection({
   // Sync legacyState upward whenever core payout values change
   const notifyParent = useCallback(
     (nextLegacy: LocalPayoutState, nextConfig: PayoutEngineConfig) => {
+      hasEditedCurrentWarRef.current = true;
       const bonusesFromAdj: Record<string, MemberBonusDraft> = {};
       for (const [idKey, adj] of Object.entries(nextConfig.individualAdjustments ?? {})) {
         if ((adj.bonus ?? 0) > 0) {
@@ -680,17 +863,23 @@ export function LocalPayoutSection({
         bonuses: bonusesFromAdj,
         engineConfig: nextConfig,
       };
+      try {
+        lastEmittedFingerprintRef.current = JSON.stringify(synced);
+      } catch {
+        lastEmittedFingerprintRef.current = null;
+      }
       setLegacyState(synced);
       onStateChange?.(synced);
     },
     [onStateChange],
   );
 
-  // Debounced draft auto-save
+  // Debounced per-war draft auto-save (only after an actual edit in the current war)
   useEffect(() => {
-    if (!hasHydratedRef.current) return;
+    if (!hasHydratedRef.current || !hasEditedCurrentWarRef.current) return;
     if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
 
+    const activeDraftKey = draftStorageKey;
     draftTimerRef.current = setTimeout(() => {
       const nowIso = new Date().toISOString();
       if (storageOptedIn) {
@@ -700,7 +889,7 @@ export function LocalPayoutSection({
           activePresetId,
           config: engineConfig,
         });
-        const saved = safeWriteLocalStorage(draftStorageKey, serialized);
+        const saved = safeWriteLocalStorage(activeDraftKey, serialized);
         if (saved) {
           setDraftStatusText(`Draft auto-saved at ${nowIso.slice(11, 19)} UTC`);
         }
@@ -708,6 +897,13 @@ export function LocalPayoutSection({
         setDraftStatusText('Draft active in memory');
       }
     }, DRAFT_AUTOSAVE_DEBOUNCE_MS);
+
+    return () => {
+      if (draftTimerRef.current) {
+        clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+      }
+    };
   }, [engineConfig, activePresetId, storageOptedIn, draftStorageKey]);
 
   const updateEngineConfig = useCallback(
@@ -793,7 +989,24 @@ export function LocalPayoutSection({
     });
   }, [rewardItems, rewardPoints, rewardPointPrice, rewardBonusCash]);
 
-  // Shareable snapshot built from normalized result (strictly zero API keys)
+  const warSummaryKey = useMemo(() => {
+    try {
+      return JSON.stringify(warSummary ?? null);
+    } catch {
+      return '';
+    }
+  }, [warSummary]);
+
+  const selectedChainsKey = useMemo(() => {
+    try {
+      return JSON.stringify(selectedChains);
+    } catch {
+      return '';
+    }
+  }, [selectedChains]);
+
+  // Shareable snapshot built from normalized result (strictly zero API keys).
+  // Keyed on stable serialized summary/chains so unrelated parent renders don't churn the share modal.
   const shareableSnapshot = useMemo<ShareablePayoutSnapshot | null>(() => {
     if (!result) return null;
     return createShareableSnapshot({
@@ -806,7 +1019,8 @@ export function LocalPayoutSection({
       config: engineConfig,
       result,
     });
-  }, [result, factionId, warSummary, selectedChains, payoutCutoffTct, engineConfig]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, factionId, warSummaryKey, selectedChainsKey, payoutCutoffTct, engineConfig]);
 
   // Visible members in main table (honoring Hide Slackers toggle)
   const visibleMembers = useMemo<MemberPayoutBreakdown[]>(() => {
@@ -1019,6 +1233,7 @@ export function LocalPayoutSection({
     setRateDrafts({});
     setActivePresetId(null);
     setRestoredDraftNotice(null);
+    setConfirmingReset(false);
     safeRemoveLocalStorage(draftStorageKey);
     const nextLegacy: LocalPayoutState = {
       ...legacyState,
@@ -1125,26 +1340,17 @@ export function LocalPayoutSection({
           className="news-clipping border-info text-sm flex flex-wrap items-center justify-between gap-2"
         >
           <span>{restoredDraftNotice}</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className={`btn btn-ghost btn-xs min-h-8 ${tableControlFocus}`}
-              onClick={handleResetDefaults}
-            >
-              Reset to defaults
-            </button>
-            <button
-              type="button"
-              className={`btn btn-ghost btn-xs min-h-8 ${tableControlFocus}`}
-              onClick={() => setRestoredDraftNotice(null)}
-            >
-              Dismiss
-            </button>
-          </div>
+          <button
+            type="button"
+            className={`btn btn-ghost btn-xs min-h-8 ${tableControlFocus}`}
+            onClick={() => setRestoredDraftNotice(null)}
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
-      {/* Sticky Allocation Bar & Quick Action Bar */}
+      {/* Allocation Bar & Primary Export / Share Actions (inline, never colliding with sticky report tabs) */}
       {result && (
         <PayoutAllocationBar
           allocationBar={result.allocationBar}
@@ -1154,7 +1360,6 @@ export function LocalPayoutSection({
           isExportingExcel={isExportingExcel}
           onExportExcel={() => void handleExportExcel()}
           onShareResults={() => setShareModalOpen(true)}
-          onResetDefaults={handleResetDefaults}
         />
       )}
 
@@ -1166,6 +1371,41 @@ export function LocalPayoutSection({
 
       {/* Gross − Expenses = Net Budget Card */}
       <div className="theme-panel p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--theme-separator)]">
+          <h4 className="font-bold text-sm text-base-content">Budget &amp; Expenses</h4>
+          {confirmingReset ? (
+            <div
+              className="inline-flex flex-wrap items-center gap-2 rounded border border-warning/60 bg-base-200 px-2.5 py-1 text-xs"
+              role="alert"
+            >
+              <span className="font-semibold text-base-content">Reset payout settings?</span>
+              <button
+                type="button"
+                className={`btn btn-error btn-xs min-h-8 ${tableControlFocus}`}
+                onClick={handleResetDefaults}
+              >
+                Yes, Reset
+              </button>
+              <button
+                type="button"
+                className={`btn btn-ghost btn-xs min-h-8 ${tableControlFocus}`}
+                onClick={() => setConfirmingReset(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className={`btn btn-ghost btn-xs min-h-9 gap-1.5 ${tableControlFocus}`}
+              onClick={() => setConfirmingReset(true)}
+            >
+              <Icon name="reset" />
+              <span>Reset to defaults</span>
+            </button>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
           <label className="theme-field" htmlFor="local-payout-gross">
             <span className="text-xs font-bold">Gross Budget ($)</span>
@@ -1540,7 +1780,6 @@ export function LocalPayoutSection({
         onSelectPreset={handleSelectPreset}
         onSavePreset={handleSavePreset}
         onDeletePreset={handleDeletePreset}
-        onResetDefaults={handleResetDefaults}
       />
 
       {/* Torn Faction Vault Bulk Actions Bar & Paid Progress (#27) */}
@@ -1643,20 +1882,25 @@ export function LocalPayoutSection({
 
       {/* Member Payouts Table */}
       <div className="overflow-x-auto theme-panel-raised">
-        <table className="table table-sm table-zebra w-full">
+        <table className="table table-sm table-zebra w-full min-w-max">
           <caption className="sr-only">Dual-mode war member payout breakdown and Torn vault checklist</caption>
           <thead>
             <tr>
-              <th scope="col" className="text-center">Include</th>
-              <th scope="col" className="text-left">Member</th>
-              <th scope="col" className="text-right">War Hits</th>
-              <th scope="col" className="text-right">Performance</th>
-              <th scope="col" className="text-right">Rules (±)</th>
-              <th scope="col" className="text-right">Custom Bonus ($)</th>
-              <th scope="col" className="text-right">Custom Penalty ($)</th>
-              <th scope="col" className="text-right">Final Payout</th>
-              <th scope="col" className="text-left">Vault Link</th>
-              <th scope="col" className="text-center">Paid</th>
+              <th scope="col" className="text-center whitespace-nowrap">Include</th>
+              <th
+                scope="col"
+                className="text-left whitespace-nowrap sticky left-0 z-20 bg-[var(--theme-surface-panel)] border-r border-[var(--theme-separator)]"
+              >
+                Member
+              </th>
+              <th scope="col" className="text-right whitespace-nowrap">War Hits</th>
+              <th scope="col" className="text-right whitespace-nowrap">Performance</th>
+              <th scope="col" className="text-right whitespace-nowrap">Rules (±)</th>
+              <th scope="col" className="text-right whitespace-nowrap">Custom Bonus ($)</th>
+              <th scope="col" className="text-right whitespace-nowrap">Custom Penalty ($)</th>
+              <th scope="col" className="text-right whitespace-nowrap">Final Payout</th>
+              <th scope="col" className="text-left whitespace-nowrap">Vault Link</th>
+              <th scope="col" className="text-center whitespace-nowrap">Paid</th>
             </tr>
           </thead>
           <tbody>
@@ -1678,7 +1922,7 @@ export function LocalPayoutSection({
 
               return (
                 <tr key={row.memberId} className={row.qualified ? undefined : 'opacity-65'}>
-                  <td className="text-center">
+                  <td className="text-center whitespace-nowrap">
                     <label className="payout-include" htmlFor={`local-payout-include-${row.memberId}`}>
                       <input
                         id={`local-payout-include-${row.memberId}`}
@@ -1690,49 +1934,54 @@ export function LocalPayoutSection({
                       />
                     </label>
                   </td>
-                  <th scope="row" className="text-left font-medium">
+                  <th
+                    scope="row"
+                    className="text-left font-medium whitespace-nowrap sticky left-0 z-10 bg-[var(--theme-surface-panel)] border-r border-[var(--theme-separator)]"
+                  >
                     <div className="flex flex-col gap-0.5">
                       <a
                         href={buildTornProfileUrl(row.memberId)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className={`link link-hover font-medium ${tableControlFocus}`}
+                        className={`link link-hover font-medium whitespace-nowrap ${tableControlFocus}`}
                       >
                         {row.memberName}
                       </a>
-                      <div className="flex flex-wrap items-center gap-1">
-                        {row.isSlacker && (
-                          <span className="badge badge-warning badge-xs">Slacker</span>
-                        )}
-                        {row.excluded && (
-                          <span className="badge badge-ghost badge-xs">Excluded</span>
-                        )}
-                        {row.wasPenaltyCapped && (
-                          <span
-                            className="badge badge-warning badge-xs"
-                            title={`Penalty capped by ${formatDollarAmount(row.penaltyCappedAmount)}`}
-                          >
-                            Cap applied
-                          </span>
-                        )}
-                      </div>
+                      {(row.isSlacker || row.excluded || row.wasPenaltyCapped) && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {row.isSlacker && (
+                            <span className="badge badge-warning badge-xs">Slacker</span>
+                          )}
+                          {row.excluded && (
+                            <span className="badge badge-ghost badge-xs">Excluded</span>
+                          )}
+                          {row.wasPenaltyCapped && (
+                            <span
+                              className="badge badge-warning badge-xs"
+                              title={`Penalty capped by ${formatDollarAmount(row.penaltyCappedAmount)}`}
+                            >
+                              Cap applied
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </th>
-                  <td className="text-right ledger-num">
+                  <td className="text-right whitespace-nowrap tabular-nums ledger-num">
                     {formatCleanDecimal(row.metrics.warHits, 1)}
                   </td>
-                  <td className="text-right ledger-num">
+                  <td className="text-right whitespace-nowrap tabular-nums ledger-num">
                     {formatDollarAmount(row.performancePay)}
                   </td>
-                  <td className="text-right ledger-num">
+                  <td className="text-right whitespace-nowrap tabular-nums ledger-num">
                     <span
-                      className={
+                      className={`whitespace-nowrap tabular-nums ${
                         ruleNet > 0
                           ? 'text-success font-medium'
                           : ruleNet < 0
                             ? 'text-warning font-medium'
                             : 'theme-text-muted'
-                      }
+                      }`}
                       title={
                         row.ruleMatches.length > 0
                           ? row.ruleMatches.map(m => m.summary).join(' | ')
@@ -1746,12 +1995,12 @@ export function LocalPayoutSection({
                           : '$0'}
                     </span>
                   </td>
-                  <td className="text-right">
+                  <td className="text-right whitespace-nowrap">
                     <PayoutNumberInput
                       id={`local-payout-bonus-${row.memberId}`}
                       aria-label={`Individual bonus for ${row.memberName}`}
                       placeholder="0"
-                      className="input input-bordered input-xs w-28 text-right ledger-num"
+                      className="input input-bordered input-xs w-28 min-w-[6.5rem] max-w-[7rem] text-right ledger-num tabular-nums"
                       disabled={!row.qualified}
                       value={adj?.bonus ? String(adj.bonus) : '0'}
                       onChange={value =>
@@ -1759,12 +2008,12 @@ export function LocalPayoutSection({
                       }
                     />
                   </td>
-                  <td className="text-right">
+                  <td className="text-right whitespace-nowrap">
                     <PayoutNumberInput
                       id={`local-payout-penalty-${row.memberId}`}
                       aria-label={`Individual penalty for ${row.memberName}`}
                       placeholder="0"
-                      className="input input-bordered input-xs w-28 text-right ledger-num"
+                      className="input input-bordered input-xs w-28 min-w-[6.5rem] max-w-[7rem] text-right ledger-num tabular-nums"
                       disabled={!row.qualified}
                       value={adj?.penalty ? String(adj.penalty) : '0'}
                       onChange={value =>
@@ -1772,14 +2021,14 @@ export function LocalPayoutSection({
                       }
                     />
                   </td>
-                  <td className="text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <span className="font-bold ledger-num">
+                  <td className="text-right whitespace-nowrap tabular-nums">
+                    <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+                      <span className="font-bold whitespace-nowrap tabular-nums ledger-num">
                         {formatDollarAmount(row.finalPayout)}
                       </span>
                       <button
                         type="button"
-                        className={`btn btn-ghost btn-xs min-h-8 ${tableControlFocus}`}
+                        className={`btn btn-ghost btn-xs min-h-8 !whitespace-nowrap shrink-0 ${tableControlFocus}`}
                         aria-label={`Copy payout amount for ${row.memberName}`}
                         disabled={!canCopy}
                         onClick={() => void handleCopyAmount(row.memberId, row.finalPayout)}
@@ -1788,7 +2037,7 @@ export function LocalPayoutSection({
                       </button>
                     </div>
                   </td>
-                  <td className="text-left">
+                  <td className="text-left whitespace-nowrap">
                     {vaultCheck === null ? (
                       <span className="text-xs theme-text-muted">—</span>
                     ) : vaultCheck.ok ? (
@@ -1796,7 +2045,7 @@ export function LocalPayoutSection({
                         href={vaultCheck.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className={`btn btn-outline btn-xs min-h-8 whitespace-nowrap ${tableControlFocus}`}
+                        className={`btn btn-outline btn-xs min-h-8 !whitespace-nowrap ${tableControlFocus}`}
                         aria-label={`Add to Vault for ${row.memberName} (${vaultCheck.formattedAmount})`}
                       >
                         {vaultAction === 'give-money' ? 'Give Cash' : 'Add to Vault'}
@@ -1807,7 +2056,7 @@ export function LocalPayoutSection({
                       </span>
                     )}
                   </td>
-                  <td className="text-center">
+                  <td className="text-center whitespace-nowrap">
                     <label className="payout-include" htmlFor={`local-payout-paid-${row.memberId}`}>
                       <input
                         id={`local-payout-paid-${row.memberId}`}

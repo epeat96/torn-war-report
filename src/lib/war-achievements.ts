@@ -268,18 +268,19 @@ export function evaluateWarAchievements(
       };
     });
 
-  // 7. The Glass Cannon — highest hits / losses ratio (0 losses handled sensibly:
-  //    effective ratio = warHits / max(1, totalLosses), with undefeated 0-loss members
-  //    breaking ties ahead of 1-loss members with the same ratio).
+  // 7. The Glass Cannon — highest war hits to outgoing attack losses ratio
+  //    (uses outgoing `warLosses` only — never mixes incoming defensive hits taken `lossesTaken`).
+  //    0 attack losses is handled sensibly: effective ratio = warHits / max(1, attackLosses),
+  //    with undefeated 0-loss attackers breaking ties ahead of 1-loss attackers with the same ratio.
   const glassCannonCandidates: CandidateScore[] = eligible
     .filter((m) => Number.isFinite(m.warHits) && m.warHits > 0)
     .map((m) => {
-      const totalLosses = Math.max(0, m.warLosses + m.lossesTaken);
-      const effectiveRatio = m.warHits / Math.max(1, totalLosses);
+      const attackLosses = Math.max(0, Number.isFinite(m.warLosses) ? m.warLosses : 0);
+      const effectiveRatio = m.warHits / Math.max(1, attackLosses);
       const ratioClean = cleanNumber(effectiveRatio);
-      const undefeatedFlag = totalLosses === 0 ? 1 : 0;
+      const undefeatedFlag = attackLosses === 0 ? 1 : 0;
       const ratioText =
-        totalLosses === 0
+        attackLosses === 0
           ? `${formatCleanDecimal(m.warHits)}:0`
           : `${formatCleanDecimal(ratioClean, 2)}:1`;
 
@@ -288,10 +289,10 @@ export function evaluateWarAchievements(
         primary: ratioClean,
         secondary: undefeatedFlag,
         tertiary: m.warHits,
-        // Undefeated (0 losses) and 1-loss with same ratio are NOT a tie — undefeated wins cleanly
+        // Undefeated (0 attack losses) and 1-loss with same ratio are NOT a tie — undefeated wins cleanly
         tieKey: `${formatCleanDecimal(ratioClean, 6)}|${undefeatedFlag}`,
         formattedValue: ratioText,
-        detail: `${pluralize(m.warHits, 'hit', 'hits')} / ${pluralize(totalLosses, 'loss', 'losses')}`,
+        detail: `${pluralize(m.warHits, 'war hit', 'war hits')} / ${pluralize(attackLosses, 'attack loss', 'attack losses')}`,
       };
     });
 
@@ -374,7 +375,7 @@ export function evaluateWarAchievements(
       {
         id: 'the-glass-cannon',
         title: 'The Glass Cannon',
-        subtitle: 'Highest hits-to-losses ratio',
+        subtitle: 'Highest war hits to attack losses ratio',
         metricLabel: 'Hits / Losses',
         emptyStateText: 'No member landed war hits to compute a hits-to-losses ratio.',
       },
