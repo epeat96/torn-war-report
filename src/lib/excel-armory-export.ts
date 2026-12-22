@@ -138,7 +138,7 @@ function buildSummaryAndBalancesSheet(
         columnSpan: 2,
       },
       null,
-      { value: 'Exported (UTC)', type: String, fontWeight: 'bold' },
+      { value: 'Exported (TCT)', type: String, fontWeight: 'bold' },
       { value: exportedIso, type: String, columnSpan: 2 },
       null,
     ],
@@ -418,7 +418,7 @@ export function buildArmoryWorkbookSheets(
 ): Sheet<ArrayBuffer | Blob>[] {
   const exportedAt = options.exportedAt ?? new Date();
   const factionDisplayName = options.factionName ?? snapshot.factionName ?? 'Faction Armory';
-  const exportedIso = exportedAt.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  const exportedIso = exportedAt.toISOString().replace('T', ' ').slice(0, 19) + ' TCT';
 
   const sheets: Sheet<ArrayBuffer | Blob>[] = [
     buildSummaryAndBalancesSheet(snapshot, factionDisplayName, exportedIso),

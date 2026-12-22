@@ -243,5 +243,5 @@ test('WarPickerPanel renders an empty state when no ranked wars exist', () => {
   );
 
   assert.match(html, /No ranked wars/i);
-  assert.ok(html.includes('Custom UTC range'));
+  assert.ok(html.includes('Custom TCT range'));
 });

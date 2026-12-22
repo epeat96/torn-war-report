@@ -190,7 +190,7 @@ test('PayoutRulesEditor renders decimal rule summary without floating-point nois
       presets: [preset],
       activePresetId: 'preset-std',
       isPresetDirty: true,
-      draftStatusText: 'Draft auto-saved at 12:05:00 UTC',
+      draftStatusText: 'Draft auto-saved at 12:05:00 TCT',
       onMinAttacksChange: () => {},
       onPenaltyCapChange: () => {},
       onRulesChange: () => {},
@@ -203,7 +203,7 @@ test('PayoutRulesEditor renders decimal rule summary without floating-point nois
 
   assert.match(html, /Modified from [“"]RW Standard[”"]/);
   assert.ok(html.includes('Update Preset'));
-  assert.ok(html.includes('Draft auto-saved at 12:05:00 UTC'));
+  assert.ok(html.includes('Draft auto-saved at 12:05:00 TCT'));
   assert.ok(html.includes('+$1,500,000 bonus when Respect per Hit is at least 1.2'));
   assert.equal(html.includes('1.2000000000000002'), false);
   // Fixed-dollar rule amount input formats with commas

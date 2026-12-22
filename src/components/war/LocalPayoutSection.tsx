@@ -783,7 +783,7 @@ export function LocalPayoutSection({
       if (draft) {
         resolvedConfig = draft.config;
         resolvedPresetId = draft.activePresetId;
-        resolvedRestoredNotice = `Restored auto-saved payout draft from ${draft.savedAt.slice(0, 19).replace('T', ' ')} UTC.`;
+        resolvedRestoredNotice = `Restored auto-saved payout draft from ${draft.savedAt.slice(0, 19).replace('T', ' ')} TCT.`;
       }
     }
 
@@ -891,7 +891,7 @@ export function LocalPayoutSection({
         });
         const saved = safeWriteLocalStorage(activeDraftKey, serialized);
         if (saved) {
-          setDraftStatusText(`Draft auto-saved at ${nowIso.slice(11, 19)} UTC`);
+          setDraftStatusText(`Draft auto-saved at ${nowIso.slice(11, 19)} TCT`);
         }
       } else {
         setDraftStatusText('Draft active in memory');

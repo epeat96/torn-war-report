@@ -66,8 +66,8 @@ test('buildDiscordDispatch renders single-message header, KPI totals, and aligne
   assert.ok(result.fullText.includes('Sadeas Vanguard'));
   assert.ok(result.fullText.includes('98765'));
   assert.ok(result.fullText.includes('[FINAL]'));
-  assert.ok(result.fullText.includes('2026-10-10 14:30 UTC'));
-  assert.ok(result.fullText.includes('2026-10-12 18:45 UTC'));
+  assert.ok(result.fullText.includes('2026-10-10 14:30 TCT'));
+  assert.ok(result.fullText.includes('2026-10-12 18:45 TCT'));
 
   // KPI totals checks
   assert.ok(result.fullText.includes('War Wins: 23'));
@@ -122,8 +122,8 @@ test('buildDiscordDispatch renders [LIVE] stamp, custom title, and provenance fa
   assert.ok(!result.fullText.includes('[FINAL]'));
   assert.ok(result.fullText.includes('Nightwatch'));
   assert.ok(result.fullText.includes('44556'));
-  assert.ok(result.fullText.includes('2026-12-01 08:00 UTC'));
-  assert.ok(result.fullText.includes('2026-12-02 12:15 UTC'));
+  assert.ok(result.fullText.includes('2026-12-01 08:00 TCT'));
+  assert.ok(result.fullText.includes('2026-12-02 12:15 TCT'));
 });
 
 test('buildDiscordDispatch falls back cleanly on legacy snapshots without war breakdown fields', () => {
@@ -291,7 +291,7 @@ test('buildDiscordDispatch handles live war end=0 without 1970 timestamp and sca
     to: 0,
   });
   assert.ok(liveResult.fullText.includes('[LIVE]'));
-  assert.ok(liveResult.fullText.includes('From 2026-10-15 06:00 UTC (ongoing)'));
+  assert.ok(liveResult.fullText.includes('From 2026-10-15 06:00 TCT (ongoing)'));
   assert.ok(!liveResult.fullText.includes('1970-01-01'));
 
   const huge = report();

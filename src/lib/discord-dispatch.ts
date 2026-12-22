@@ -66,7 +66,7 @@ function formatUtcTimestamp(ts: number): string {
   const day = String(date.getUTCDate()).padStart(2, '0');
   const hours = String(date.getUTCHours()).padStart(2, '0');
   const minutes = String(date.getUTCMinutes()).padStart(2, '0');
-  return `${year}-${month}-${day} ${hours}:${minutes} UTC`;
+  return `${year}-${month}-${day} ${hours}:${minutes} TCT`;
 }
 
 function resolveOurFactionName(report: ReportData): string {

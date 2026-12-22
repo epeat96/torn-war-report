@@ -225,7 +225,7 @@ export function WarPickerPanel({
               className={`btn btn-sm join-item ${mode === 'custom' ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setMode('custom')}
             >
-              Custom UTC range
+              Custom TCT range
             </button>
           </div>
         </div>
@@ -267,7 +267,7 @@ export function WarPickerPanel({
             <div className="news-clipping border-dashed p-5 text-center text-sm">
               <p className="font-medium">No ranked wars found for this faction.</p>
               <p className="mt-1 text-xs theme-text-muted">
-                Switch to Custom UTC range to load any attack and revive window manually.
+                Switch to Custom TCT range to load any attack and revive window manually.
               </p>
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <button
@@ -282,7 +282,7 @@ export function WarPickerPanel({
                   className="btn btn-outline btn-sm"
                   onClick={() => setMode('custom')}
                 >
-                  Open Custom UTC range
+                  Open Custom TCT range
                 </button>
               </div>
             </div>

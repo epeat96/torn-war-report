@@ -298,7 +298,7 @@ function buildPayoutSummarySheet(
       { value: 'TCT Payout Cutoff', type: String, fontWeight: 'bold' },
       { value: sanitizeWarExcelText(cutoffLabel), type: String, columnSpan: 2 },
       null,
-      { value: 'Exported (UTC)', type: String, fontWeight: 'bold' },
+      { value: 'Exported (TCT)', type: String, fontWeight: 'bold' },
       { value: exportedIso, type: String, columnSpan: 2 },
       null,
     ],
@@ -1176,7 +1176,7 @@ export function buildWarPayoutWorkbookSheets(
   options: WarPayoutExportOptions = {},
 ): Sheet<ArrayBuffer | Blob>[] {
   const exportedAt = options.exportedAt ?? new Date();
-  const exportedIso = exportedAt.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  const exportedIso = exportedAt.toISOString().replace('T', ' ').slice(0, 19) + ' TCT';
 
   return [
     buildPayoutSummarySheet(result, config, options, exportedIso),

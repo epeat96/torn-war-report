@@ -127,7 +127,7 @@ export function SharedSnapshotView({
           </div>
           <h3 className="theme-section-title">{headline}</h3>
           <p className="text-xs theme-text-muted">
-            Shared {snapshot.createdAt.slice(0, 19).replace('T', ' ')} UTC
+            Shared {snapshot.createdAt.slice(0, 19).replace('T', ' ')} TCT
             {payoutCutoffTct ? ` · TCT Cutoff: ${payoutCutoffTct}` : ''}
             {selectedChains.length > 0 ? ` · ${selectedChains.length} chain(s) selected` : ''}
           </p>
