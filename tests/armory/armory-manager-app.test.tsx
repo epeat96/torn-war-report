@@ -5,9 +5,12 @@ import { ArmoryInventoryTable } from '../../src/components/armory/ArmoryInventor
 import {
   ArmoryManagerApp,
   TORN_ARMORY_KEY_CREATE_URL,
+  formatArmoryErrorMessage,
+  shouldAutoFetchArmory,
 } from '../../src/components/armory/ArmoryManagerApp';
 import { MemberBalancesTable } from '../../src/components/armory/MemberBalancesTable';
 import { normalizeArmoryData } from '../../src/lib/armory';
+import { TornApiError } from '../../src/lib/torn-client';
 
 function makeFixtureSnapshot() {
   return normalizeArmoryData({
@@ -240,4 +243,50 @@ test('ArmoryInventoryTable and MemberBalancesTable use singular/plural grammar a
   );
 
   assert.match(multiBalanceHtml, /Total \(2 members\)/);
+});
+
+test('ArmoryManagerApp auto-fetch guard connects only when a key is stored and no initialSnapshot is present', () => {
+  assert.equal(shouldAutoFetchArmory({ storedApiKey: null, hasInitialSnapshot: false }), false);
+  assert.equal(shouldAutoFetchArmory({ storedApiKey: '   ', hasInitialSnapshot: false }), false);
+  assert.equal(shouldAutoFetchArmory({ storedApiKey: 'SAVED_KEY_123456', hasInitialSnapshot: true }), false);
+  assert.equal(shouldAutoFetchArmory({ storedApiKey: 'SAVED_KEY_123456', hasInitialSnapshot: false }), true);
+  assert.equal(shouldAutoFetchArmory({ storedApiKey: 'SAVED_KEY_123456' }), true);
+});
+
+test('ArmoryManagerApp keeps connected faction identity consistent when session is hydrated before snapshot loads', () => {
+  const html = renderToStaticMarkup(
+    <ArmoryManagerApp
+      initialSession={{
+        userId: 101,
+        userName: 'Vesper',
+        factionId: 91000,
+        factionName: 'Noir Syndicate',
+      }}
+    />,
+  );
+
+  assert.match(html, /Noir Syndicate/);
+  assert.match(html, /Faction #91000/);
+  assert.match(html, /Connected: Vesper/);
+  assert.doesNotMatch(html, /Not connected/);
+});
+
+test('ArmoryManagerApp formats permission and invalid-key errors in plain English and explains that a saved War Report key is kept on permission errors', () => {
+  const permErr = new TornApiError('Missing faction access', {
+    kind: 'no_faction_access',
+    code: 7,
+  });
+  const autoPermMessage = formatArmoryErrorMessage(permErr, { isAutoConnect: true });
+  assert.match(autoPermMessage, /Armory or Vault access/i);
+  assert.match(autoPermMessage, /kept/i);
+  assert.doesNotMatch(autoPermMessage, /localStorage|sessionStorage|IndexedDB|hydration|payload/i);
+
+  const invalidErr = new TornApiError('Invalid key', {
+    kind: 'invalid_key',
+    code: 2,
+  });
+  const autoInvalidMessage = formatArmoryErrorMessage(invalidErr, { isAutoConnect: true });
+  assert.match(autoInvalidMessage, /no longer works/i);
+  assert.match(autoInvalidMessage, /Forget Key/i);
+  assert.doesNotMatch(autoInvalidMessage, /localStorage|sessionStorage|IndexedDB|hydration|payload/i);
 });

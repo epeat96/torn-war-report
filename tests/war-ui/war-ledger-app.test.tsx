@@ -5,7 +5,9 @@ import {
   WarLedgerApp,
   WAR_REPORT_TABS,
   buildPayoutRosterFromReport,
+  isSharedReadOnlyHash,
   recomputeWarReport,
+  shouldAutoConnectWarLedger,
   summarizeReportKpis,
   toScoringConfig,
   type RawWarDataset,
@@ -466,5 +468,45 @@ test('recomputeWarReport recalculates valid scores, KPIs, and payout roster imme
   assert.equal(
     payoutRoster.find(p => p.attackerId === 101)?.validScore,
     corvoUpdated.validScore,
+  );
+});
+
+test('auto-reconnect guards allow normal War Report routes when a key is saved and block shared snapshots, war movies, or missing keys', () => {
+  // No key or blank key -> never auto-connect
+  assert.equal(shouldAutoConnectWarLedger({ storedApiKey: null, hash: '' }), false);
+  assert.equal(shouldAutoConnectWarLedger({ storedApiKey: '   ', hash: '' }), false);
+
+  // Saved key on normal page or normal report tab hashes -> auto-connect
+  assert.equal(shouldAutoConnectWarLedger({ storedApiKey: 'SAVED_KEY_123456', hash: '' }), true);
+  assert.equal(shouldAutoConnectWarLedger({ storedApiKey: 'SAVED_KEY_123456', hash: '#overview' }), true);
+  assert.equal(shouldAutoConnectWarLedger({ storedApiKey: 'SAVED_KEY_123456', hash: '#payouts' }), true);
+  assert.equal(shouldAutoConnectWarLedger({ storedApiKey: 'SAVED_KEY_123456', hash: '#tab=attacks' }), true);
+
+  // Shared read-only payout snapshots and war movie hashes -> never auto-connect
+  for (const readOnlyHash of [
+    '#share=z1.abc123',
+    '#data=M3.XYZ999',
+    '#movie=demo123',
+    '#where-it-all-started',
+    '#where-all-started',
+    '#demo=24k',
+    '#demo=diamond24k',
+  ]) {
+    assert.equal(isSharedReadOnlyHash(readOnlyHash), true, `Expected ${readOnlyHash} to be detected as read-only`);
+    assert.equal(
+      shouldAutoConnectWarLedger({ storedApiKey: 'SAVED_KEY_123456', hash: readOnlyHash }),
+      false,
+      `Expected auto-connect to stay disabled for ${readOnlyHash}`,
+    );
+  }
+
+  // Active shared snapshot or movie state -> never auto-connect
+  assert.equal(
+    shouldAutoConnectWarLedger({ storedApiKey: 'SAVED_KEY_123456', hash: '', hasSharedSnapshot: true }),
+    false,
+  );
+  assert.equal(
+    shouldAutoConnectWarLedger({ storedApiKey: 'SAVED_KEY_123456', hash: '', hasSharedMovie: true }),
+    false,
   );
 });
