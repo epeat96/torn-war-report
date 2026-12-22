@@ -1021,10 +1021,10 @@ export function WarMoviePlayer({
         theaterCut === 'full' && (
           <div role="note" className="news-clipping text-xs text-base-content flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong>Big war tip:</strong> This war has{' '}
-              {fullReel.totalWarHits.toLocaleString('en-US')} hits, so names fly by fast in Full
-              War mode. Try <strong>Highlights</strong> for an easier-to-follow movie showing the
-              biggest chains, broken chains, lead swings, and top hits.
+              <strong>Big war tip:</strong>
+              {` This war has ${fullReel.totalWarHits.toLocaleString('en-US')} hits, so names fly by fast in Full War mode. Try `}
+              <strong>Highlights</strong>
+              {' for an easier-to-follow movie showing the biggest chains, broken chains, lead swings, and top hits.'}
             </span>
             <button
               type="button"

@@ -105,7 +105,17 @@ export interface FairFightChartRow {
   member: string;
   avgFairFight: number;
   warWins: number;
+  warAttempts: number;
   totalValid: number;
+}
+
+/**
+ * Computes a left Y-axis width large enough for long Torn usernames (up to 16+ chars)
+ * without clipping on horizontal bar charts.
+ */
+export function computeMemberAxisWidth(names: string[]): number {
+  const longest = names.reduce((max, name) => Math.max(max, name.length), 8);
+  return Math.min(180, Math.max(112, longest * 8 + 24));
 }
 
 function safeNonNegative(value: number | undefined | null): number {
@@ -175,6 +185,7 @@ export function buildFactionActivitySummary(
   const validOutside = members.reduce((sum, m) => sum + safeNonNegative(m.validOutside), 0);
   const otherOutside = members.reduce((sum, m) => sum + resolveOtherOutsideHits(m), 0);
   const outsideLosses = members.reduce((sum, m) => sum + safeNonNegative(m.outsideLosses), 0);
+  const outsideAssists = members.reduce((sum, m) => sum + safeNonNegative(m.outsideAssists), 0);
   const defensiveHosps = members.reduce((sum, m) => sum + safeNonNegative(m.defensiveHosps), 0);
 
   const memberDefRevives = members.reduce((sum, m) => sum + safeNonNegative(m.defensiveRevives), 0);
@@ -253,6 +264,19 @@ export function buildFactionActivitySummary(
       tone: 'error',
       description: 'Lost or failed attacks against non-war targets (useful for Xanax energy tracking).',
     },
+    ...(outsideAssists > 0
+      ? [
+          {
+            key: 'outsideAssists',
+            label: 'Outside Assists',
+            shortLabel: 'Out Assist',
+            group: 'outside' as const,
+            count: outsideAssists,
+            tone: 'secondary' as const,
+            description: 'Assist attacks landed on non-war targets.',
+          },
+        ]
+      : []),
     {
       key: 'defensiveRevives',
       label: 'Defensive Revives',
@@ -572,18 +596,29 @@ export function buildTacticalRows(members: MemberAttackMetrics[]): TacticalChart
 }
 
 /**
- * Rank #9B — Average Fair Fight Quality by Member (1.00x to 3.00x).
+ * Rank #9B — Average Fair Fight Quality by Member (1.00x to 3.00x on winning war hits).
  */
 export function buildFairFightRows(members: MemberAttackMetrics[]): FairFightChartRow[] {
   return members
-    .map(m => ({
-      attackerId: m.attackerId,
-      member: m.member,
-      avgFairFight: roundToTwo(safeNonNegative(m.avgFairFight)),
-      warWins: resolveWarWins(m),
-      totalValid: safeNonNegative(m.totalValid),
-    }))
-    .filter(row => row.avgFairFight > 0)
+    .map(m => {
+      const warWins = resolveWarWins(m);
+      const verifiedAssists = safeNonNegative(m.verifiedAssists);
+      const unverifiedAssists = safeNonNegative(m.unverifiedAssists);
+      const warLosses = safeNonNegative(m.warLosses);
+      const warAttempts = Math.max(
+        warWins + verifiedAssists + unverifiedAssists + warLosses,
+        safeNonNegative(m.inside),
+      );
+      return {
+        attackerId: m.attackerId,
+        member: m.member,
+        avgFairFight: roundToTwo(safeNonNegative(m.avgFairFight)),
+        warWins,
+        warAttempts,
+        totalValid: safeNonNegative(m.totalValid),
+      };
+    })
+    .filter(row => row.avgFairFight > 0 && row.warWins > 0)
     .sort((a, b) => {
       if (b.avgFairFight !== a.avgFairFight) return b.avgFairFight - a.avgFairFight;
       if (b.warWins !== a.warWins) return b.warWins - a.warWins;

@@ -9,7 +9,7 @@ import {
   CartesianGrid,
 } from 'recharts';
 import type { MemberAttackMetrics } from './types';
-import { buildLossesRows } from '../../lib/war-chart-data';
+import { buildLossesRows, computeMemberAxisWidth } from '../../lib/war-chart-data';
 import { chartColors, chartGridColor, chartTooltipStyle, chartTooltipTextStyle } from '../../lib/chart-theme';
 
 interface LossesChartProps {
@@ -31,9 +31,8 @@ export function LossesChart({ members }: LossesChartProps) {
     );
   }
 
-  const longestName = rows.reduce((max, r) => Math.max(max, r.member.length), 8);
-  const yWidth = Math.min(132, Math.max(88, longestName * 7 + 14));
-  const height = Math.max(240, rows.length * 42 + 96);
+  const yWidth = computeMemberAxisWidth(rows.map(r => r.member));
+  const height = Math.max(240, rows.length * 42 + 104);
 
   return (
     <section className="news-clipping p-4 sm:p-5">
@@ -49,7 +48,7 @@ export function LossesChart({ members }: LossesChartProps) {
             accessibilityLayer={false}
             layout="vertical"
             data={rows}
-            margin={{ top: 10, right: 16, left: 0, bottom: 16 }}
+            margin={{ top: 10, right: 16, left: 8, bottom: 20 }}
           >
             <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
             <XAxis
@@ -79,7 +78,7 @@ export function LossesChart({ members }: LossesChartProps) {
               itemStyle={chartTooltipTextStyle}
               cursor={{ fill: chartGridColor }}
             />
-            <Legend wrapperStyle={{ paddingTop: 12 }} />
+            <Legend wrapperStyle={{ paddingTop: 14 }} />
             <Bar dataKey="enemyHitsTaken" name="Enemy Hits Taken" fill={chartColors.error} isAnimationActive={false} />
             <Bar dataKey="outgoingWarLosses" name="Outgoing War Losses" fill={chartColors.copper} isAnimationActive={false} />
             {hasOutsideLosses && (

@@ -11,7 +11,7 @@ import { member } from '../exports-charts/fixtures';
 
 for (const [name, render, count] of [
   ['attacks', () => React.createElement(AttacksTable, { members: [], onExportCsv() {} }), 12],
-  ['revives', () => React.createElement(RevivesTable, { members: [], onExportCsv() {} }), 7],
+  ['revives', () => React.createElement(RevivesTable, { members: [], onExportCsv() {} }), 8],
 ] as const) {
   test(`${name} exposes named tables and native scoped sort buttons`, () => {
     const html = renderToStaticMarkup(render());
@@ -117,6 +117,31 @@ test('AttacksTable and RevivesTable use singular/plural member counts and sticky
   assert.match(twoRevivesHtml, /<th[^>]*scope="col"[^>]*class="[^"]*\[overflow-wrap:normal\] break-normal[^"]*sticky left-0 z-20 bg-base-300[^"]*"[^>]*>[\s\S]*?Member/);
   assert.match(twoRevivesHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-300[^"]*"[^>]*>Lirin<\/th>/);
   assert.match(twoRevivesHtml, /<th[^>]*scope="row"[^>]*class="[^"]*sticky left-0 z-10[^"]*bg-base-200[^"]*"[^>]*>Renarin<\/th>/);
+});
+
+test('RevivesTable displays Our Faction (Def), War Opponent (Off), Outside, and Failed columns so successful revives always add up', () => {
+  const html = renderToStaticMarkup(React.createElement(RevivesTable, {
+    members: [
+      {
+        reviverId: 9,
+        member: 'OutsideReviver',
+        total: 1,
+        successful: 1,
+        defensive: 0,
+        offensive: 0,
+        outside: 1,
+        failed: 0,
+        avgChancePct: 88.5,
+      },
+    ],
+    onExportCsv() {},
+  }));
+
+  assert.match(html, /Our Faction \(Def\)/);
+  assert.match(html, /War Opponent \(Off\)/);
+  assert.match(html, /Outside<\/span>/);
+  assert.match(html, /Outside:<\/span><span[^>]*>1<\/span>/);
+  assert.match(html, /Our Faction \(Def\), War Opponent \(Off\), and Outside count successful revives and add up to Successful/);
 });
 
 test('ScoringRulesPanel renders editable score weights without share tiers or role floors', () => {
