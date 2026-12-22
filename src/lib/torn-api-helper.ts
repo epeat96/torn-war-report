@@ -24,6 +24,7 @@ export const TORN_MINIMAL_API_SELECTIONS = {
     'medical',
     'temporary',
     'weapons',
+    'armorynews',
   ] as const,
   torn: ['stats'] as const,
   market: ['itemmarket'] as const,

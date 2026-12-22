@@ -41,7 +41,7 @@ import { ArmoryKpiStrip } from './ArmoryKpiStrip';
 import { MemberBalancesTable } from './MemberBalancesTable';
 
 export const TORN_ARMORY_KEY_CREATE_URL =
-  'https://www.torn.com/preferences.php#tab=api?step=addNewKey&title=The%20Torn%20Pages%20Armory&user=basic,faction&faction=weapons,armor,drugs,boosters,medical,temporary,caches,cesium,balance,members&torn=items';
+  'https://www.torn.com/preferences.php#tab=api?step=addNewKey&title=The%20Torn%20Pages%20Armory&user=basic,faction&faction=weapons,armor,drugs,boosters,medical,temporary,caches,cesium,balance,members,armorynews&torn=items';
 
 export interface ArmoryManagerAppProps {
   /** Base URL path for internal navigation links. */
