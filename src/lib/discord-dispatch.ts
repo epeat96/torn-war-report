@@ -31,6 +31,7 @@ interface ResolvedRow {
   defensiveRevives: number;
   offensiveRevives: number;
   validScore: number;
+  armoryXanaxTotal?: number;
 }
 
 function sanitizeInlineText(value: string, maxLength?: number): string {
@@ -117,6 +118,9 @@ function resolveMemberRow(m: MemberAttackMetrics): ResolvedRow {
     defensiveRevives: safeInt(m.defensiveRevives),
     offensiveRevives: safeInt(m.offensiveRevives),
     validScore: safeNum(m.validScore),
+    ...(m.armoryXanaxTotal !== undefined
+      ? { armoryXanaxTotal: safeInt(m.armoryXanaxTotal) }
+      : {}),
   };
 }
 
@@ -126,7 +130,7 @@ interface TableSpec {
   rowLines: string[];
 }
 
-function buildAlignedTable(rows: ResolvedRow[]): TableSpec {
+function buildAlignedTable(rows: ResolvedRow[], includeArmoryXanax: boolean): TableSpec {
   const columns: Array<{
     header: string;
     align: 'left' | 'right';
@@ -143,6 +147,9 @@ function buildAlignedTable(rows: ResolvedRow[]): TableSpec {
     { header: 'FRv', align: 'right', value: r => String(r.defensiveRevives) },
     { header: 'ERv', align: 'right', value: r => String(r.offensiveRevives) },
     { header: 'Pts', align: 'right', value: r => r.validScore.toFixed(1) },
+    ...(includeArmoryXanax
+      ? [{ header: 'Xan', align: 'right' as const, value: (r: ResolvedRow) => String(r.armoryXanaxTotal ?? 0) }]
+      : []),
   ];
 
   const stringRows = rows.map(row => columns.map(col => col.value(row)));
@@ -291,7 +298,9 @@ export function buildDiscordDispatch(
   if (windowStr) matchupParts.push(windowStr);
   const matchupLine = matchupParts.join(' · ');
 
-  const resolvedRows = (report.attacks?.members ?? []).map(resolveMemberRow);
+  const rawMembers = report.attacks?.members ?? [];
+  const hasArmoryXanax = rawMembers.some(m => m.armoryXanaxTotal !== undefined);
+  const resolvedRows = rawMembers.map(resolveMemberRow);
 
   const totalWarWins = resolvedRows.reduce((sum, r) => sum + r.warWins, 0);
   const totalVerifiedAssists = resolvedRows.reduce((sum, r) => sum + r.verifiedAssists, 0);
@@ -299,6 +308,7 @@ export function buildDiscordDispatch(
   const totalWarLosses = resolvedRows.reduce((sum, r) => sum + r.warLosses, 0);
   const totalValidOutside = resolvedRows.reduce((sum, r) => sum + r.validOutside, 0);
   const totalEnemyHitsTaken = resolvedRows.reduce((sum, r) => sum + r.losses, 0);
+  const totalArmoryXanax = resolvedRows.reduce((sum, r) => sum + (r.armoryXanaxTotal ?? 0), 0);
 
   const sumDefHosps = resolvedRows.reduce((sum, r) => sum + r.defensiveHosps, 0);
   const sumFriendlyRevives = resolvedRows.reduce((sum, r) => sum + r.defensiveRevives, 0);
@@ -311,12 +321,16 @@ export function buildDiscordDispatch(
   const totalEnemyRevives =
     sumEnemyRevives === 0 ? safeInt(report.meta.totalOffensiveRevives) : sumEnemyRevives;
 
+  const secondKpiLine = hasArmoryXanax
+    ? `Enemy Hits Taken: ${totalEnemyHitsTaken} · Def. Hosps: ${totalDefHosps} · Friendly Revives: ${totalFriendlyRevives} · Enemy Revives: ${totalEnemyRevives} · Armory Xanax: ${totalArmoryXanax}`
+    : `Enemy Hits Taken: ${totalEnemyHitsTaken} · Def. Hosps: ${totalDefHosps} · Friendly Revives: ${totalFriendlyRevives} · Enemy Revives: ${totalEnemyRevives}`;
+
   const kpiLines = [
     `**Totals:** War Wins: ${totalWarWins} · Verified Assists: ${totalVerifiedAssists} · Unverified Assists: ${totalUnverifiedAssists} · War Losses: ${totalWarLosses} · Valid Outside: ${totalValidOutside}`,
-    `Enemy Hits Taken: ${totalEnemyHitsTaken} · Def. Hosps: ${totalDefHosps} · Friendly Revives: ${totalFriendlyRevives} · Enemy Revives: ${totalEnemyRevives}`,
+    secondKpiLine,
   ];
 
-  const { headerLine, separatorLine, rowLines } = buildAlignedTable(resolvedRows);
+  const { headerLine, separatorLine, rowLines } = buildAlignedTable(resolvedRows, hasArmoryXanax);
 
   const fullHeader = [`**${headlineTitle}** ${statusTag}`, matchupLine, ...kpiLines].join('\n');
   const fullText = `${fullHeader}\n\`\`\`\n${headerLine}\n${separatorLine}\n${rowLines.join('\n')}\n\`\`\``;

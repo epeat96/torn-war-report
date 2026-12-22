@@ -15,6 +15,8 @@ import {
   tryBuildVaultPaymentLink,
   type VaultPaymentAction,
 } from './torn-vault-links';
+import type { MemberAttackMetrics } from '../components/war/types';
+import type { WarArmoryXanaxAudit } from './war-armory-audit';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -44,6 +46,8 @@ export interface WarPayoutExportOptions {
   fullChainTotalRespect?: number;
   paidByMemberId?: Readonly<Record<string, boolean>>;
   vaultAction?: VaultPaymentAction;
+  armoryXanaxAudit?: WarArmoryXanaxAudit | null;
+  armoryXanaxMembers?: readonly MemberAttackMetrics[];
 }
 
 export interface WarPayoutExcelExportResult {
@@ -63,6 +67,7 @@ export const WAR_PAYOUT_SHEET_NAMES = [
 
 const CURRENCY_FORMAT = '$#,##0;-$#,##0;$0';
 const INTEGER_FORMAT = '#,##0';
+const ONE_DECIMAL_FORMAT = '#,##0.0';
 const DECIMAL_FORMAT = '#,##0.00';
 const PERCENT_FORMAT = '0.00"%"';
 
@@ -510,6 +515,52 @@ function buildPayoutSummarySheet(
   };
 }
 
+function resolveArmoryXanaxLookup(
+  result: PayoutCalculationResult,
+  options: WarPayoutExportOptions,
+): Map<number, { armoryXanaxTotal: number; attacksPerXanax: number | null }> | null {
+  const map = new Map<number, { armoryXanaxTotal: number; attacksPerXanax: number | null }>();
+
+  if (options.armoryXanaxAudit) {
+    for (const row of options.armoryXanaxAudit.rows) {
+      map.set(row.memberId, {
+        armoryXanaxTotal: row.armoryXanaxTotal,
+        attacksPerXanax: row.attacksPerXanax,
+      });
+    }
+    return map;
+  }
+
+  if (options.armoryXanaxMembers?.some(m => m.armoryXanaxTotal !== undefined)) {
+    for (const m of options.armoryXanaxMembers) {
+      if (m.armoryXanaxTotal !== undefined) {
+        map.set(m.attackerId, {
+          armoryXanaxTotal: m.armoryXanaxTotal,
+          attacksPerXanax: m.attacksPerXanax ?? null,
+        });
+      }
+    }
+    return map;
+  }
+
+  let hasOnMetrics = false;
+  for (const row of result.members) {
+    const ext = row.metrics as typeof row.metrics & {
+      armoryXanaxTotal?: number;
+      attacksPerXanax?: number | null;
+    };
+    if (ext.armoryXanaxTotal !== undefined) {
+      hasOnMetrics = true;
+      map.set(row.memberId, {
+        armoryXanaxTotal: ext.armoryXanaxTotal,
+        attacksPerXanax: ext.attacksPerXanax ?? null,
+      });
+    }
+  }
+
+  return hasOnMetrics ? map : null;
+}
+
 // ── Sheet 2: Member Payouts ─────────────────────────────────────────────────
 
 function buildMemberPayoutsSheet(
@@ -519,6 +570,8 @@ function buildMemberPayoutsSheet(
 ): Sheet<ArrayBuffer | Blob> {
   const minAttacks = config.minAttacksRequired ?? 0;
   const paidMap = options.paidByMemberId ?? {};
+  const armoryXanaxLookup = resolveArmoryXanaxLookup(result, options);
+  const includeArmoryXanax = armoryXanaxLookup !== null;
 
   const rows: Row[] = [
     [
@@ -540,6 +593,9 @@ function buildMemberPayoutsSheet(
       headerCell('Enemy Revives', 'right'),
       headerCell('Defensive Hosps', 'right'),
       headerCell('Avg Fair Fight', 'right'),
+      ...(includeArmoryXanax
+        ? [headerCell('Armory Xanax', 'right'), headerCell('Attacks / Xan', 'right')]
+        : []),
       headerCell('Performance Pay', 'right'),
       headerCell('Rule Bonus', 'right'),
       headerCell('Individual Bonus', 'right'),
@@ -564,11 +620,13 @@ function buildMemberPayoutsSheet(
   let sumFRevives = 0;
   let sumERevives = 0;
   let sumDHosps = 0;
+  let sumArmoryXanax = 0;
 
   for (const row of result.members) {
     const m = row.metrics;
     const status = row.excluded ? 'Excluded' : row.qualified ? 'Qualified' : 'Slacker';
     const isPaid = Boolean(paidMap[String(row.memberId)]);
+    const armoryXanax = armoryXanaxLookup?.get(row.memberId);
 
     sumWarHits += m.warHits;
     sumRespect += m.respect;
@@ -581,6 +639,7 @@ function buildMemberPayoutsSheet(
     sumFRevives += m.friendlyRevives;
     sumERevives += m.enemyRevives;
     sumDHosps += m.defensiveHosps;
+    sumArmoryXanax += armoryXanax?.armoryXanaxTotal ?? 0;
 
     rows.push([
       { value: row.memberId, type: Number, format: '0', align: 'right' },
@@ -601,6 +660,28 @@ function buildMemberPayoutsSheet(
       { value: m.enemyRevives, type: Number, format: INTEGER_FORMAT, align: 'right' },
       { value: m.defensiveHosps, type: Number, format: INTEGER_FORMAT, align: 'right' },
       { value: Number(formatCleanDecimal(m.avgFairFight, 2)), type: Number, format: DECIMAL_FORMAT, align: 'right' },
+      ...(includeArmoryXanax
+        ? [
+            {
+              value: armoryXanax?.armoryXanaxTotal ?? 0,
+              type: Number as NumberConstructor,
+              format: INTEGER_FORMAT,
+              align: 'right' as const,
+            },
+            armoryXanax?.attacksPerXanax != null
+              ? {
+                  value: Number(formatCleanDecimal(armoryXanax.attacksPerXanax, 1)),
+                  type: Number as NumberConstructor,
+                  format: ONE_DECIMAL_FORMAT,
+                  align: 'right' as const,
+                }
+              : {
+                  value: '—',
+                  type: String as StringConstructor,
+                  align: 'right' as const,
+                },
+          ]
+        : []),
       { value: row.performancePay, type: Number, format: CURRENCY_FORMAT, align: 'right' },
       { value: row.ruleBonus, type: Number, format: CURRENCY_FORMAT, align: 'right' },
       { value: row.individualBonus, type: Number, format: CURRENCY_FORMAT, align: 'right' },
@@ -633,6 +714,9 @@ function buildMemberPayoutsSheet(
     totalNumberCell(sumERevives, INTEGER_FORMAT),
     totalNumberCell(sumDHosps, INTEGER_FORMAT),
     totalTextCell(''),
+    ...(includeArmoryXanax
+      ? [totalNumberCell(sumArmoryXanax, INTEGER_FORMAT), totalTextCell('')]
+      : []),
     totalNumberCell(result.budget.totalPerformanceCash, CURRENCY_FORMAT),
     totalNumberCell(result.budget.totalRuleBonusCash, CURRENCY_FORMAT),
     totalNumberCell(result.budget.totalIndividualBonusCash, CURRENCY_FORMAT),
@@ -668,6 +752,7 @@ function buildMemberPayoutsSheet(
       { width: 14 },
       { width: 16 },
       { width: 14 },
+      ...(includeArmoryXanax ? [{ width: 14 }, { width: 14 }] : []),
       { width: 17 },
       { width: 15 },
       { width: 17 },

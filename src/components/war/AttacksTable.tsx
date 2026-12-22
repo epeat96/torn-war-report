@@ -63,7 +63,24 @@ const ALL_COLUMNS: readonly AttackColumnDef[] = [
   { key: 'offensiveRevives', label: 'Other faction revives', defaultVisible: true },
   { key: 'validScore', label: 'Score', defaultVisible: true },
   { key: 'losses', label: 'Hits taken', defaultVisible: true },
+  {
+    key: 'armoryXanaxTotal',
+    label: 'Armory Xanax',
+    defaultVisible: false,
+    tooltip: 'Xanax used from or pulled/given from the faction armory during the selected pre-war and war window. Does not include personal Xanax or overdoses.',
+  },
+  {
+    key: 'attacksPerXanax',
+    label: 'Attacks / Xan',
+    defaultVisible: false,
+    tooltip: 'Total outgoing attacks divided by faction armory Xanax taken (1 Xanax = 250 energy, about 10 standard attacks).',
+  },
 ] as const;
+
+const ARMORY_XANAX_COLUMN_KEYS = new Set<keyof MemberAttackMetrics>([
+  'armoryXanaxTotal',
+  'attacksPerXanax',
+]);
 
 const LEGACY_BREAKDOWN_TOOLTIP = 'Not recorded in this saved report; regenerate to see war breakdown';
 
@@ -72,13 +89,59 @@ export default function AttacksTable({
   onExportCsv,
   scoringConfig = DEFAULT_SCORING_CONFIG,
 }: AttacksTableProps) {
+  const hasArmoryXanax = useMemo(
+    () => members.some(m => m.armoryXanaxTotal !== undefined),
+    [members],
+  );
+  const availableColumns = useMemo(
+    () =>
+      hasArmoryXanax
+        ? ALL_COLUMNS
+        : ALL_COLUMNS.filter(col => !ARMORY_XANAX_COLUMN_KEYS.has(col.key)),
+    [hasArmoryXanax],
+  );
   const [sortConfig, setSortConfig] = useState<{ key: keyof MemberAttackMetrics; direction: 'asc' | 'desc' } | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(() => {
-    return new Set(ALL_COLUMNS.filter(c => c.defaultVisible).map(c => c.key));
+    const initial = new Set(ALL_COLUMNS.filter(c => c.defaultVisible).map(c => c.key));
+    if (members.some(m => m.armoryXanaxTotal !== undefined)) {
+      initial.add('armoryXanaxTotal');
+      initial.add('attacksPerXanax');
+    }
+    return initial;
   });
+  const prevHasArmoryXanaxRef = useRef(hasArmoryXanax);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
+
+  useEffect(() => {
+    const prev = prevHasArmoryXanaxRef.current;
+    prevHasArmoryXanaxRef.current = hasArmoryXanax;
+    if (prev === hasArmoryXanax) return;
+    if (hasArmoryXanax) {
+      setVisibleCols(current => {
+        const next = new Set(current);
+        next.add('armoryXanaxTotal');
+        next.add('attacksPerXanax');
+        return next;
+      });
+    } else {
+      setVisibleCols(current => {
+        const next = new Set(current);
+        next.delete('armoryXanaxTotal');
+        next.delete('attacksPerXanax');
+        return next;
+      });
+      setSortConfig(current =>
+        current && ARMORY_XANAX_COLUMN_KEYS.has(current.key) ? null : current,
+      );
+    }
+  }, [hasArmoryXanax]);
+
+  const visibleAvailableColumns = useMemo(
+    () => availableColumns.filter(col => visibleCols.has(col.key)),
+    [availableColumns, visibleCols],
+  );
 
   useEffect(() => {
     const el = tableScrollRef.current;
@@ -161,11 +224,11 @@ export default function AttacksTable({
         className="bg-base-100 border border-[var(--theme-separator)] mb-3"
       >
         <summary className={`cursor-pointer text-sm p-3 min-h-11 font-medium ${tableControlFocus}`}>
-          Choose columns ({visibleCols.size} of {ALL_COLUMNS.length} shown)
+          Choose columns ({visibleAvailableColumns.length} of {availableColumns.length} shown)
         </summary>
         <fieldset className="flex gap-2 text-xs flex-wrap p-3 pt-0">
           <legend className="sr-only">Visible columns</legend>
-          {ALL_COLUMNS.map(col => (
+          {availableColumns.map(col => (
             <label
               key={col.key}
               title={col.tooltip}
@@ -185,13 +248,13 @@ export default function AttacksTable({
       </details>
 
       <TableMobileSort
-        columns={ALL_COLUMNS}
+        columns={availableColumns}
         sort={sortConfig}
         onChange={(key, direction) => setSortConfig({ key: key as keyof MemberAttackMetrics, direction })}
       />
       <p role="status" aria-live="polite" aria-atomic="true" className="text-xs text-base-content/80 mb-3">
         {sortConfig
-          ? `Sorted by ${ALL_COLUMNS.find(col => col.key === sortConfig.key)?.label}, ${sortConfig.direction === 'asc' ? 'ascending' : 'descending'}.`
+          ? `Sorted by ${availableColumns.find(col => col.key === sortConfig.key)?.label}, ${sortConfig.direction === 'asc' ? 'ascending' : 'descending'}.`
           : 'Report order.'}
         {' '}{members.length} {members.length === 1 ? 'member' : 'members'}.
       </p>
@@ -230,7 +293,7 @@ export default function AttacksTable({
           <caption className="sr-only">Member attacks and score. Activate a column button to sort.</caption>
           <thead>
             <tr>
-              {ALL_COLUMNS.filter(col => visibleCols.has(col.key)).map(col => {
+              {visibleAvailableColumns.map(col => {
                 const isMember = col.key === 'member';
                 return (
                   <th
@@ -358,12 +421,32 @@ export default function AttacksTable({
                       {m.losses === 0 ? '—' : <span className="text-error font-medium">{m.losses}</span>}
                     </td>
                   )}
+                  {hasArmoryXanax && visibleCols.has('armoryXanaxTotal') && (
+                    <td
+                      className="px-2 py-2 text-right whitespace-nowrap tabular-nums"
+                      title={`${m.armoryXanaxUsed ?? 0} used, ${m.armoryXanaxPulled ?? 0} pulled/given from armory`}
+                    >
+                      {m.armoryXanaxTotal ?? '—'}
+                    </td>
+                  )}
+                  {hasArmoryXanax && visibleCols.has('attacksPerXanax') && (
+                    <td
+                      className="px-2 py-2 text-right whitespace-nowrap tabular-nums"
+                      title={
+                        m.attacksPerXanax != null
+                          ? `${m.total} total attacks across ${m.armoryXanaxTotal ?? 0} armory Xanax`
+                          : 'No faction armory Xanax taken in this window'
+                      }
+                    >
+                      {m.attacksPerXanax != null ? m.attacksPerXanax.toFixed(1) : '—'}
+                    </td>
+                  )}
                 </tr>
             ))}
             {sortedMembers.length === 0 && (
               <tr>
                 <td
-                  colSpan={ALL_COLUMNS.filter(col => visibleCols.has(col.key)).length}
+                  colSpan={visibleAvailableColumns.length}
                   className="text-center py-4 text-base-content/60 italic"
                 >
                   No attack data available.
@@ -509,6 +592,32 @@ export default function AttacksTable({
                     <span className="text-base-content/70">Hits taken:</span>
                     <span className="font-medium tabular-nums">
                       {m.losses === 0 ? '—' : <span className="text-error font-medium">{m.losses}</span>}
+                    </span>
+                  </div>
+                )}
+                {hasArmoryXanax && visibleCols.has('armoryXanaxTotal') && (
+                  <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
+                    <span className="text-base-content/70" title={ALL_COLUMNS.find(c => c.key === 'armoryXanaxTotal')?.tooltip}>Armory Xanax:</span>
+                    <span
+                      className="font-medium tabular-nums"
+                      title={`${m.armoryXanaxUsed ?? 0} used, ${m.armoryXanaxPulled ?? 0} pulled/given from armory`}
+                    >
+                      {m.armoryXanaxTotal ?? '—'}
+                    </span>
+                  </div>
+                )}
+                {hasArmoryXanax && visibleCols.has('attacksPerXanax') && (
+                  <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
+                    <span className="text-base-content/70" title={ALL_COLUMNS.find(c => c.key === 'attacksPerXanax')?.tooltip}>Attacks / Xan:</span>
+                    <span
+                      className="font-medium tabular-nums"
+                      title={
+                        m.attacksPerXanax != null
+                          ? `${m.total} total attacks across ${m.armoryXanaxTotal ?? 0} armory Xanax`
+                          : 'No faction armory Xanax taken in this window'
+                      }
+                    >
+                      {m.attacksPerXanax != null ? m.attacksPerXanax.toFixed(1) : '—'}
                     </span>
                   </div>
                 )}
