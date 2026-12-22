@@ -34,13 +34,35 @@ import {
   type MemberBalanceSortKey,
   type SortDirection,
 } from '../../lib/armory';
-import { exportArmoryWorkbook } from '../../lib/excel-armory-export';
+import {
+  buildArmoryReconciliationCsvExport,
+  exportArmoryWorkbook,
+  triggerWorkbookDownload,
+} from '../../lib/excel-armory-export';
+import type { ArmoryLedgerEvent } from '../../lib/armory-news-parser';
+import { buildArmoryReconciliation } from '../../lib/armory-reconciliation';
+import {
+  createLocalDb,
+  STORAGE_CONSENT_KEY,
+  type ArmoryLedgerMeta,
+  type LocalDb,
+} from '../../lib/local-db';
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
 import {
   fetchArmorySnapshot,
   type ArmoryFetchProgress,
 } from '../../lib/torn-armory-client';
+import {
+  runArmoryHistoricalBackfill,
+  syncIncrementalArmoryNews,
+  type ArmoryNewsSyncProgress,
+} from '../../lib/torn-armory-news-client';
 import { TornApiError, type TornUserSession } from '../../lib/torn-client';
+import { useArmoryLedgerConfig } from '../../lib/use-armory-ledger-config';
+import {
+  ArmoryHistoryReconciliationSection,
+  type ArmoryHistorySyncState,
+} from './ArmoryHistoryReconciliationSection';
 import { ArmoryInventoryTable } from './ArmoryInventoryTable';
 import { ArmoryKpiStrip } from './ArmoryKpiStrip';
 import { MemberBalancesTable } from './MemberBalancesTable';
@@ -57,12 +79,22 @@ export interface ArmoryManagerAppProps {
   initialSession?: TornUserSession | null;
   /** Optional initial expanded state for the API key setup panel (defaults to expanded only when no snapshot is loaded). */
   initialSetupExpanded?: boolean;
+  /** Optional initial Armory Tracking state override (useful for SSR tests). */
+  initialArmoryTrackingEnabled?: boolean;
+  /** Optional initial browser-saving state override (useful for SSR tests). */
+  initialStorageOptedIn?: boolean;
+  /** Optional initial active tab selection (useful for SSR tests). */
+  initialTab?: ArmoryTabId;
+  /** Optional injected browser storage helper for tests. */
+  localDb?: LocalDb;
 }
 
 export function shouldAutoFetchArmory(options: {
   storedApiKey: string | null;
   hasInitialSnapshot?: boolean;
+  armoryTrackingEnabled?: boolean;
 }): boolean {
+  if (options.armoryTrackingEnabled === false) return false;
   if (options.hasInitialSnapshot) return false;
   return Boolean(options.storedApiKey && options.storedApiKey.trim());
 }
@@ -101,17 +133,64 @@ function formatFetchedAtUtc(iso: string): string {
   return `${date.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
 }
 
+function isAbortError(err: unknown): boolean {
+  if (err instanceof TornApiError && err.kind === 'aborted') return true;
+  if (err instanceof Error && err.name === 'AbortError') return true;
+  if (
+    typeof DOMException !== 'undefined' &&
+    err instanceof DOMException &&
+    err.name === 'AbortError'
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function ArmoryManagerApp({
   baseUrl: _baseUrl = '/',
   initialSnapshot = null,
   initialSession = null,
   initialSetupExpanded,
+  initialArmoryTrackingEnabled,
+  initialStorageOptedIn,
+  initialTab = 'all',
+  localDb: providedDb,
 }: ArmoryManagerAppProps) {
+  const dbRef = useRef<LocalDb | null>(providedDb ?? null);
+  const getDb = useCallback((): LocalDb => {
+    if (!dbRef.current) {
+      dbRef.current = createLocalDb();
+    }
+    return dbRef.current;
+  }, []);
+
   const idPrefix = useId();
   const apiKeyInputId = `${idPrefix}-api-key`;
   const rememberKeyId = `${idPrefix}-remember-key`;
+  const armoryTrackingId = `${idPrefix}-armory-tracking`;
+  const armoryTrackingHelpId = `${idPrefix}-armory-tracking-help`;
+  const browserSavingCompanionId = `${idPrefix}-browser-saving-companion`;
+  const browserSavingCompanionHelpId = `${idPrefix}-browser-saving-companion-help`;
   const searchInputId = `${idPrefix}-search`;
   const setupPanelId = `${idPrefix}-setup-panel`;
+
+  // ── Armory Tracking & Browser Saving Preferences ──
+  const {
+    armoryTrackingEnabled: configArmoryTrackingEnabled,
+    setArmoryTrackingEnabled,
+  } = useArmoryLedgerConfig();
+  const [hasHydratedConfig, setHasHydratedConfig] = useState(false);
+  const effectiveArmoryTrackingEnabled =
+    !hasHydratedConfig && initialArmoryTrackingEnabled !== undefined
+      ? initialArmoryTrackingEnabled
+      : configArmoryTrackingEnabled;
+  const armoryTrackingEnabledRef = useRef(effectiveArmoryTrackingEnabled);
+  armoryTrackingEnabledRef.current = effectiveArmoryTrackingEnabled;
+
+  const [storageOptedIn, setStorageOptedIn] = useState<boolean>(
+    () => initialStorageOptedIn ?? false,
+  );
+  const [isSavingStoragePreference, setIsSavingStoragePreference] = useState(false);
 
   // ── API Key & Connection State ──
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -133,13 +212,25 @@ export function ArmoryManagerApp({
   const manualCancelRef = useRef(false);
   const autoFetchStateRef = useRef<'idle' | 'in_flight' | 'done' | 'forgotten'>('idle');
 
+  // ── Historical Ledger & Reconciliation State ──
+  const [ledgerMeta, setLedgerMeta] = useState<ArmoryLedgerMeta | null>(null);
+  const [ledgerEvents, setLedgerEvents] = useState<ArmoryLedgerEvent[]>([]);
+  const [historySyncState, setHistorySyncState] = useState<ArmoryHistorySyncState>({
+    isRunning: false,
+    mode: null,
+    progress: null,
+    error: null,
+  });
+  const historyAbortControllerRef = useRef<AbortController | null>(null);
+  const ledgerLoadSeqRef = useRef(0);
+
   // ── Excel Export State ──
   const [isExporting, setIsExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
   // ── Inventory Filter, Tab & Sort State ──
-  const [activeTab, setActiveTab] = useState<ArmoryTabId>('all');
+  const [activeTab, setActiveTab] = useState<ArmoryTabId>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [loanFilter, setLoanFilter] = useState<LoanStatusFilter>('all');
   const [itemSortKey, setItemSortKey] = useState<ArmorySortKey>('totalValue');
@@ -148,14 +239,48 @@ export function ArmoryManagerApp({
   const [balanceSortDirection, setBalanceSortDirection] = useState<SortDirection>('desc');
 
   const hasEnteredKey = apiKeyInput.trim().length > 0;
+  const activeFactionId = session?.factionId ?? snapshot?.factionId ?? null;
+  const showDisabledGate = !effectiveArmoryTrackingEnabled && !initialSnapshot;
+
+  const reloadLedgerState = useCallback(
+    async (factionId: number | null) => {
+      const requestSeq = ++ledgerLoadSeqRef.current;
+      const db = getDb();
+      if (
+        !factionId ||
+        !Number.isSafeInteger(factionId) ||
+        factionId <= 0 ||
+        !db.getStorageConsent()
+      ) {
+        if (requestSeq === ledgerLoadSeqRef.current) {
+          setLedgerMeta(null);
+          setLedgerEvents([]);
+        }
+        return;
+      }
+
+      const [nextMeta, nextEvents] = await Promise.all([
+        db.getArmoryLedgerMeta(factionId),
+        db.listArmoryLedgerEvents(factionId),
+      ]);
+      if (requestSeq !== ledgerLoadSeqRef.current) return;
+      setLedgerMeta(nextMeta);
+      setLedgerEvents(nextEvents);
+    },
+    [getDb],
+  );
 
   // ── Fetch Armory Data Handler ──
   const runFetch = useCallback(
     async (
       rawKey: string,
       remember: boolean,
-      options?: { isAutoConnect?: boolean },
+      options?: { isAutoConnect?: boolean; forceEnable?: boolean },
     ): Promise<boolean> => {
+      if (!armoryTrackingEnabledRef.current && !options?.forceEnable) {
+        return false;
+      }
+
       const trimmed = rawKey.trim();
       if (!trimmed) {
         setFetchError('Paste a Torn API key with faction Armory access to load data.');
@@ -235,9 +360,9 @@ export function ArmoryManagerApp({
     [],
   );
 
-  // Hydrate shared API key & logged-in session and auto-load Armory on mount.
+  // Hydrate shared API key, logged-in session, and browser-saving consent on mount.
   useEffect(() => {
-    let effectCleanedUp = false;
+    setHasHydratedConfig(true);
     const stored = loadStoredApiKey();
     const cachedSession = loadLoggedInSession();
     if (stored.apiKey) {
@@ -254,12 +379,62 @@ export function ArmoryManagerApp({
       }
     }
 
+    if (initialStorageOptedIn === undefined) {
+      setStorageOptedIn(getDb().getStorageConsent());
+    }
+
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === null || event.key === STORAGE_CONSENT_KEY) {
+        const nextConsent = getDb().getStorageConsent();
+        setStorageOptedIn(nextConsent);
+        if (!nextConsent) {
+          historyAbortControllerRef.current?.abort();
+          ledgerLoadSeqRef.current += 1;
+          setLedgerMeta(null);
+          setLedgerEvents([]);
+          setHistorySyncState({ isRunning: false, mode: null, progress: null, error: null });
+        }
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', handleStorageChange);
+    }
+
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('storage', handleStorageChange);
+      }
+      abortControllerRef.current?.abort();
+      historyAbortControllerRef.current?.abort();
+    };
+  }, [getDb, initialSession, initialStorageOptedIn]);
+
+  // Auto-load Armory on mount or cross-tab enable ONLY when Armory Tracking is enabled.
+  useEffect(() => {
+    if (!hasHydratedConfig) return;
+
+    if (!effectiveArmoryTrackingEnabled) {
+      manualCancelRef.current = false;
+      abortControllerRef.current?.abort();
+      historyAbortControllerRef.current?.abort();
+      if (!initialSnapshot) {
+        setSnapshot(null);
+      }
+      setHistorySyncState({ isRunning: false, mode: null, progress: null, error: null });
+      return;
+    }
+
+    let effectCleanedUp = false;
+    const stored = loadStoredApiKey();
     let startedAutoFetch = false;
+
     if (
       autoFetchStateRef.current === 'idle' &&
       shouldAutoFetchArmory({
         storedApiKey: stored.apiKey,
         hasInitialSnapshot: Boolean(initialSnapshot),
+        armoryTrackingEnabled: effectiveArmoryTrackingEnabled,
       }) &&
       stored.apiKey
     ) {
@@ -277,9 +452,26 @@ export function ArmoryManagerApp({
       if (startedAutoFetch && autoFetchStateRef.current === 'in_flight') {
         autoFetchStateRef.current = 'idle';
       }
-      abortControllerRef.current?.abort();
     };
-  }, [initialSession, initialSnapshot, runFetch]);
+  }, [effectiveArmoryTrackingEnabled, hasHydratedConfig, initialSnapshot, runFetch]);
+
+  // Load saved armory ledger events & metadata when tracking + browser saving + faction are active.
+  useEffect(() => {
+    if (!hasHydratedConfig) return;
+    if (!effectiveArmoryTrackingEnabled || !storageOptedIn || !activeFactionId) {
+      ledgerLoadSeqRef.current += 1;
+      setLedgerMeta(null);
+      setLedgerEvents([]);
+      return;
+    }
+    void reloadLedgerState(activeFactionId);
+  }, [
+    activeFactionId,
+    effectiveArmoryTrackingEnabled,
+    hasHydratedConfig,
+    reloadLedgerState,
+    storageOptedIn,
+  ]);
 
   // Keep Armory in sync when the API key is updated or forgotten in another tab/section.
   useEffect(() => {
@@ -288,11 +480,16 @@ export function ArmoryManagerApp({
         autoFetchStateRef.current = 'forgotten';
         manualCancelRef.current = false;
         abortControllerRef.current?.abort();
+        historyAbortControllerRef.current?.abort();
+        ledgerLoadSeqRef.current += 1;
         setApiKeyInput('');
         setApiKeyMode(null);
         setRememberApiKey(false);
         setSession(null);
         setSnapshot(null);
+        setLedgerMeta(null);
+        setLedgerEvents([]);
+        setHistorySyncState({ isRunning: false, mode: null, progress: null, error: null });
         setIsSetupExpanded(true);
         setFetchError(null);
         return;
@@ -304,8 +501,96 @@ export function ArmoryManagerApp({
     });
   }, []);
 
+  const handleToggleBrowserSaving = useCallback(
+    async (enabled: boolean) => {
+      if (isSavingStoragePreference) return;
+      setIsSavingStoragePreference(true);
+      try {
+        const result = await getDb().setStorageConsent(enabled);
+        setStorageOptedIn(result.enabled);
+        if (result.enabled) {
+          setHistorySyncState(prev => ({ ...prev, error: null }));
+          if (armoryTrackingEnabledRef.current && activeFactionId) {
+            await reloadLedgerState(activeFactionId);
+          }
+        } else {
+          historyAbortControllerRef.current?.abort();
+          ledgerLoadSeqRef.current += 1;
+          setLedgerMeta(null);
+          setLedgerEvents([]);
+          setHistorySyncState({ isRunning: false, mode: null, progress: null, error: null });
+        }
+      } finally {
+        setIsSavingStoragePreference(false);
+      }
+    },
+    [activeFactionId, getDb, isSavingStoragePreference, reloadLedgerState],
+  );
+
+  const handleEnableArmoryTracking = useCallback(() => {
+    armoryTrackingEnabledRef.current = true;
+    setHasHydratedConfig(true);
+    setArmoryTrackingEnabled(true);
+    setFetchError(null);
+
+    const stored = loadStoredApiKey();
+    const activeKey = apiKeyInput.trim() || stored.apiKey?.trim() || '';
+    if (activeKey) {
+      autoFetchStateRef.current = 'done';
+      const shouldRemember = apiKeyInput.trim() ? rememberApiKey : stored.mode === 'device';
+      void runFetch(activeKey, shouldRemember, { forceEnable: true });
+    } else {
+      setIsSetupExpanded(true);
+      setStatusNotice(
+        'Armory Status & History Tracking is now on. Paste your Torn API key below to load your armory.',
+      );
+    }
+  }, [apiKeyInput, rememberApiKey, runFetch, setArmoryTrackingEnabled]);
+
+  const handleDisableArmoryTracking = useCallback(() => {
+    manualCancelRef.current = false;
+    abortControllerRef.current?.abort();
+    historyAbortControllerRef.current?.abort();
+    historyAbortControllerRef.current = null;
+    armoryTrackingEnabledRef.current = false;
+    autoFetchStateRef.current = 'idle';
+    ledgerLoadSeqRef.current += 1;
+    setHasHydratedConfig(true);
+    setArmoryTrackingEnabled(false);
+    if (!initialSnapshot) {
+      setSnapshot(null);
+    }
+    setLedgerMeta(null);
+    setLedgerEvents([]);
+    setFetchError(null);
+    setExportNotice(null);
+    setExportError(null);
+    setHistorySyncState({ isRunning: false, mode: null, progress: null, error: null });
+    setStatusNotice(
+      'Armory Status & History Tracking is turned off. No armory requests will be sent to Torn.',
+    );
+  }, [initialSnapshot, setArmoryTrackingEnabled]);
+
+  const handleSetupArmoryTrackingCheckbox = (checked: boolean) => {
+    if (checked) {
+      armoryTrackingEnabledRef.current = true;
+      setHasHydratedConfig(true);
+      autoFetchStateRef.current = 'done';
+      setArmoryTrackingEnabled(true);
+      setFetchError(null);
+    } else {
+      handleDisableArmoryTracking();
+    }
+  };
+
   const handleFetchSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!effectiveArmoryTrackingEnabled) {
+      setStatusNotice(
+        'Turn on Armory Status & History Tracking first before loading faction armory data.',
+      );
+      return;
+    }
     autoFetchStateRef.current = 'done';
     void runFetch(apiKeyInput, rememberApiKey);
   };
@@ -331,12 +616,18 @@ export function ArmoryManagerApp({
     autoFetchStateRef.current = 'forgotten';
     manualCancelRef.current = false;
     abortControllerRef.current?.abort();
+    historyAbortControllerRef.current?.abort();
+    historyAbortControllerRef.current = null;
+    ledgerLoadSeqRef.current += 1;
     forgetApiKey();
     setApiKeyInput('');
     setApiKeyMode(null);
     setRememberApiKey(false);
     setSession(null);
     setSnapshot(null);
+    setLedgerMeta(null);
+    setLedgerEvents([]);
+    setHistorySyncState({ isRunning: false, mode: null, progress: null, error: null });
     setIsSetupExpanded(true);
     setFetchError(null);
     setExportNotice(null);
@@ -344,7 +635,157 @@ export function ArmoryManagerApp({
     setStatusNotice('Cleared your Torn API key from this browser.');
   };
 
-  // ── Excel Export Handler ──
+  // ── Historical Backfill & Incremental Sync Handlers ──
+  const runHistorySync = useCallback(
+    (mode: 'backfill' | 'incremental') => {
+      if (!armoryTrackingEnabledRef.current || historySyncState.isRunning) return;
+
+      const actionLabel =
+        mode === 'incremental'
+          ? 'checking for new armory entries'
+          : 'loading armory history';
+
+      const key = apiKeyInput.trim() || loadStoredApiKey().apiKey?.trim() || '';
+      if (!key) {
+        setHistorySyncState({
+          isRunning: false,
+          mode: null,
+          progress: null,
+          error: new Error(`Paste your Torn API key above before ${actionLabel}.`),
+        });
+        return;
+      }
+
+      if (!activeFactionId) {
+        setHistorySyncState({
+          isRunning: false,
+          mode: null,
+          progress: null,
+          error: new Error(`Load your faction armory first before ${actionLabel}.`),
+        });
+        return;
+      }
+
+      const db = getDb();
+      if (!db.isStorageOptedIn()) {
+        setHistorySyncState({
+          isRunning: false,
+          mode: null,
+          progress: null,
+          error: new Error(
+            mode === 'incremental'
+              ? 'Turn on browser saving first before checking for new armory entries.'
+              : 'Turn on browser saving first before loading all historical armory data.',
+          ),
+        });
+        return;
+      }
+
+      historyAbortControllerRef.current?.abort();
+      const controller = new AbortController();
+      historyAbortControllerRef.current = controller;
+
+      setHistorySyncState({
+        isRunning: true,
+        mode,
+        progress: null,
+        error: null,
+      });
+
+      let lastReloadedPages = -1;
+      const handleProgress = (progress: ArmoryNewsSyncProgress) => {
+        if (controller.signal.aborted || !armoryTrackingEnabledRef.current) return;
+        setHistorySyncState(prev => ({
+          ...prev,
+          isRunning: true,
+          mode,
+          progress,
+        }));
+        if (progress.pagesLoaded !== lastReloadedPages) {
+          lastReloadedPages = progress.pagesLoaded;
+          void reloadLedgerState(activeFactionId);
+        }
+      };
+
+      const syncPromise =
+        mode === 'backfill'
+          ? runArmoryHistoricalBackfill({
+              apiKey: key,
+              factionId: activeFactionId,
+              db,
+              signal: controller.signal,
+              onProgress: handleProgress,
+            })
+          : syncIncrementalArmoryNews({
+              apiKey: key,
+              factionId: activeFactionId,
+              db,
+              signal: controller.signal,
+              onProgress: handleProgress,
+            });
+
+      void syncPromise
+        .then(async () => {
+          if (armoryTrackingEnabledRef.current) {
+            await reloadLedgerState(activeFactionId);
+          }
+          if (historyAbortControllerRef.current === controller) {
+            historyAbortControllerRef.current = null;
+            setHistorySyncState({
+              isRunning: false,
+              mode: null,
+              progress: null,
+              error: null,
+            });
+          }
+        })
+        .catch(async err => {
+          if (armoryTrackingEnabledRef.current) {
+            await reloadLedgerState(activeFactionId);
+          }
+          if (historyAbortControllerRef.current !== controller) return;
+          historyAbortControllerRef.current = null;
+
+          if (controller.signal.aborted || isAbortError(err)) {
+            setHistorySyncState({
+              isRunning: false,
+              mode: null,
+              progress: null,
+              error: null,
+            });
+            return;
+          }
+
+          // Preserve saved API key, session, and loaded armory snapshot on missing permission or sync errors.
+          setHistorySyncState({
+            isRunning: false,
+            mode: null,
+            progress: null,
+            error: err,
+          });
+        });
+    },
+    [activeFactionId, apiKeyInput, getDb, historySyncState.isRunning, reloadLedgerState],
+  );
+
+  const handleStartOrResumeBackfill = useCallback(() => {
+    runHistorySync('backfill');
+  }, [runHistorySync]);
+
+  const handlePauseOrStopBackfill = useCallback(() => {
+    historyAbortControllerRef.current?.abort();
+  }, []);
+
+  const handleCheckNewEntries = useCallback(() => {
+    runHistorySync('incremental');
+  }, [runHistorySync]);
+
+  const reconciliation = useMemo(
+    () => buildArmoryReconciliation(ledgerEvents, snapshot, ledgerMeta),
+    [ledgerEvents, snapshot, ledgerMeta],
+  );
+
+  // ── Excel & Reconciliation CSV Export Handlers ──
   const handleExportExcel = async () => {
     if (!snapshot || isExporting) return;
     setIsExporting(true);
@@ -353,6 +794,7 @@ export function ArmoryManagerApp({
     try {
       const { filename, sheetNames } = await exportArmoryWorkbook(snapshot, {
         factionName: snapshot.factionName ?? session?.factionName ?? 'Faction',
+        reconciliation: ledgerEvents.length > 0 ? reconciliation : null,
       });
       setExportNotice(
         `Exported ${filename} (${sheetNames.length} ${sheetNames.length === 1 ? 'sheet' : 'sheets'}: ${sheetNames.join(', ')}).`,
@@ -368,21 +810,42 @@ export function ArmoryManagerApp({
     }
   };
 
+  const handleExportReconciliationCsv = () => {
+    if (reconciliation.items.length === 0) return;
+    setExportError(null);
+    setExportNotice(null);
+    try {
+      const { blob, filename } = buildArmoryReconciliationCsvExport(
+        reconciliation,
+        snapshot?.factionName ?? session?.factionName ?? 'Faction',
+      );
+      triggerWorkbookDownload(blob, filename);
+      setExportNotice(`Exported ${filename}.`);
+    } catch (err) {
+      setExportError(
+        err instanceof Error
+          ? `CSV export failed: ${err.message}`
+          : 'Unable to create reconciliation CSV file.',
+      );
+    }
+  };
+
   // ── Sorting & Filtering Derivations ──
   const categoryCounts = useMemo(() => {
     const counts = new Map<ArmoryTabId, number>();
     if (!snapshot) return counts;
     counts.set('all', snapshot.items.length);
     counts.set('balances', snapshot.memberBalances.length);
+    counts.set('history', ledgerMeta?.totalEvents ?? ledgerEvents.length);
     const grouped = groupArmoryItemsByCategory(snapshot.items);
     for (const cat of ARMORY_CATEGORIES) {
       counts.set(cat, grouped.get(cat)?.length ?? 0);
     }
     return counts;
-  }, [snapshot]);
+  }, [snapshot, ledgerMeta, ledgerEvents.length]);
 
   const filteredItems = useMemo(() => {
-    if (!snapshot || activeTab === 'balances') return [];
+    if (!snapshot || activeTab === 'balances' || activeTab === 'history') return [];
     return filterAndSortArmoryItems(snapshot.items, {
       category: activeTab,
       search: searchQuery,
@@ -448,12 +911,14 @@ export function ArmoryManagerApp({
     { id: 'all', label: 'All' },
     ...ARMORY_CATEGORIES.map(cat => ({ id: cat as ArmoryTabId, label: ARMORY_CATEGORY_LABELS[cat] })),
     { id: 'balances', label: 'Member Balances' },
+    { id: 'history', label: 'History & Reconciliation' },
   ];
 
   const activeFactionName = snapshot?.factionName ?? session?.factionName ?? 'Faction Armory Desk';
   const showFullSetup = !snapshot || isSetupExpanded;
   const keyModeLabel =
     apiKeyMode === 'device' ? 'Key saved on this device' : 'Key clears when tab closes';
+  const showBrowserSavingCompanion = effectiveArmoryTrackingEnabled && !storageOptedIn;
 
   const connectionAlerts = (
     <>
@@ -550,9 +1015,9 @@ export function ArmoryManagerApp({
             </div>
           </div>
 
-          {snapshot && (
+          {(snapshot || effectiveArmoryTrackingEnabled) && (
             <div className="flex flex-wrap items-center gap-2">
-              {hasEnteredKey && (
+              {snapshot && hasEnteredKey && effectiveArmoryTrackingEnabled && (
                 <button
                   type="button"
                   className={`btn btn-sm btn-outline min-h-11 gap-1.5 ${tableControlFocus}`}
@@ -563,19 +1028,83 @@ export function ArmoryManagerApp({
                   <span>{isFetching ? 'Refreshing…' : 'Refresh Armory'}</span>
                 </button>
               )}
-              <button
-                type="button"
-                className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
-                aria-expanded={isSetupExpanded}
-                aria-controls={setupPanelId}
-                onClick={() => setIsSetupExpanded(prev => !prev)}
-              >
-                {isSetupExpanded ? 'Hide API Key Form' : 'Change API Key'}
-              </button>
+              {snapshot && (
+                <button
+                  type="button"
+                  className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
+                  aria-expanded={isSetupExpanded}
+                  aria-controls={setupPanelId}
+                  onClick={() => setIsSetupExpanded(prev => !prev)}
+                >
+                  {isSetupExpanded ? 'Hide API Key Form' : 'Change API Key'}
+                </button>
+              )}
+              {effectiveArmoryTrackingEnabled && (
+                <button
+                  type="button"
+                  className={`btn btn-sm btn-outline min-h-11 ${tableControlFocus}`}
+                  onClick={handleDisableArmoryTracking}
+                >
+                  Turn Off Armory Tracking
+                </button>
+              )}
             </div>
           )}
         </div>
       </section>
+
+      {/* ── Disabled Gate Card when Armory Tracking is Turned Off ── */}
+      {showDisabledGate && (
+        <section
+          aria-labelledby={`${idPrefix}-disabled-heading`}
+          className="news-entry space-y-4"
+        >
+          <div className="news-clipping space-y-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  id={`${idPrefix}-disabled-heading`}
+                  className="text-lg sm:text-xl font-bold text-base-content"
+                >
+                  Armory Status &amp; History Tracking Is Turned Off
+                </h2>
+                <span className="badge badge-outline badge-sm">Off by default</span>
+              </div>
+              <p className="text-sm text-base-content">
+                Armory Status &amp; History Tracking is currently turned off to keep War Reports
+                light and fast. No armory requests are sent to Torn until you turn it on.
+              </p>
+              {!storageOptedIn && (
+                <p className="text-xs theme-text-muted">
+                  Browser saving is currently off. You can turn on browser saving too whenever you
+                  want to load and keep full faction armory history in this browser.
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                className={`btn btn-primary min-h-11 gap-2 ${tableControlFocus}`}
+                onClick={handleEnableArmoryTracking}
+              >
+                <span>Turn On Armory Tracking</span>
+              </button>
+
+              {!storageOptedIn && (
+                <button
+                  type="button"
+                  className={`btn btn-outline min-h-11 ${tableControlFocus}`}
+                  onClick={() => void handleToggleBrowserSaving(true)}
+                  disabled={isSavingStoragePreference}
+                >
+                  <span>Turn On Browser Saving</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* ── Entry 1: Torn API Connection & Privacy Wire Desk ── */}
       {showFullSetup ? (
@@ -664,7 +1193,7 @@ export function ArmoryManagerApp({
                   <button
                     type="submit"
                     className={`btn btn-primary min-h-11 flex-1 sm:flex-initial gap-2 ${tableControlFocus}`}
-                    disabled={isFetching || !hasEnteredKey}
+                    disabled={isFetching || !hasEnteredKey || !effectiveArmoryTrackingEnabled}
                   >
                     <Icon name="refresh" />
                     <span>{isFetching ? 'Fetching Armory…' : 'Fetch Armory Data'}</span>
@@ -726,6 +1255,65 @@ export function ArmoryManagerApp({
                   Leave this unchecked on shared computers so it clears when you close this tab.
                 </div>
               )}
+
+              {/* Pre-Login Armory Status & History Tracking Option */}
+              <div className="rounded-lg border border-base-300 bg-base-200/40 p-3 space-y-2.5">
+                <label
+                  htmlFor={armoryTrackingId}
+                  className={`flex min-h-11 items-start gap-3 ${
+                    isFetching ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                  }`}
+                >
+                  <input
+                    id={armoryTrackingId}
+                    type="checkbox"
+                    className={`checkbox checkbox-sm checkbox-primary mt-0.5 shrink-0 ${tableControlFocus}`}
+                    checked={effectiveArmoryTrackingEnabled}
+                    onChange={event => handleSetupArmoryTrackingCheckbox(event.target.checked)}
+                    disabled={isFetching}
+                    aria-describedby={armoryTrackingHelpId}
+                  />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-sm font-semibold text-base-content">
+                      Enable Armory Status &amp; History Tracking
+                    </span>
+                    <span id={armoryTrackingHelpId} className="text-xs theme-text-muted">
+                      Optional. Lets you check current armory stock, compare armory Xanax against
+                      war attacks, and save faction item history. Uses extra Torn requests—leave off
+                      for the fastest War Report.
+                    </span>
+                  </span>
+                </label>
+
+                {showBrowserSavingCompanion && (
+                  <label
+                    htmlFor={browserSavingCompanionId}
+                    className={`flex min-h-11 items-start gap-3 border-t border-base-300 pt-2.5 pl-1 ${
+                      isFetching || isSavingStoragePreference
+                        ? 'cursor-not-allowed opacity-60'
+                        : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      id={browserSavingCompanionId}
+                      type="checkbox"
+                      className={`checkbox checkbox-sm checkbox-secondary mt-0.5 shrink-0 ${tableControlFocus}`}
+                      checked={storageOptedIn}
+                      onChange={event => void handleToggleBrowserSaving(event.target.checked)}
+                      disabled={isFetching || isSavingStoragePreference}
+                      aria-describedby={browserSavingCompanionHelpId}
+                    />
+                    <span className="flex flex-col gap-0.5">
+                      <span className="text-sm font-medium text-base-content">
+                        Also turn on browser saving (required to load full armory history)
+                      </span>
+                      <span id={browserSavingCompanionHelpId} className="text-xs theme-text-muted">
+                        Saves armory history in this browser so you only do the full load once.
+                      </span>
+                    </span>
+                  </label>
+                )}
+              </div>
             </form>
 
             {/* Privacy Notice Clipping */}
@@ -782,7 +1370,7 @@ export function ArmoryManagerApp({
       )}
 
       {/* ── Entry 2: Armory KPI Strip, Categorized Tabs & Excel Export ── */}
-      {snapshot && (
+      {snapshot && !showDisabledGate && (
         <section aria-labelledby={`${idPrefix}-ledger-heading`} className="news-entry space-y-5">
           <div className="news-entry-header">
             <div className="space-y-1">
@@ -867,94 +1455,98 @@ export function ArmoryManagerApp({
             </div>
 
             {/* Search & Loan Status Filter Bar */}
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
-              <div className="flex-1 min-w-0 max-w-md space-y-1">
-                <label htmlFor={searchInputId} className="news-byline block">
-                  {activeTab === 'balances' ? 'Search Member' : 'Search Armory or Borrower'}
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id={searchInputId}
-                    type="search"
-                    value={searchQuery}
-                    onChange={event => setSearchQuery(event.target.value)}
-                    placeholder={
-                      activeTab === 'balances'
-                        ? 'Filter by member name or ID…'
-                        : 'Filter by item name, ID, category, or borrower…'
-                    }
-                    className={`input input-bordered flex-1 min-w-0 ${tableControlFocus}`}
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      className={`btn btn-outline min-h-11 ${tableControlFocus}`}
-                      onClick={() => setSearchQuery('')}
-                    >
-                      Clear
-                    </button>
+            {activeTab !== 'history' && (
+              <>
+                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+                  <div className="flex-1 min-w-0 max-w-md space-y-1">
+                    <label htmlFor={searchInputId} className="news-byline block">
+                      {activeTab === 'balances' ? 'Search Member' : 'Search Armory or Borrower'}
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id={searchInputId}
+                        type="search"
+                        value={searchQuery}
+                        onChange={event => setSearchQuery(event.target.value)}
+                        placeholder={
+                          activeTab === 'balances'
+                            ? 'Filter by member name or ID…'
+                            : 'Filter by item name, ID, category, or borrower…'
+                        }
+                        className={`input input-bordered flex-1 min-w-0 ${tableControlFocus}`}
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          className={`btn btn-outline min-h-11 ${tableControlFocus}`}
+                          onClick={() => setSearchQuery('')}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {activeTab !== 'balances' && (
+                    <div className="space-y-1">
+                      <span className="news-byline block">Loan Status Filter</span>
+                      <div
+                        role="group"
+                        aria-label="Filter items by loan status"
+                        className="inline-flex flex-wrap gap-1.5"
+                      >
+                        {(
+                          [
+                            { id: 'all', label: 'All' },
+                            { id: 'available', label: 'Available' },
+                            { id: 'loaned', label: 'Loaned' },
+                          ] as const
+                        ).map(opt => {
+                          const pressed = loanFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={pressed}
+                              onClick={() => setLoanFilter(opt.id)}
+                              className={`btn btn-sm min-h-11 ${pressed ? 'btn-primary' : 'btn-outline'} ${tableControlFocus}`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
                 </div>
-              </div>
 
-              {activeTab !== 'balances' && (
-                <div className="space-y-1">
-                  <span className="news-byline block">Loan Status Filter</span>
-                  <div
-                    role="group"
-                    aria-label="Filter items by loan status"
-                    className="inline-flex flex-wrap gap-1.5"
-                  >
-                    {(
-                      [
-                        { id: 'all', label: 'All' },
-                        { id: 'available', label: 'Available' },
-                        { id: 'loaned', label: 'Loaned' },
-                      ] as const
-                    ).map(opt => {
-                      const pressed = loanFilter === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          aria-pressed={pressed}
-                          onClick={() => setLoanFilter(opt.id)}
-                          className={`btn btn-sm min-h-11 ${pressed ? 'btn-primary' : 'btn-outline'} ${tableControlFocus}`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                {/* Filtered Readout Strip */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs theme-text-muted border-y border-[var(--theme-separator)] py-2 ledger-num">
+                  {activeTab === 'balances' ? (
+                    <span>
+                      Showing {filteredMembers.length.toLocaleString('en-US')} of{' '}
+                      {snapshot.memberBalances.length.toLocaleString('en-US')} member{' '}
+                      {snapshot.memberBalances.length === 1 ? 'balance' : 'balances'}
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        Showing {filteredItems.length.toLocaleString('en-US')} unique{' '}
+                        {filteredItems.length === 1 ? 'item' : 'items'} (
+                        {filteredItemsSummary.qty.toLocaleString('en-US')} total{' '}
+                        {filteredItemsSummary.qty === 1 ? 'unit' : 'units'})
+                      </span>
+                      <span>
+                        Filtered Worth:{' '}
+                        <strong className="text-base-content">
+                          {formatTornCurrency(filteredItemsSummary.worth)}
+                        </strong>
+                      </span>
+                    </>
+                  )}
                 </div>
-              )}
-            </div>
-
-            {/* Filtered Readout Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs theme-text-muted border-y border-[var(--theme-separator)] py-2 ledger-num">
-              {activeTab === 'balances' ? (
-                <span>
-                  Showing {filteredMembers.length.toLocaleString('en-US')} of{' '}
-                  {snapshot.memberBalances.length.toLocaleString('en-US')} member{' '}
-                  {snapshot.memberBalances.length === 1 ? 'balance' : 'balances'}
-                </span>
-              ) : (
-                <>
-                  <span>
-                    Showing {filteredItems.length.toLocaleString('en-US')} unique{' '}
-                    {filteredItems.length === 1 ? 'item' : 'items'} (
-                    {filteredItemsSummary.qty.toLocaleString('en-US')} total{' '}
-                    {filteredItemsSummary.qty === 1 ? 'unit' : 'units'})
-                  </span>
-                  <span>
-                    Filtered Worth:{' '}
-                    <strong className="text-base-content">
-                      {formatTornCurrency(filteredItemsSummary.worth)}
-                    </strong>
-                  </span>
-                </>
-              )}
-            </div>
+              </>
+            )}
 
             {/* Active Tab Panel */}
             <div
@@ -962,7 +1554,22 @@ export function ArmoryManagerApp({
               role="tabpanel"
               aria-labelledby={`${idPrefix}-tab-${activeTab}`}
             >
-              {activeTab === 'balances' ? (
+              {activeTab === 'history' ? (
+                <ArmoryHistoryReconciliationSection
+                  storageOptedIn={storageOptedIn}
+                  onEnableBrowserSaving={() => handleToggleBrowserSaving(true)}
+                  meta={ledgerMeta}
+                  events={ledgerEvents}
+                  reconciliation={reconciliation}
+                  syncState={historySyncState}
+                  onStartOrResumeBackfill={handleStartOrResumeBackfill}
+                  onPauseBackfill={handlePauseOrStopBackfill}
+                  onStopBackfill={handlePauseOrStopBackfill}
+                  onCheckNewEntries={handleCheckNewEntries}
+                  onExportReconciliationCsv={handleExportReconciliationCsv}
+                  onExportArmoryExcel={() => void handleExportExcel()}
+                />
+              ) : activeTab === 'balances' ? (
                 <MemberBalancesTable
                   members={filteredMembers}
                   balanceAvailable={snapshot.balanceAvailable}
