@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -33,6 +33,7 @@ import {
   buildRevivesRows,
   buildTacticalRows,
   buildWarCombatRows,
+  computeMemberAxisWidth,
   type ActivityBarTone,
 } from '../../lib/war-chart-data';
 import {
@@ -58,6 +59,8 @@ export interface WarChartsSuiteProps {
   xanaxLookbackHours?: number;
   onChangeLookbackHours?: (hours: number) => void;
   onLoadWarArmoryXanax?: () => void;
+  /** Whether a live Torn API key is ready to fetch Armory Xanax logs. Defaults to `Boolean(onLoadWarArmoryXanax)`. */
+  canLoadArmoryXanax?: boolean;
   onEnableArmoryTracking?: () => void;
   armoryPageHref?: string;
 }
@@ -111,8 +114,7 @@ function formatRespect(value: number): string {
 }
 
 function memberAxisWidth(names: string[]): number {
-  const longest = names.reduce((max, name) => Math.max(max, name.length), 8);
-  return Math.min(132, Math.max(88, longest * 7 + 14));
+  return computeMemberAxisWidth(names);
 }
 
 export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
@@ -129,6 +131,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
   xanaxLookbackHours = DEFAULT_XANAX_LOOKBACK_HOURS,
   onChangeLookbackHours,
   onLoadWarArmoryXanax,
+  canLoadArmoryXanax,
   onEnableArmoryTracking,
   armoryPageHref = '/armory',
 }) => {
@@ -139,6 +142,61 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
   const isArmoryEnabled =
     armoryTrackingEnabled === true ||
     (armoryTrackingEnabled === undefined && armoryXanaxAudit !== null);
+  const isLoadArmoryEnabled = canLoadArmoryXanax ?? Boolean(onLoadWarArmoryXanax);
+  const [armoryKeyNotice, setArmoryKeyNotice] = useState(false);
+  const loadClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadingStateRef = useRef(armoryXanaxLoading);
+  const auditStateRef = useRef(armoryXanaxAudit);
+  const errorStateRef = useRef(armoryXanaxError);
+
+  loadingStateRef.current = armoryXanaxLoading;
+  auditStateRef.current = armoryXanaxAudit;
+  errorStateRef.current = armoryXanaxError;
+
+  useEffect(() => {
+    if (armoryXanaxLoading || armoryXanaxError != null || armoryXanaxAudit != null) {
+      if (loadClickTimerRef.current !== null) {
+        clearTimeout(loadClickTimerRef.current);
+        loadClickTimerRef.current = null;
+      }
+      setArmoryKeyNotice(false);
+    }
+  }, [armoryXanaxLoading, armoryXanaxError, armoryXanaxAudit]);
+
+  useEffect(() => {
+    return () => {
+      if (loadClickTimerRef.current !== null) {
+        clearTimeout(loadClickTimerRef.current);
+        loadClickTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleLoadArmoryXanaxClick = () => {
+    if (!isLoadArmoryEnabled || !onLoadWarArmoryXanax) {
+      setArmoryKeyNotice(true);
+      return;
+    }
+    setArmoryKeyNotice(false);
+    if (loadClickTimerRef.current !== null) {
+      clearTimeout(loadClickTimerRef.current);
+    }
+    const auditBefore = auditStateRef.current;
+    const errorBefore = errorStateRef.current;
+    onLoadWarArmoryXanax();
+    // If the caller silently ignored the click (for example, viewing a saved report
+    // with no live Torn API key connected), surface a clear inline notice instead of a dead click.
+    loadClickTimerRef.current = setTimeout(() => {
+      loadClickTimerRef.current = null;
+      if (
+        !loadingStateRef.current &&
+        auditStateRef.current === auditBefore &&
+        errorStateRef.current === errorBefore
+      ) {
+        setArmoryKeyNotice(true);
+      }
+    }, 120);
+  };
   const effectiveLookbackHours = clampLookbackHours(xanaxLookbackHours);
   const armoryXanaxRows = armoryXanaxAudit
     ? armoryXanaxAudit.rows
@@ -178,7 +236,9 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
   const totalValidOutside = activityItems.find(i => i.key === 'validOutside')?.count ?? 0;
   const totalOtherOutside = activityItems.find(i => i.key === 'otherOutside')?.count ?? 0;
   const totalOutsideLosses = activityItems.find(i => i.key === 'outsideLosses')?.count ?? 0;
-  const totalOutsideAll = totalValidOutside + totalOtherOutside + totalOutsideLosses;
+  const totalOutsideAssists = activityItems.find(i => i.key === 'outsideAssists')?.count ?? 0;
+  const totalOutsideAll =
+    totalValidOutside + totalOtherOutside + totalOutsideLosses + totalOutsideAssists;
   const totalDefRevives = activityItems.find(i => i.key === 'defensiveRevives')?.count ?? 0;
   const totalOffRevives = activityItems.find(i => i.key === 'offensiveRevives')?.count ?? 0;
   const totalOutRevives = activityItems.find(i => i.key === 'outsideRevives')?.count ?? 0;
@@ -213,13 +273,19 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
       >
         <span className="news-byline mr-1">Jump to:</span>
         {jumpLinks.map(link => (
-          <a
+          <button
             key={link.id}
-            href={`#${link.id}`}
+            type="button"
+            data-jump-target={link.id}
+            onClick={() => {
+              document
+                .getElementById(link.id)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
             className="btn btn-ghost btn-xs min-h-8 border border-[var(--theme-separator)] px-2.5 text-xs font-medium text-[var(--theme-text-body)] hover:border-[var(--theme-border)]"
           >
             {link.label}
-          </a>
+          </button>
         ))}
       </nav>
 
@@ -271,6 +337,9 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
             <dd className="text-xs theme-text-muted ledger-num">
               {formatInt(totalValidOutside)} chain · {formatInt(totalOtherOutside)} other · {formatInt(totalOutsideLosses)}{' '}
               {totalOutsideLosses === 1 ? 'loss' : 'losses'}
+              {totalOutsideAssists > 0
+                ? ` · ${formatInt(totalOutsideAssists)} ${totalOutsideAssists === 1 ? 'assist' : 'assists'}`
+                : ''}
             </dd>
           </div>
           <div className="news-ledger-cell">
@@ -400,7 +469,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                   accessibilityLayer={false}
                   layout="vertical"
                   data={warCombatRows}
-                  margin={{ top: 8, right: 18, left: 0, bottom: 16 }}
+                  margin={{ top: 8, right: 18, left: 8, bottom: 16 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
                   <XAxis
@@ -507,7 +576,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                   accessibilityLayer={false}
                   layout="vertical"
                   data={outsideAuditRows}
-                  margin={{ top: 8, right: 18, left: 0, bottom: 16 }}
+                  margin={{ top: 8, right: 18, left: 8, bottom: 16 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
                   <XAxis
@@ -564,6 +633,9 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                       <th scope="col" className="text-right">Valid Outside (Chain)</th>
                       <th scope="col" className="text-right">Other Outside</th>
                       <th scope="col" className="text-right">Outside Losses</th>
+                      {outsideAuditRows.some(r => r.outsideAssists > 0) && (
+                        <th scope="col" className="text-right">Outside Assists</th>
+                      )}
                       <th scope="col" className="text-right">Total Outside</th>
                       <th scope="col" className="text-right">Est. Xanax</th>
                     </tr>
@@ -577,6 +649,9 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                         <td className="text-right ledger-num font-semibold text-error">
                           {formatInt(row.outsideLosses)}
                         </td>
+                        {outsideAuditRows.some(r => r.outsideAssists > 0) && (
+                          <td className="text-right ledger-num">{formatInt(row.outsideAssists)}</td>
+                        )}
                         <td className="text-right ledger-num font-semibold">{formatInt(row.totalOutside)}</td>
                         <td className="text-right ledger-num">~{row.estimatedXanax.toFixed(1)}</td>
                       </tr>
@@ -673,24 +748,33 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {onLoadWarArmoryXanax && (
-                  <button
-                    type="button"
-                    disabled={armoryXanaxLoading}
-                    onClick={onLoadWarArmoryXanax}
-                    className="btn btn-primary btn-sm min-h-11"
-                  >
-                    {armoryXanaxAudit ? 'Refresh' : 'Load Armory Xanax'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={armoryXanaxLoading || !isLoadArmoryEnabled}
+                  onClick={handleLoadArmoryXanaxClick}
+                  className="btn btn-primary btn-sm min-h-11"
+                >
+                  {armoryXanaxAudit ? 'Refresh' : 'Load Armory Xanax'}
+                </button>
                 <a
                   href={armoryPageHref}
-                  className="btn btn-ghost btn-sm min-h-11 border border-[var(--theme-separator)] text-base-content"
+                  className="btn btn-outline btn-xs sm:btn-sm min-h-11 inline-flex items-center gap-1.5 font-semibold"
                 >
-                  Load full faction history in Armory
+                  <span>Load full faction history in Armory</span>
+                  <span aria-hidden="true">→</span>
                 </a>
               </div>
             </div>
+
+            {(!isLoadArmoryEnabled || armoryKeyNotice) && !armoryXanaxLoading && armoryXanaxError == null && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="text-xs font-medium text-warning"
+              >
+                Connect a Torn API key above to load Armory Xanax logs for this war.
+              </p>
+            )}
 
             {/* Plain-English Armory-Only & Overdose Disclaimer */}
             <div
@@ -737,8 +821,9 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
               </div>
             ) : armoryXanaxAudit == null ? (
               <p className="py-5 text-center text-sm theme-text-muted">
-                Click Load Armory Xanax above to compare faction armory Xanax taken during this war
-                window against member attacks.
+                {isLoadArmoryEnabled && !armoryKeyNotice
+                  ? 'Click Load Armory Xanax above to compare faction armory Xanax taken during this war window against member attacks.'
+                  : 'No faction armory Xanax history is loaded for this report yet.'}
               </p>
             ) : armoryXanaxRows.length === 0 ? (
               <p className="py-6 text-center text-sm theme-text-muted">
@@ -805,7 +890,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                       accessibilityLayer={false}
                       layout="vertical"
                       data={armoryXanaxRows}
-                      margin={{ top: 8, right: 18, left: 0, bottom: 16 }}
+                      margin={{ top: 8, right: 18, left: 8, bottom: 16 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
                       <XAxis
@@ -1025,11 +1110,11 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                       itemStyle={chartTooltipTextStyle}
                       cursor={{ fill: chartGridColor }}
                     />
-                    <Legend />
-                    <Bar dataKey="verifiedAssists" name="Verified Assists" stackId="assists" fill={chartColors.info} maxBarSize={48} />
-                    <Bar dataKey="unverifiedAssists" name="Unverified Assists" stackId="assists" fill={chartColors.warning} maxBarSize={48} />
+                    <Legend wrapperStyle={{ paddingTop: 12 }} />
+                    <Bar dataKey="verifiedAssists" name="Verified Assists" stackId="assists" fill={chartColors.info} maxBarSize={48} isAnimationActive={false} />
+                    <Bar dataKey="unverifiedAssists" name="Unverified Assists" stackId="assists" fill={chartColors.warning} maxBarSize={48} isAnimationActive={false} />
                     {assistsRows.some(r => r.outsideAssists > 0) && (
-                      <Bar dataKey="outsideAssists" name="Outside Assists" stackId="assists" fill={chartColors.secondary} maxBarSize={48} />
+                      <Bar dataKey="outsideAssists" name="Outside Assists" stackId="assists" fill={chartColors.secondary} maxBarSize={48} isAnimationActive={false} />
                     )}
                   </BarChart>
                 </ResponsiveContainer>
@@ -1039,7 +1124,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                     accessibilityLayer={false}
                     layout="vertical"
                     data={assistsRows}
-                    margin={{ top: 8, right: 18, left: 0, bottom: 16 }}
+                    margin={{ top: 8, right: 18, left: 8, bottom: 16 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
                     <XAxis
@@ -1062,11 +1147,11 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                       itemStyle={chartTooltipTextStyle}
                       cursor={{ fill: chartGridColor }}
                     />
-                    <Legend />
-                    <Bar dataKey="verifiedAssists" name="Verified Assists" stackId="assists" fill={chartColors.info} />
-                    <Bar dataKey="unverifiedAssists" name="Unverified Assists" stackId="assists" fill={chartColors.warning} />
+                    <Legend wrapperStyle={{ paddingTop: 12 }} />
+                    <Bar dataKey="verifiedAssists" name="Verified Assists" stackId="assists" fill={chartColors.info} isAnimationActive={false} />
+                    <Bar dataKey="unverifiedAssists" name="Unverified Assists" stackId="assists" fill={chartColors.warning} isAnimationActive={false} />
                     {assistsRows.some(r => r.outsideAssists > 0) && (
-                      <Bar dataKey="outsideAssists" name="Outside Assists" stackId="assists" fill={chartColors.secondary} />
+                      <Bar dataKey="outsideAssists" name="Outside Assists" stackId="assists" fill={chartColors.secondary} isAnimationActive={false} />
                     )}
                   </BarChart>
                 </ResponsiveContainer>
@@ -1172,11 +1257,11 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                       itemStyle={chartTooltipTextStyle}
                       cursor={{ fill: chartGridColor }}
                     />
-                    <Legend />
-                    <Bar dataKey="defensiveRevives" name="Defensive Revives" stackId="revives" fill={chartColors.success} maxBarSize={48} />
-                    <Bar dataKey="offensiveRevives" name="Offensive Revives" stackId="revives" fill={chartColors.info} maxBarSize={48} />
-                    <Bar dataKey="outsideRevives" name="Outside Revives" stackId="revives" fill={chartColors.warning} maxBarSize={48} />
-                    <Bar dataKey="failedRevives" name="Failed Revives" stackId="revives" fill={chartColors.error} maxBarSize={48} />
+                    <Legend wrapperStyle={{ paddingTop: 12 }} />
+                    <Bar dataKey="defensiveRevives" name="Defensive Revives" stackId="revives" fill={chartColors.success} maxBarSize={48} isAnimationActive={false} />
+                    <Bar dataKey="offensiveRevives" name="Offensive Revives" stackId="revives" fill={chartColors.info} maxBarSize={48} isAnimationActive={false} />
+                    <Bar dataKey="outsideRevives" name="Outside Revives" stackId="revives" fill={chartColors.warning} maxBarSize={48} isAnimationActive={false} />
+                    <Bar dataKey="failedRevives" name="Failed Revives" stackId="revives" fill={chartColors.error} maxBarSize={48} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -1185,7 +1270,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                     accessibilityLayer={false}
                     layout="vertical"
                     data={revivesRows}
-                    margin={{ top: 8, right: 18, left: 0, bottom: 16 }}
+                    margin={{ top: 8, right: 18, left: 8, bottom: 16 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
                     <XAxis
@@ -1208,11 +1293,11 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                       itemStyle={chartTooltipTextStyle}
                       cursor={{ fill: chartGridColor }}
                     />
-                    <Legend />
-                    <Bar dataKey="defensiveRevives" name="Defensive Revives" stackId="revives" fill={chartColors.success} />
-                    <Bar dataKey="offensiveRevives" name="Offensive Revives" stackId="revives" fill={chartColors.info} />
-                    <Bar dataKey="outsideRevives" name="Outside Revives" stackId="revives" fill={chartColors.warning} />
-                    <Bar dataKey="failedRevives" name="Failed Revives" stackId="revives" fill={chartColors.error} />
+                    <Legend wrapperStyle={{ paddingTop: 12 }} />
+                    <Bar dataKey="defensiveRevives" name="Defensive Revives" stackId="revives" fill={chartColors.success} isAnimationActive={false} />
+                    <Bar dataKey="offensiveRevives" name="Offensive Revives" stackId="revives" fill={chartColors.info} isAnimationActive={false} />
+                    <Bar dataKey="outsideRevives" name="Outside Revives" stackId="revives" fill={chartColors.warning} isAnimationActive={false} />
+                    <Bar dataKey="failedRevives" name="Failed Revives" stackId="revives" fill={chartColors.error} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -1290,7 +1375,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                   accessibilityLayer={false}
                   layout="vertical"
                   data={respectRows}
-                  margin={{ top: 8, right: 18, left: 0, bottom: 16 }}
+                  margin={{ top: 8, right: 18, left: 8, bottom: 16 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
                   <XAxis
@@ -1389,7 +1474,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                     accessibilityLayer={false}
                     layout="vertical"
                     data={tacticalRows}
-                    margin={{ top: 8, right: 18, left: 0, bottom: 16 }}
+                    margin={{ top: 8, right: 18, left: 8, bottom: 16 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
                     <XAxis
@@ -1412,14 +1497,14 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                       itemStyle={chartTooltipTextStyle}
                       cursor={{ fill: chartGridColor }}
                     />
-                    <Legend />
-                    <Bar dataKey="hospitalizations" name="Hospitalizations" stackId="tactics" fill={chartColors.primary} />
-                    <Bar dataKey="defensiveHosps" name="Friendly Hosps" stackId="tactics" fill={chartColors.success} />
-                    <Bar dataKey="retaliationHits" name="Retaliations" stackId="tactics" fill={chartColors.info} />
-                    <Bar dataKey="groupAttacks" name="Group Attacks" stackId="tactics" fill={chartColors.secondary} />
-                    <Bar dataKey="overseasAttacks" name="Overseas Hits" stackId="tactics" fill={chartColors.accent} />
-                    <Bar dataKey="mugs" name="Mugs" stackId="tactics" fill={chartColors.warning} />
-                    <Bar dataKey="stalemates" name="Stalemates" stackId="tactics" fill={chartColors.error} />
+                    <Legend wrapperStyle={{ paddingTop: 12 }} />
+                    <Bar dataKey="hospitalizations" name="Hospitalizations" stackId="tactics" fill={chartColors.primary} isAnimationActive={false} />
+                    <Bar dataKey="defensiveHosps" name="Friendly Hosps" stackId="tactics" fill={chartColors.success} isAnimationActive={false} />
+                    <Bar dataKey="retaliationHits" name="Retaliations" stackId="tactics" fill={chartColors.info} isAnimationActive={false} />
+                    <Bar dataKey="groupAttacks" name="Group Attacks" stackId="tactics" fill={chartColors.secondary} isAnimationActive={false} />
+                    <Bar dataKey="overseasAttacks" name="Overseas Hits" stackId="tactics" fill={chartColors.accent} isAnimationActive={false} />
+                    <Bar dataKey="mugs" name="Mugs" stackId="tactics" fill={chartColors.warning} isAnimationActive={false} />
+                    <Bar dataKey="stalemates" name="Stalemates" stackId="tactics" fill={chartColors.error} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -1474,7 +1559,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
             Average Fair Fight Quality by Member
           </h3>
           <p className="text-sm text-base-content/80 mb-4">
-            Shows who is fighting equal-stat opponents (up to 3.0x Fair Fight) versus farming lower-stat targets.
+            Average Fair Fight on winning war hits (1.0x to 3.0x). Shows who is fighting equal-stat opponents versus farming lower-stat targets.
           </p>
 
           {fairFightRows.length === 0 ? (
@@ -1538,7 +1623,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                       accessibilityLayer={false}
                       layout="vertical"
                       data={fairFightRows}
-                      margin={{ top: 8, right: 24, left: 0, bottom: 16 }}
+                      margin={{ top: 8, right: 24, left: 8, bottom: 16 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
                       <XAxis
@@ -1564,7 +1649,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                         cursor={{ fill: chartGridColor }}
                       />
                       <ReferenceLine x={3} stroke={chartColors.success} strokeDasharray="4 4" />
-                      <Bar dataKey="avgFairFight" name="Avg Fair Fight" fill={chartColors.info} />
+                      <Bar dataKey="avgFairFight" name="Avg Fair Fight" fill={chartColors.info} isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 )}
@@ -1577,14 +1662,14 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                 <div className="overflow-x-auto mt-3" tabIndex={0} role="region" aria-label="Fair Fight averages">
                   <table className="table table-sm">
                     <caption className="text-left text-sm text-base-content/80 pb-2">
-                      Average Fair Fight multiplier per active attacker, highest first.
+                      Average Fair Fight multiplier on winning war hits per active attacker, highest first.
                     </caption>
                     <thead>
                       <tr>
                         <th scope="col">Member</th>
                         <th scope="col" className="text-right">Avg Fair Fight</th>
                         <th scope="col" className="text-right">War Wins</th>
-                        <th scope="col" className="text-right">Valid Hits</th>
+                        <th scope="col" className="text-right">War Attempts</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1593,7 +1678,7 @@ export const WarChartsSuite: React.FC<WarChartsSuiteProps> = ({
                           <th scope="row">{row.member}</th>
                           <td className="text-right ledger-num font-semibold">{row.avgFairFight.toFixed(2)}x</td>
                           <td className="text-right ledger-num">{formatInt(row.warWins)}</td>
-                          <td className="text-right ledger-num">{formatInt(row.totalValid)}</td>
+                          <td className="text-right ledger-num">{formatInt(row.warAttempts)}</td>
                         </tr>
                       ))}
                     </tbody>

@@ -17,6 +17,10 @@ export interface AccoladeDefinition {
   evaluateRevive?: (m: MemberReviveMetrics) => number;
   isMin?: boolean;
   threshold?: number;
+  /** Minimum winning war hits required to qualify (e.g., avoids 1-hit Fair Fight flukes). */
+  minWarWins?: number;
+  /** Optional fallback minimum war wins if no member meets `minWarWins`. */
+  minWarWinsFallback?: number;
   prestige: number;
   metric: string;
 }
@@ -94,12 +98,12 @@ export const ACCOLADES: AccoladeDefinition[] = [
     evaluateRevive: m => m.failed, threshold: 1
   },
   {
-    id: 'the_defibrillator', titles: ['The Defibrillator', 'Miracle Worker', 'Actual Doctor'], category: 'Victory', prestige: 95, metric: 'Most Successful Revives',
+    id: 'the_defibrillator', titles: ['The Defibrillator', 'Miracle Worker', 'Actual Doctor'], category: 'Victory', prestige: 95, metric: 'Most Successful War Revives',
     descriptions: [
       'The only person on the entire battlefield who actually knows basic triage.',
       'You single-handedly kept the faction alive and off life support.'
     ],
-    evaluateRevive: m => m.successful, threshold: 1
+    evaluateRevive: m => m.defensive + m.offensive, threshold: 1
   },
 
   // The Opportunists & Tacticians
@@ -109,7 +113,7 @@ export const ACCOLADES: AccoladeDefinition[] = [
       'You strictly hunted down the weak, the un-trained, and the blissfully AFK.',
       'You clearly prefer zero resistance. Thank you for bravely neutralizing enemies who forgot to train their stats.'
     ],
-    evaluateAttack: m => m.avgFairFight, threshold: 1
+    evaluateAttack: m => m.avgFairFight, threshold: 1, minWarWins: 3, minWarWinsFallback: 2
   },
   {
     id: 'ankle_biter', titles: ['Ankle Biter', 'David vs. Goliath', 'Suicidally Brave'], category: 'Victory', prestige: 85, metric: 'Highest Average Fair Fight',
@@ -117,7 +121,7 @@ export const ACCOLADES: AccoladeDefinition[] = [
       'You consistently swung way above your weight class and somehow lived to tell the tale.',
       'You tackled stat giants all war long. We have no idea how your character is still in one piece, but it worked.'
     ],
-    evaluateAttack: m => m.avgFairFight, threshold: 1
+    evaluateAttack: m => m.avgFairFight, threshold: 1, minWarWins: 3, minWarWinsFallback: 2
   },
   {
     id: 'petty_avenger', titles: ['Petty Avenger', 'Grudge Holder', 'The Boomerang'], category: 'Victory', prestige: 80, metric: 'Most Retaliation Hits',
@@ -208,12 +212,12 @@ export const ACCOLADES: AccoladeDefinition[] = [
 
   // The Medical Ward (Under Siege)
   {
-    id: 'sisyphus', titles: ['Sisyphus', 'The Exhausted EMT', 'Duct Tape Medic'], category: 'Defeat', prestige: 95, metric: 'Most Successful Revives',
+    id: 'sisyphus', titles: ['Sisyphus', 'The Exhausted EMT', 'Duct Tape Medic'], category: 'Defeat', prestige: 95, metric: 'Most Successful War Revives',
     descriptions: [
       'You kept gluing teammates back together just to watch them get knocked right back down. We see that hustle.',
       'You worked overtime with the defibrillator against impossible odds. Go take a long break—you did everything humanly possible.'
     ],
-    evaluateRevive: m => m.successful, threshold: 1
+    evaluateRevive: m => m.defensive + m.offensive, threshold: 1
   },
   {
     id: 'the_mercy_killer', titles: ['The Mercy Killer', 'Scorched Earth', '"Look at the Flowers"'], category: 'Defeat', prestige: 85, metric: 'Most Defensive Hospitalizations',
@@ -239,7 +243,7 @@ export const ACCOLADES: AccoladeDefinition[] = [
       'You picked fights with their biggest roster giants and won, single-handedly defending our faction\'s pride.',
       'You took down players who statistically should have wiped the floor with you. If only we could have cloned you across the rest of the war.'
     ],
-    evaluateAttack: m => m.avgFairFight, threshold: 1
+    evaluateAttack: m => m.avgFairFight, threshold: 1, minWarWins: 3, minWarWinsFallback: 2
   },
   {
     id: 'the_morale_booster', titles: ['The Morale Booster', 'Small Victories', 'At Least We Beat That Guy'], category: 'Defeat', prestige: 70, metric: 'Lowest Average Fair Fight', isMin: true,
@@ -247,7 +251,7 @@ export const ACCOLADES: AccoladeDefinition[] = [
       'Even while the team was going down, you made sure their weakest members still suffered.',
       'You relentlessly beat up their easiest targets just so our score screen had a little bit of green. We appreciate the ego boost.'
     ],
-    evaluateAttack: m => m.avgFairFight, threshold: 1
+    evaluateAttack: m => m.avgFairFight, threshold: 1, minWarWins: 3, minWarWinsFallback: 2
   },
   {
     id: 'the_silver_lining', titles: ['The Silver Lining', 'War Profiteer', 'Priorities'], category: 'Defeat', prestige: 85, metric: 'Most Successful Mugs',
@@ -305,23 +309,39 @@ export function assignAccolades(report: WarMetricsResult, isVictory: boolean = t
     (!isVictory && a.category === 'Defeat')
   );
 
+  const attackMap = new Map(attacks.map(a => [a.attackerId, a]));
+  const memberWarWins = (m: MemberAttackMetrics): number =>
+    typeof m.warWins === 'number' && Number.isFinite(m.warWins) ? m.warWins : m.inside;
+
   for (const accolade of applicableAccolades) {
     let candidates: Array<{ id: number; score: number }> = [];
 
     if (accolade.evaluateAttack) {
-      for (const m of attacks) {
-        const val = accolade.evaluateAttack(m);
-        if (accolade.isMin) {
-          // For Min, val must be > 0 (or threshold) to count. So smaller is better.
-          if (val >= (accolade.threshold ?? 0)) {
-            candidates.push({ id: m.attackerId, score: val });
-          }
-        } else {
-          // For Max, val must be >= threshold
-          if (val >= (accolade.threshold ?? 1)) {
-            candidates.push({ id: m.attackerId, score: val });
+      const collectAttackCandidates = (requiredWarWins: number): Array<{ id: number; score: number }> => {
+        const list: Array<{ id: number; score: number }> = [];
+        for (const m of attacks) {
+          if (requiredWarWins > 0 && memberWarWins(m) < requiredWarWins) continue;
+          const val = accolade.evaluateAttack!(m);
+          if (accolade.isMin) {
+            // For Min, val must be >= threshold (and > 0) to count. Smaller is better.
+            if (val > 0 && val >= (accolade.threshold ?? 0)) {
+              list.push({ id: m.attackerId, score: val });
+            }
+          } else if (val >= (accolade.threshold ?? 1)) {
+            list.push({ id: m.attackerId, score: val });
           }
         }
+        return list;
+      };
+
+      const primaryMinWins = accolade.minWarWins ?? 0;
+      candidates = collectAttackCandidates(primaryMinWins);
+      if (
+        candidates.length === 0 &&
+        accolade.minWarWinsFallback != null &&
+        accolade.minWarWinsFallback < primaryMinWins
+      ) {
+        candidates = collectAttackCandidates(accolade.minWarWinsFallback);
       }
     } else if (accolade.evaluateRevive) {
       for (const m of revives) {
@@ -332,23 +352,28 @@ export function assignAccolades(report: WarMetricsResult, isVictory: boolean = t
       }
     }
 
-    // Sort candidates
-    candidates.sort((a, b) => {
-      if (accolade.isMin) return a.score - b.score; // smaller is first
-      return b.score - a.score; // larger is first
-    });
-
-    // Handle Ties: If multiple people have the exact same best score, we'll keep them as runners up,
-    // but we can optionally add a secondary sort by validScore.
-    // Let's just use validScore from attacks map.
-    const attackMap = new Map(attacks.map(a => [a.attackerId, a]));
+    // Deterministic candidate ranking:
+    // 1. Primary accolade metric (ascending for isMin, descending otherwise)
+    // 2. Higher war-win sample size (for Fair Fight awards)
+    // 3. Higher validScore
+    // 4. Alphabetical member name, then memberId
     candidates.sort((a, b) => {
       if (a.score !== b.score) {
         return accolade.isMin ? a.score - b.score : b.score - a.score;
       }
+      if (accolade.minWarWins != null) {
+        const wA = attackMap.get(a.id) ? memberWarWins(attackMap.get(a.id)!) : 0;
+        const wB = attackMap.get(b.id) ? memberWarWins(attackMap.get(b.id)!) : 0;
+        if (wA !== wB) return wB - wA;
+      }
       const vA = attackMap.get(a.id)?.validScore ?? 0;
       const vB = attackMap.get(b.id)?.validScore ?? 0;
-      return vB - vA;
+      if (vA !== vB) return vB - vA;
+      const nameA = members.get(a.id) ?? '';
+      const nameB = members.get(b.id) ?? '';
+      const nameCmp = nameA.localeCompare(nameB);
+      if (nameCmp !== 0) return nameCmp;
+      return a.id - b.id;
     });
 
     accoladeCandidates.set(accolade.id, candidates);

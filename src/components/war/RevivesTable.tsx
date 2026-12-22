@@ -11,8 +11,9 @@ const COLUMNS = [
   { key: 'member', label: 'Member', align: 'left' },
   { key: 'total', label: 'Total', align: 'right' },
   { key: 'successful', label: 'Successful', align: 'right' },
-  { key: 'offensive', label: 'Other factions', align: 'right' },
-  { key: 'defensive', label: 'Our faction', align: 'right' },
+  { key: 'defensive', label: 'Our Faction (Def)', align: 'right' },
+  { key: 'offensive', label: 'War Opponent (Off)', align: 'right' },
+  { key: 'outside', label: 'Outside', align: 'right' },
   { key: 'failed', label: 'Failed', align: 'right' },
   { key: 'avgChancePct', label: 'Average chance %', align: 'right' },
 ] as const;
@@ -84,7 +85,7 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
       </p>
       <details className="mb-3 border border-[var(--theme-separator)] bg-base-100">
         <summary className={`cursor-pointer min-h-11 p-3 text-sm ${tableControlFocus}`}>About these counts</summary>
-        <p className="p-3 pt-0 text-sm">Total counts all tries. Our faction and Other factions count successful revives. Average chance is the reported chance of success across all tries.</p>
+        <p className="p-3 pt-0 text-sm">Total counts all tries. Our Faction (Def), War Opponent (Off), and Outside count successful revives and add up to Successful. Average chance is the reported chance of success across all tries.</p>
       </details>
 
       {hasHorizontalOverflow && (
@@ -145,15 +146,16 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
                 </th>
                 <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.total}</td>
                 <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.successful}</td>
-                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums text-warning">{m.offensive}</td>
-                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums text-info">{m.defensive}</td>
+                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums text-success">{m.defensive}</td>
+                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums text-info">{m.offensive}</td>
+                <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums text-warning">{m.outside ?? 0}</td>
                 <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums text-error">{m.failed}</td>
                 <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">{m.avgChancePct.toFixed(1)}%</td>
               </tr>
             ))}
             {members.length === 0 && (
               <tr>
-                <td colSpan={7} className="text-center py-4 text-base-content/60 italic">
+                <td colSpan={8} className="text-center py-4 text-base-content/60 italic">
                   No revive data available.
                 </td>
               </tr>
@@ -180,18 +182,22 @@ export const RevivesTable: React.FC<RevivesTableProps> = ({ members, onExportCsv
                 <span className="font-medium">{m.successful}</span>
               </div>
               <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
-                <span className="text-base-content/70">Other factions:</span>
-                <span className="font-medium text-warning">{m.offensive}</span>
+                <span className="text-base-content/70">Our Faction (Def):</span>
+                <span className="font-medium text-success">{m.defensive}</span>
               </div>
               <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
-                <span className="text-base-content/70">Our faction:</span>
-                <span className="font-medium text-info">{m.defensive}</span>
+                <span className="text-base-content/70">War Opponent (Off):</span>
+                <span className="font-medium text-info">{m.offensive}</span>
+              </div>
+              <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
+                <span className="text-base-content/70">Outside:</span>
+                <span className="font-medium text-warning">{m.outside ?? 0}</span>
               </div>
               <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
                 <span className="text-base-content/70">Failed:</span>
                 <span className="font-medium text-error">{m.failed}</span>
               </div>
-              <div className="flex justify-between items-center py-0.5 border-b border-base-content/5 col-span-2">
+              <div className="flex justify-between items-center py-0.5 border-b border-base-content/5">
                 <span className="text-base-content/70">Average chance %:</span>
                 <span className="font-medium">{m.avgChancePct.toFixed(1)}%</span>
               </div>

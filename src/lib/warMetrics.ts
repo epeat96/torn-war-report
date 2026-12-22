@@ -897,7 +897,15 @@ export function buildWarMetrics(
     }
 
     // Accolade & Result Aggregations
-    if (a.mod_fair_fight && a.mod_fair_fight !== 1.0 && a.result !== 'Lost' && a.result !== 'Stalemate') {
+    // Average Fair Fight is computed strictly from winning war hits so outside mugs,
+    // war losses, escapes, stalemates, and assists never distort war Fair Fight quality.
+    if (
+      a.category === 'inside' &&
+      a.warBucket === 'warWin' &&
+      typeof a.mod_fair_fight === 'number' &&
+      Number.isFinite(a.mod_fair_fight) &&
+      a.mod_fair_fight > 0
+    ) {
       entry.ffSum += a.mod_fair_fight;
       entry.ffCount++;
     }

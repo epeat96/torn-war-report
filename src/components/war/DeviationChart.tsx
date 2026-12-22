@@ -3,6 +3,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, Cart
 import type { MemberAttackMetrics, ReportMeta } from './types';
 import type { ScoringConfig } from '../../lib/warConfig';
 import { scoreDeviation } from '../../lib/chart-score-contributions';
+import { computeMemberAxisWidth } from '../../lib/war-chart-data';
 import { chartColors, chartGridColor, chartTooltipStyle, chartTooltipTextStyle } from '../../lib/chart-theme';
 
 interface DeviationChartProps {
@@ -39,7 +40,8 @@ export const DeviationChart: React.FC<DeviationChartProps> = ({ members, meta, s
     );
   }
 
-  const height = Math.max(350, data.length * 36 + 100);
+  const yWidth = computeMemberAxisWidth(data.map(m => m.member));
+  const height = Math.max(360, data.length * 36 + 116);
   return (
     <div className="news-clipping p-4 sm:p-5">
       <h3 className="text-lg font-bold text-base-content mb-1">Scores Above or Below Average</h3>
@@ -49,18 +51,18 @@ export const DeviationChart: React.FC<DeviationChartProps> = ({ members, meta, s
       {hasAdjustment && <p className="text-sm text-warning mb-3">Some saved scores use older scoring rules.</p>}
       <div aria-hidden="true">
         <ResponsiveContainer width="100%" height={height}>
-          <BarChart accessibilityLayer={false} layout="vertical" data={data} margin={{ top: 10, right: 15, left: 0, bottom: 15 }}>
+          <BarChart accessibilityLayer={false} layout="vertical" data={data} margin={{ top: 10, right: 15, left: 8, bottom: 24 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} horizontal={false} />
-            <XAxis tick={{ fontSize: 12 }} type="number" stroke={chartColors.text} height={45} label={{ value: 'Points above or below average', position: 'insideBottom', offset: -5, fill: chartColors.text, fontSize: 12 }} />
-            <YAxis dataKey="member" type="category" width={90} stroke={chartColors.text} tick={{ fontSize: 12 }} />
+            <XAxis tick={{ fontSize: 12 }} type="number" stroke={chartColors.text} height={44} label={{ value: 'Points above or below average', position: 'insideBottom', offset: 0, fill: chartColors.text, fontSize: 12 }} />
+            <YAxis dataKey="member" type="category" width={yWidth} stroke={chartColors.text} tick={{ fontSize: 12 }} />
             <Tooltip formatter={value => typeof value === 'number' ? `${value.toFixed(1)} pts` : value}
               contentStyle={chartTooltipStyle} labelStyle={chartTooltipTextStyle} itemStyle={chartTooltipTextStyle}
               cursor={{ fill: chartGridColor }} />
-            <Legend />
+            <Legend wrapperStyle={{ paddingTop: 14 }} />
             <ReferenceLine x={0} stroke={chartColors.text} />
-            {components.map(c => <Bar key={c.key} dataKey={`segments.${c.key}`} name={c.label} stackId="dev" fill={c.color} />)}
-            {hasAdjustment && <Bar dataKey="segments.reportedScoreAdjustment" name="Older score adjustment" stackId="dev" fill={chartColors.error} />}
-            {hasMeanReference && <Bar dataKey="segments.meanReference" name="Average for zero scores" stackId="dev" fill="var(--color-accent)" />}
+            {components.map(c => <Bar key={c.key} dataKey={`segments.${c.key}`} name={c.label} stackId="dev" fill={c.color} isAnimationActive={false} />)}
+            {hasAdjustment && <Bar dataKey="segments.reportedScoreAdjustment" name="Older score adjustment" stackId="dev" fill={chartColors.error} isAnimationActive={false} />}
+            {hasMeanReference && <Bar dataKey="segments.meanReference" name="Average for zero scores" stackId="dev" fill="var(--color-accent)" isAnimationActive={false} />}
           </BarChart>
         </ResponsiveContainer>
       </div>

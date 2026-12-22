@@ -226,7 +226,7 @@ test('WarChartsSuite renders muted disabled Armory Xanax card with 1-click enabl
     />,
   );
 
-  assert.match(html, /href="#test-charts-armory-xanax"/);
+  assert.match(html, /data-jump-target="test-charts-armory-xanax"/);
   assert.match(html, /Armory Xanax/);
   assert.match(html, /id="test-charts-armory-xanax"/);
   assert.match(html, /turned off/i);
@@ -278,8 +278,8 @@ test('WarChartsSuite renders enabled Armory Xanax section with lookback presets,
   const lossesIdx = html.indexOf('Enemy Hits Taken &amp; War Losses');
   assert.ok(outsideIdx > -1 && armoryIdx > outsideIdx && lossesIdx > armoryIdx);
 
-  // Jump-to link
-  assert.match(html, /href="#war-armory-xanax"[^>]*>Armory Xanax</);
+  // Jump-to button (preserves #charts URL hash)
+  assert.match(html, /data-jump-target="war-armory-xanax"[^>]*>Armory Xanax<\/button>/);
 
   // Lookback preset buttons & custom input
   for (const preset of ['0h', '24h', '48h', '72h', '96h']) {

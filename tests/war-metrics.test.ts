@@ -12,7 +12,8 @@ import {
   computeValidScore,
   type RawAttack,
 } from '../src/lib/warMetrics';
-import { ACCOLADES, assignAccolades } from '../src/lib/accolades';
+import { ACCOLADES, accoladeGlyph, assignAccolades } from '../src/lib/accolades';
+import { accoladeIconMarkup } from '../src/components/ui/icon-registry';
 import {
   buildOutsideHitFilter,
   type WarTimeWindow,
@@ -744,4 +745,116 @@ test('buildWarMetrics splits defensive, offensive (opposing war faction), and ou
   assert.equal(report.meta.totalDefensiveRevives, 1);
   assert.equal(report.meta.totalOffensiveRevives, 1);
   assert.equal(report.meta.totalOutsideRevives, 1);
+});
+
+test('avgFairFight averages strictly winning war hits and excludes outside hits, war losses, and assists', () => {
+  const rows: RawAttack[] = [
+    // Member 1: 2 winning war hits (2.40x and 1.00x) -> avg = 1.70x
+    attack(1, 1, 2, 'Hospitalized', 1, { defender_faction_id: 43, mod_fair_fight: 2.4 }),
+    attack(2, 2, 2, 'Attacked', 1, { defender_faction_id: 43, mod_fair_fight: 1.0 }),
+    // Non-winning war attempts and outside hits must NOT affect avgFairFight
+    attack(3, 0, 1, 'Lost', 1, { defender_faction_id: 43, is_ranked_war: false, mod_fair_fight: 3.0 }),
+    attack(4, 0, 1, 'Escape', 1, { defender_faction_id: 43, is_ranked_war: false, mod_fair_fight: 3.0 }),
+    attack(5, 0, 1, 'Assist', 1, { defender_faction_id: 43, is_ranked_war: false, mod_fair_fight: 3.0 }),
+    attack(6, 3, 1, 'Mugged', 1, { defender_faction_id: 999, is_ranked_war: false, mod_fair_fight: 3.0 }),
+    // Member 2: only outside mug (3.00x) and war loss -> avgFairFight must be 0
+    attack(7, 4, 1, 'Mugged', 2, { defender_faction_id: 999, is_ranked_war: false, mod_fair_fight: 3.0 }),
+    attack(8, 0, 1, 'Lost', 2, { defender_faction_id: 43, is_ranked_war: false, mod_fair_fight: 2.5 }),
+  ];
+
+  const report = buildWarMetrics(rows, [], 42, new Map([[1, 'Member'], [2, 'Member']]));
+  const m1 = report.attacks.members.find(m => m.attackerId === 1)!;
+  const m2 = report.attacks.members.find(m => m.attackerId === 2)!;
+
+  assert.equal(Number(m1.avgFairFight.toFixed(2)), 1.7);
+  assert.equal(m2.avgFairFight, 0);
+});
+
+test('EMT/Doctor revive accolades count only war revives (defensive + offensive) and ignore outside-only revives', () => {
+  const rows: RawAttack[] = [
+    attack(1, 1, 2, 'Hospitalized', 1, { defender_faction_id: 43 }),
+  ];
+  const outsideOnlyRevive = [
+    flattenReviveToDrizzle({
+      id: 801,
+      timestamp: 200,
+      reviver: { id: 2, name: 'OutsideMedic', faction_id: 42 },
+      target: { id: 555, faction_id: 888 }, // 3rd-party outside faction
+      success_chance: 0.9,
+      result: 'success',
+    }),
+  ];
+
+  const report = buildWarMetrics(
+    rows,
+    outsideOnlyRevive,
+    42,
+    new Map([[1, 'Member'], [2, 'Member']]),
+    new Map([[1, 'Fighter'], [2, 'OutsideMedic']]),
+  );
+
+  assert.equal(report.meta.totalDefensiveRevives, 0);
+  assert.equal(report.meta.totalOffensiveRevives, 0);
+  assert.equal(report.meta.totalOutsideRevives, 1);
+
+  for (const isVictory of [true, false]) {
+    const awards = assignAccolades(report, isVictory);
+    const awardedIds = awards.flatMap(m => [...m.assigned, ...m.applicable]).map(a => a.id);
+    assert.equal(awardedIds.includes('the_defibrillator'), false);
+    assert.equal(awardedIds.includes('sisyphus'), false);
+  }
+});
+
+test('Highest Average Fair Fight requires minimum war wins (>= 3, fallback >= 2) and rejects 1-hit flukes', () => {
+  // Member 1: 1-hit 3.00x fluke; Member 2: 3 war wins at 2.40x
+  const rows: RawAttack[] = [
+    attack(1, 1, 2, 'Hospitalized', 1, { defender_faction_id: 43, mod_fair_fight: 3.0 }),
+    attack(2, 2, 2, 'Hospitalized', 2, { defender_faction_id: 43, mod_fair_fight: 2.4 }),
+    attack(3, 3, 2, 'Hospitalized', 2, { defender_faction_id: 43, mod_fair_fight: 2.4 }),
+    attack(4, 4, 2, 'Hospitalized', 2, { defender_faction_id: 43, mod_fair_fight: 2.4 }),
+  ];
+  const roles = new Map([[1, 'Member'], [2, 'Member']]);
+  const names = new Map([[1, 'OneHitFluke'], [2, 'SteadyFighter']]);
+  const report = buildWarMetrics(rows, [], 42, roles, names);
+
+  for (const [isVictory, awardId] of [[true, 'ankle_biter'], [false, 'the_giant_slayer']] as const) {
+    const awards = assignAccolades(report, isVictory);
+    const winner = awards.find(m => [...m.assigned, ...m.applicable].some(a => a.id === awardId));
+    assert.ok(winner, `Expected ${awardId} to be awarded`);
+    assert.equal(winner.memberId, 2, '3-win fighter must beat 1-hit 3.0x fluke');
+  }
+
+  // Fallback to >= 2 war wins when nobody has 3, still excluding 1-hit fluke
+  const twoWinRows: RawAttack[] = [
+    attack(1, 1, 2, 'Hospitalized', 1, { defender_faction_id: 43, mod_fair_fight: 3.0 }),
+    attack(2, 2, 2, 'Hospitalized', 2, { defender_faction_id: 43, mod_fair_fight: 2.2 }),
+    attack(3, 3, 2, 'Hospitalized', 2, { defender_faction_id: 43, mod_fair_fight: 2.2 }),
+  ];
+  const twoWinReport = buildWarMetrics(twoWinRows, [], 42, roles, names);
+  const twoWinAwards = assignAccolades(twoWinReport, false);
+  const twoWinWinner = twoWinAwards.find(m => [...m.assigned, ...m.applicable].some(a => a.id === 'the_giant_slayer'));
+  assert.equal(twoWinWinner?.memberId, 2);
+
+  // Nobody has >= 2 war wins -> do not award Giant Slayer / Ankle Biter to a 1-hit fluke
+  const oneWinOnlyRows: RawAttack[] = [
+    attack(1, 1, 2, 'Hospitalized', 1, { defender_faction_id: 43, mod_fair_fight: 3.0 }),
+    attack(2, 2, 2, 'Hospitalized', 2, { defender_faction_id: 43, mod_fair_fight: 2.5 }),
+  ];
+  const oneWinReport = buildWarMetrics(oneWinOnlyRows, [], 42, roles, names);
+  for (const [isVictory, awardId] of [[true, 'ankle_biter'], [false, 'the_giant_slayer']] as const) {
+    const awards = assignAccolades(oneWinReport, isVictory);
+    const awardedIds = awards.flatMap(m => [...m.assigned, ...m.applicable]).map(a => a.id);
+    assert.equal(awardedIds.includes(awardId), false, `${awardId} must not be awarded off 1 hit`);
+  }
+});
+
+test('accolade icons match award themes and every accolade resolves to bundled Phosphor SVG markup', () => {
+  assert.equal(accoladeGlyph('violinist_on_titanic'), 'trophy');
+  assert.equal(accoladeGlyph('sisyphus'), 'first-aid-kit');
+  assert.equal(accoladeGlyph('the_escapist'), 'airplane-tilt');
+
+  for (const acc of ACCOLADES) {
+    const markup = accoladeIconMarkup(acc.id, 'bold');
+    assert.ok(markup.body.includes('<path'), `Expected bundled SVG markup for accolade ${acc.id}`);
+  }
 });

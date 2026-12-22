@@ -13,6 +13,7 @@ import {
   buildRevivesRows,
   buildTacticalRows,
   buildWarCombatRows,
+  computeMemberAxisWidth,
 } from "../../src/lib/war-chart-data";
 import type { MemberAttackMetrics, MemberReviveMetrics, ReportMeta } from "../../src/components/war/types";
 
@@ -237,4 +238,65 @@ test("WarChartsSuite renders all leader-ranked chart sections in priority order 
   assert.match(html, /Jump to:/);
   assert.match(html, /86\.7%/);
   assert.match(html, /2\.85x/);
+});
+
+test("WarChartsSuite includes outsideAssists in Outside Activity total, uses button jump links, labels Fair Fight War Attempts, and widens Y-axis for long usernames", () => {
+  const membersWithOutsideAssist: MemberAttackMetrics[] = [
+    {
+      ...sampleMembers[0],
+      member: "LiL_Plump_Angus",
+      outsideAssists: 1,
+      invalidOutside: 5,
+    },
+    {
+      ...sampleMembers[1],
+      warWins: 0,
+      inside: 1,
+      warLosses: 1,
+      avgFairFight: 2.9, // zero war wins -> must not appear in Fair Fight rows
+    },
+  ];
+
+  const summary = buildFactionActivitySummary(membersWithOutsideAssist, sampleRevives, fixtureMeta);
+  const byKey = new Map(summary.map(item => [item.key, item.count]));
+  assert.equal(byKey.get("outsideAssists"), 1);
+
+  const ffRows = buildFairFightRows(membersWithOutsideAssist);
+  assert.equal(ffRows.length, 1);
+  assert.equal(ffRows[0].member, "LiL_Plump_Angus");
+  assert.equal(ffRows[0].warWins, 24);
+  assert.equal(ffRows[0].warAttempts, 30);
+
+  // Long 15-char Torn username gets generous unclipped Y-axis width
+  assert.ok(computeMemberAxisWidth(["LiL_Plump_Angus"]) >= 144);
+  assert.ok(computeMemberAxisWidth(["Short"]) >= 112);
+
+  const html = renderToStaticMarkup(
+    <WarChartsSuite
+      members={membersWithOutsideAssist}
+      meta={fixtureMeta}
+      revives={sampleRevives}
+      sectionPrefix="smoke"
+      armoryTrackingEnabled={true}
+      canLoadArmoryXanax={false}
+      onLoadWarArmoryXanax={() => {}}
+    />,
+  );
+
+  // Outside total = 10 chain + 2 other + 4 losses + 1 assist = 17 (matches Attacks/Overview)
+  assert.match(html, /10 chain · 2 other · 4 losses · 1 assist/);
+  assert.match(html, /Outside Activity<\/dt><dd[^>]*>17<\/dd>/);
+
+  // Jump links are <button type="button"> (never <a href="#..."> that overwrites #charts)
+  assert.match(html, /<button[^>]*type="button"[^>]*data-jump-target="smoke-score"[^>]*>Score vs Avg<\/button>/);
+  assert.doesNotMatch(html, /href="#smoke-score"/);
+
+  // Fair Fight table shows War Wins and War Attempts, never misleading "Valid Hits"
+  assert.match(html, />War Attempts<\/th>/);
+  assert.doesNotMatch(html, />Valid Hits<\/th>/);
+
+  // Armory Xanax without a live key disables Load button, shows clear plain-English guidance, and styles Armory link as btn-outline
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Load Armory Xanax<\/button>/);
+  assert.match(html, /Connect a Torn API key above to load Armory Xanax logs for this war\./);
+  assert.match(html, /<a[^>]*href="\/armory"[^>]*class="[^"]*btn-outline[^"]*"[^>]*>[\s\S]*Load full faction history in Armory/);
 });
