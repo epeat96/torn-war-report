@@ -72,7 +72,10 @@ function rubricToneClass(category: ChangelogCategory): string {
         <span class="ledger-num">
           Edition v{latestRelease.version} · {formatReleaseDate(latestRelease.date)}
         </span>
-        <span>{latestRelease.entries.length} Dispatches Filed</span>
+        <span>
+          {latestRelease.entries.length}{' '}
+          {latestRelease.entries.length === 1 ? 'Dispatch' : 'Dispatches'} Filed
+        </span>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">

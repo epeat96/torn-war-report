@@ -33,13 +33,20 @@ const navItems = [
   { href: `${base}/donate`, route: '/donate', label: 'Support / Donate' },
 ] as const;
 
+const secondaryRouteLabels = [
+  { route: '/thank-you', label: 'Honor Roll' },
+  { route: '/where-all-started', label: 'Archive Reel' },
+] as const;
+
 const isActiveRoute = (route: string): boolean => {
   if (route === '/') return currentPath === '/';
   return currentPath === route || currentPath.startsWith(`${route}/`);
 };
 
 const activeNavLabel =
-  navItems.find((item) => isActiveRoute(item.route))?.label ?? 'Sections';
+  navItems.find((item) => isActiveRoute(item.route))?.label ??
+  secondaryRouteLabels.find((item) => isActiveRoute(item.route))?.label ??
+  (title.trim() || 'Sections');
 ---
 
 <!doctype html>
@@ -236,7 +243,7 @@ const activeNavLabel =
 
         <div class="masthead-dateline">
           <p class="masthead-subtitle">
-            Torn City Ranked War Report · Direct Browser Connection
+            Torn City Ranked War Report<span class="masthead-subtitle-extra"> · Direct Browser Connection</span>
           </p>
           <span class="dispatch-stamp" aria-label="Runs only in your browser with no server">
             Special Edition
