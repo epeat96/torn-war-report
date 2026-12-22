@@ -73,7 +73,7 @@ const sampleMembers: PayoutMemberMetrics[] = [
   },
 ];
 
-test('PayoutAllocationBar renders Performance, Bonuses, Penalties, capped penalty indicator, and sticky actions', () => {
+test('PayoutAllocationBar renders Performance, Bonuses, Penalties, capped penalty indicator, and non-sticky default layout', () => {
   const config = createDefaultPayoutConfig({
     grossBudget: 20_000_000,
     expenses: 2_000_000,
@@ -104,7 +104,6 @@ test('PayoutAllocationBar renders Performance, Bonuses, Penalties, capped penalt
       payableCount: 2,
       onExportExcel: () => {},
       onShareResults: () => {},
-      onResetDefaults: () => {},
     }),
   );
 
@@ -112,11 +111,24 @@ test('PayoutAllocationBar renders Performance, Bonuses, Penalties, capped penalt
   assert.ok(html.includes('Paid: 1 / 2'));
   assert.ok(html.includes('Export Excel'));
   assert.ok(html.includes('Share Results'));
-  assert.ok(html.includes('Reset to defaults'));
+  assert.equal(html.includes('Reset to defaults'), false);
+  assert.equal(html.includes('sticky top-0 z-20'), false);
   assert.ok(html.includes('Performance:'));
   assert.ok(html.includes('Bonuses:'));
   assert.ok(html.includes('Penalties:'));
   assert.ok(html.includes('capped -$1,000,000'));
+
+  // Backwards-compatible opt-in sticky prop & optional reset button
+  const stickyHtml = renderToStaticMarkup(
+    createElement(PayoutAllocationBar, {
+      allocationBar: result.allocationBar,
+      budget: result.budget,
+      sticky: true,
+      onResetDefaults: () => {},
+    }),
+  );
+  assert.ok(stickyHtml.includes('sticky top-0 z-20'));
+  assert.ok(stickyHtml.includes('Reset to defaults'));
 });
 
 test('PayoutAllocationBar keeps 10-figure legend amounts and labels non-breaking and untruncated', () => {
@@ -194,6 +206,8 @@ test('PayoutRulesEditor renders decimal rule summary without floating-point nois
   assert.ok(html.includes('Draft auto-saved at 12:05:00 UTC'));
   assert.ok(html.includes('+$1,500,000 bonus when Respect per Hit is at least 1.2'));
   assert.equal(html.includes('1.2000000000000002'), false);
+  // Fixed-dollar rule amount input formats with commas
+  assert.ok(html.includes('value="1,500,000"'));
 });
 
 test('WarAchievementsGrid renders all 8 achievement cards, clean empty states, and Slackers card with Hide Slackers toggle', () => {
@@ -271,8 +285,17 @@ test('PayoutShareModal renders vault-payment reminder when unpaid members exist 
   assert.ok(html.includes('Share Read-Only Payout Results'));
   assert.ok(html.includes('Your Torn API key is never included'));
   assert.ok(html.includes('Vault Payment Reminder: 2 of 3 payable members still unpaid ($6,500,000 remaining)'));
-  assert.ok(html.includes('Download JSON'));
+  // Unpaid reminder unchecked: shows plain-English prompt instead of stuck loading spinner text
+  assert.equal(html.includes('Creating your share link…'), false);
+  assert.ok(html.includes('Check the box above'));
+  // Single crisp copy button (no duplicate Share/Copy + Copy Link pair)
+  assert.ok(html.includes('Copy Share Link'));
+  assert.equal(html.includes('Share / Copy Link'), false);
+  // Plain-English backup download & bordered Preview button
+  assert.ok(html.includes('Download Backup File'));
+  assert.equal(html.includes('Download JSON'), false);
   assert.ok(html.includes('Preview Read-Only View'));
+  assert.match(html, /class="btn btn-outline btn-sm min-h-11[^"]*"[^>]*>Preview Read-Only View/);
 });
 
 test('SharedSnapshotView renders collapsible breakdown, allocation visual, Hide Slackers filter, and sortSharedMembers sorts deterministically', () => {

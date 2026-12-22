@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { AllocationBarBreakdown, BudgetSummary } from '../../lib/payout-engine';
 import { formatCleanDecimal, formatDollarAmount } from '../../lib/payout-rules';
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
@@ -22,8 +23,9 @@ function clampBarPct(value: number): number {
 }
 
 /**
- * Sticky color-coded Performance vs. Bonus vs. Penalty allocation bar +
- * sticky payout action bar (Export Excel, Share Results, Reset to Defaults) (#26).
+ * Color-coded Performance vs. Bonus vs. Penalty allocation bar +
+ * payout quick actions (Export Excel, Share Results) (#26).
+ * Flows inline by default (`sticky = false`) so it never collides with the sticky report tab bar.
  */
 export function PayoutAllocationBar({
   allocationBar,
@@ -35,8 +37,9 @@ export function PayoutAllocationBar({
   onExportExcel,
   onShareResults,
   onResetDefaults,
-  sticky = true,
+  sticky = false,
 }: PayoutAllocationBarProps) {
+  const [confirmingReset, setConfirmingReset] = useState(false);
   const denominator = Math.max(
     1,
     allocationBar.performanceCash +
@@ -120,14 +123,42 @@ export function PayoutAllocationBar({
               </button>
             )}
             {onResetDefaults && (
-              <button
-                type="button"
-                className={`btn btn-ghost btn-xs sm:btn-sm min-h-9 gap-1.5 ${tableControlFocus}`}
-                onClick={onResetDefaults}
-              >
-                <Icon name="reset" />
-                <span>Reset to defaults</span>
-              </button>
+              <div className="flex items-center gap-2 pl-2 border-l border-[var(--theme-separator)]">
+                {confirmingReset ? (
+                  <div
+                    className="inline-flex flex-wrap items-center gap-1.5 rounded border border-warning/60 bg-base-200 px-2 py-1 text-xs"
+                    role="alert"
+                  >
+                    <span className="font-semibold text-base-content">Reset payout settings?</span>
+                    <button
+                      type="button"
+                      className={`btn btn-error btn-xs min-h-8 ${tableControlFocus}`}
+                      onClick={() => {
+                        setConfirmingReset(false);
+                        onResetDefaults();
+                      }}
+                    >
+                      Yes, Reset
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-ghost btn-xs min-h-8 ${tableControlFocus}`}
+                      onClick={() => setConfirmingReset(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className={`btn btn-ghost btn-xs sm:btn-sm min-h-9 gap-1.5 ${tableControlFocus}`}
+                    onClick={() => setConfirmingReset(true)}
+                  >
+                    <Icon name="reset" />
+                    <span>Reset to defaults</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}

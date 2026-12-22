@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createDefaultPayoutConfig, calculatePayouts } from '../../src/lib/payout-engine';
 import { createShareableSnapshot } from '../../src/lib/share-snapshot';
+import { evaluateWarAchievementsFromPayout } from '../../src/lib/war-achievements';
 
 const ui: any = await import('../../src/components/war/LocalPayoutSection.tsx').catch(() => ({}));
 
@@ -270,6 +271,152 @@ test('derivePayoutMembers maps legacy roster, MemberAttackMetrics, and PayoutMem
   assert.equal(fromAttackMetrics[0].verifiedAssists, 2);
   assert.equal(fromAttackMetrics[0].friendlyRevives, 3);
   assert.equal(fromAttackMetrics[0].enemyRevives, 1);
+  // Legacy snapshot with NO respect fields falls back to validScore
+  assert.equal(fromAttackMetrics[0].respect, 15);
+});
+
+test('derivePayoutMembers uses real totalRespect instead of validScore for Respect payouts and The Respected', () => {
+  const attackMembersWithRespect = [
+    {
+      attackerId: 101,
+      member: 'RespectLeader',
+      rank: 'Captain',
+      total: 20,
+      totalValid: 20,
+      totalInvalid: 0,
+      inside: 20,
+      warWins: 20,
+      warLosses: 0,
+      validOutside: 0,
+      invalidOutside: 0,
+      defensiveHosps: 0,
+      defensiveRevives: 0,
+      offensiveRevives: 0,
+      validScore: 40, // Lower score than Member B, but HIGHER real respect
+      totalRespect: 196.93,
+      warRespect: 180.43,
+      chainBonusRespect: 16.5,
+      outsideRespect: 0,
+      deviationPct: 0,
+      losses: 2,
+    },
+    {
+      attackerId: 202,
+      member: 'ScoreLeader',
+      rank: 'Member',
+      total: 20,
+      totalValid: 20,
+      totalInvalid: 0,
+      inside: 20,
+      warWins: 20,
+      warLosses: 0,
+      validOutside: 0,
+      invalidOutside: 0,
+      defensiveHosps: 0,
+      defensiveRevives: 0,
+      offensiveRevives: 0,
+      validScore: 95, // Higher score than Member A, but LOWER real respect
+      totalRespect: 133.96,
+      warRespect: 133.96,
+      chainBonusRespect: 0,
+      outsideRespect: 0,
+      deviationPct: 0,
+      losses: 1,
+    },
+    {
+      attackerId: 303,
+      member: 'ZeroRespectHelper',
+      rank: 'Member',
+      total: 0,
+      totalValid: 0,
+      totalInvalid: 0,
+      inside: 0,
+      warWins: 0,
+      warLosses: 0,
+      validOutside: 0,
+      invalidOutside: 0,
+      defensiveHosps: 0,
+      defensiveRevives: 2,
+      offensiveRevives: 0,
+      validScore: 15, // Non-zero score, but 0 real respect — must stay 0!
+      totalRespect: 0,
+      warRespect: 0,
+      chainBonusRespect: 0,
+      outsideRespect: 0,
+      deviationPct: 0,
+      losses: 0,
+    },
+  ];
+
+  const derived = ui.derivePayoutMembers(roster, attackMembersWithRespect, {});
+  assert.equal(derived[0].respect, 196.93);
+  assert.equal(derived[1].respect, 133.96);
+  assert.equal(derived[2].respect, 0);
+
+  // Default 60% War Hits / 40% Respect split over $10,000,000
+  const cfg = createDefaultPayoutConfig({ grossBudget: 10_000_000, expenses: 0 });
+  const payout = calculatePayouts(derived, cfg);
+  const memberA = payout.members.find(m => m.memberId === 101)!;
+  const memberB = payout.members.find(m => m.memberId === 202)!;
+  const memberC = payout.members.find(m => m.memberId === 303)!;
+
+  // Equal War Hits (20 vs 20 -> $3,000,000 each), Respect split strictly by 196.93 vs 133.96
+  const expectedRespectA = Math.round((4_000_000 * 196.93) / (196.93 + 133.96));
+  assert.ok(memberA.finalPayout > memberB.finalPayout);
+  assert.ok(Math.abs(memberA.finalPayout - (3_000_000 + expectedRespectA)) <= 1);
+  assert.equal(memberC.finalPayout, 0);
+
+  // The Respected must be awarded to RespectLeader with 196.93 respect (NOT ScoreLeader with 95 validScore)
+  const achievements = evaluateWarAchievementsFromPayout(payout);
+  const respected = achievements.find(a => a.id === 'the-respected')!;
+  assert.equal(respected.awarded, true);
+  assert.equal(respected.winner?.memberName, 'RespectLeader');
+  assert.equal(respected.formattedValue, '196.93 respect');
+
+  // Also supports summing warRespect + chainBonusRespect + outsideRespect when totalRespect is omitted
+  const componentRespect = ui.derivePayoutMembers(
+    roster,
+    [
+      {
+        ...attackMembersWithRespect[0],
+        totalRespect: undefined,
+        warRespect: 100.25,
+        chainBonusRespect: 25.5,
+        outsideRespect: 4.25,
+      },
+    ],
+    {},
+  );
+  assert.equal(componentRespect[0].respect, 130);
+});
+
+test('buildPayoutWarScopeKey and resolveInitialStateForWar isolate payout drafts across different wars', () => {
+  assert.equal(
+    ui.buildPayoutWarScopeKey(55523, { warId: 54830 }),
+    '55523:war:54830',
+  );
+  assert.equal(
+    ui.buildPayoutWarScopeKey(55523, { warId: 44445 }),
+    '55523:war:44445',
+  );
+  assert.notEqual(
+    ui.buildPayoutWarScopeKey(55523, { from: 1700000000, to: 1700100000 }),
+    ui.buildPayoutWarScopeKey(55523, { from: 1700200000, to: 1700300000 }),
+  );
+
+  const warADraft = {
+    factionId: 55523,
+    warId: 54830,
+    financial: { gross: '50000000', expenses: '0', factionPercent: '0', preferredFactionBase: 'after-expenses' as const },
+    engineConfig: { mode: 'flat-rate' as const, minAttacksRequired: 5 },
+  };
+
+  // Same war accepts draft
+  assert.equal(ui.resolveInitialStateForWar(55523, { warId: 54830 }, warADraft), warADraft);
+  // Different war rejects stale War A draft so Flat Rate / Min Attacks never leak into War B
+  assert.equal(ui.resolveInitialStateForWar(55523, { warId: 44445 }, warADraft), null);
+  // Different faction rejects stale draft
+  assert.equal(ui.resolveInitialStateForWar(99999, { warId: 54830 }, warADraft), null);
 });
 
 test('LocalPayoutSection renders dual-mode Percentage UI, Gross-Expenses=Net, Vault links, Presets, Achievements, and storage notice', () => {
@@ -324,10 +471,17 @@ test('LocalPayoutSection renders dual-mode Percentage UI, Gross-Expenses=Net, Va
     'The Warmonger',
     'The Treasurer',
     'clear when you leave',
+    'whitespace-nowrap',
+    'tabular-nums',
+    'min-w-[6.5rem]',
   ]) {
     assert.ok(html.includes(snippet), `Missing expected markup: ${snippet}`);
   }
   assert.doesNotMatch(html, /RA cut|alliance|Per-Share|>Shares</i);
+  // Only ONE Reset to defaults control on the Payouts screen (no duplicates in AllocationBar or RulesEditor)
+  assert.equal((html.match(/Reset to defaults/g) ?? []).length, 1);
+  // Allocation bar must not be sticky by default so it never collides with sticky War Report tabs
+  assert.equal(html.includes('sticky top-0 z-20'), false);
 
   const optedInHtml = renderToStaticMarkup(createElement(ui.LocalPayoutSection, {
     factionId: 55523,
