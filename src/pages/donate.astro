@@ -29,90 +29,135 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     </nav>
   </div>
 
-  <article class="news-entry space-y-6">
-    {/* ── Broadsheet Banner Headline & Editorial Dateline ── */}
-    <header class="news-banner-head">
-      <h1 class="news-banner-headline">
+  <article class="news-entry pt-3.5 sm:pt-3.5 space-y-3">
+    {/* ── Compact Broadsheet Banner Headline & Editorial Lead-In ── */}
+    <header class="news-banner-head pb-0">
+      <h1 class="news-banner-headline text-[1.6rem] sm:text-[2.1rem] leading-[1.06]">
         Keep the Presses Rolling Across Torn City
       </h1>
-      <p class="news-subdeck">
-        An open editorial appeal from the publisher: why The Torn Pages remains free, ad-free,
-        and strictly inside your browser—and how a single Xanax fuels the next edition.
+      <p class="news-subdeck mt-1 text-sm sm:text-[0.95rem] leading-snug max-w-[66ch]">
+        The Torn Pages is 100% free, ad-free, and runs right in your browser. If it saved your
+        faction time after a war, send Xanax to <strong>{CREATOR_NAME} [{CREATOR_TORN_ID}]</strong>{' '}
+        and use an optional item message below.
       </p>
     </header>
 
-    <div class="news-byline-strip">
+    <div class="news-byline-strip py-1">
       <span>By {CREATOR_NAME} [{CREATOR_TORN_ID}], Managing Editor</span>
-      <span>Torn City Pressroom</span>
       <span>100% Free · Zero Ads · Runs in Your Browser</span>
     </div>
 
-    {/* ── Two-Zone Newspaper Spread: Editorial Columns + Clip-Out Patronage Coupon ── */}
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-      {/* Left 7 columns: Authentic Multi-Column Editorial Copy */}
+    {/* ── Two-Zone Newspaper Spread: Message Commands + Patronage Coupon Above the Fold ── */}
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+      {/* Left 7 columns: Message Commands First, Condensed Editorial Notes Below */}
       <div class="lg:col-span-7 space-y-5 min-w-0">
-        <div class="news-columns-2 space-y-3.5">
-          <p class="news-dropcap">
-            <span class="news-dateline-lead">Torn City — </span>
-            <strong>The Torn Pages</strong> was built on a simple pressroom promise: every
-            faction—from a freshly chartered shell fighting its first weekend skirmish to a Hall of
-            Fame heavyweight auditing a thousand-hit war—deserves fast, honest war reporting
-            without paywalls, subscriptions, or invasive trackers.
-          </p>
-
-          <p>
-            Everything runs straight inside your own browser. When you check Ranked War hits,
-            teammate assists, armory loans, or member payouts, your browser talks straight to
-            Torn. No outside server ever sees your faction list or touches your API key.
-          </p>
-
-          <p>
-            Running an independent paper takes late nights, careful testing, and steady
-            upkeep whenever Torn makes changes. If these pages saved your faction leaders
-            hours after a tough war, the best way to help out is to send{' '}
-            <strong>Xanax</strong> in Torn to <strong>{CREATOR_NAME} [{CREATOR_TORN_ID}]</strong>.
-          </p>
-
-          <p>
-            There are no locked tiers and no premium paywalls—readers who never tip a single pill
-            get the exact same full edition as our most generous backers. Those who do chip in keep
-            new tools shipping and earn a lasting place on our published Honor Roll.
-          </p>
-        </div>
-
-        <blockquote class="news-pullquote">
-          &ldquo;No paywalls, no banner clutter, and no outside servers—just clean ink on
-          newsprint for every faction in Torn City.&rdquo;
-        </blockquote>
-
-        <div class="news-columns-2 space-y-3.5">
-          <section class="break-inside-avoid space-y-1.5">
-            <h2 class="text-lg font-bold text-[var(--theme-text-body)]">
-              How Patrons Are Honored
+        <section
+          class="news-clipping p-3 sm:p-3.5 space-y-2"
+          aria-labelledby="message-commands-heading"
+        >
+          <div class="space-y-1 border-b border-[var(--theme-border)] pb-1.5">
+            <h2
+              id="message-commands-heading"
+              class="text-base sm:text-lg font-bold text-[var(--theme-text-body)]"
+            >
+              How to Send &amp; Optional Item Message Commands
             </h2>
-            <p>
-              Top Xanax supporters are published in ranked order on our{' '}
+            <p class="text-xs theme-text-muted leading-snug">
+              Send <strong>Xanax</strong> directly to{' '}
+              <strong>{CREATOR_NAME} [{CREATOR_TORN_ID}]</strong> (bulk sends fine; no trades or
+              parcels). Leave the message blank to list yourself, or type one of these exact
+              commands:
+            </p>
+          </div>
+
+          <dl class="divide-y divide-dotted divide-[var(--theme-separator)] text-sm">
+            <div class="py-1.5 first:pt-0.5 space-y-0.5">
+              <dt class="flex flex-wrap items-center gap-2">
+                <code class="ledger-num select-all font-bold px-1.5 py-0.5 bg-base-100 border border-[var(--theme-border)] text-xs text-[var(--theme-text-body)]">
+                  shoutout &lt;your text&gt;
+                </code>
+                <span class="news-byline">Add a faction or personal shout-out</span>
+              </dt>
+              <dd class="text-xs theme-text-muted leading-snug">
+                Prints a short message (up to 60 characters, no web links) under your name on the
+                Honor Roll. Sending a newer shout-out replaces the old one.
+                <span class="block mt-0.5 text-[var(--theme-text-body)]">
+                  Example:{' '}
+                  <code class="ledger-num select-all font-semibold">
+                    shoutout Go Rosharan Alliance!
+                  </code>
+                </span>
+              </dd>
+            </div>
+
+            <div class="py-1.5 space-y-0.5">
+              <dt class="flex flex-wrap items-center gap-2">
+                <code class="ledger-num select-all font-bold px-1.5 py-0.5 bg-base-100 border border-[var(--theme-border)] text-xs text-[var(--theme-text-body)]">anon</code>
+                <span class="news-byline">Stay off the Honor Roll</span>
+              </dt>
+              <dd class="text-xs theme-text-muted leading-snug">
+                Keeps that send private so your name is not printed on the Honor Roll (Torn&apos;s
+                built-in Anonymous checkbox also works).
+                <span class="block mt-0.5 text-[var(--theme-text-body)]">
+                  Example: <code class="ledger-num select-all font-semibold">anon</code>
+                </span>
+              </dd>
+            </div>
+
+            <div class="py-1.5 last:pb-0.5 space-y-0.5">
+              <dt class="flex flex-wrap items-center gap-2">
+                <code class="ledger-num select-all font-bold px-1.5 py-0.5 bg-base-100 border border-[var(--theme-border)] text-xs text-[var(--theme-text-body)]">
+                  gift &lt;playerId&gt;
+                </code>
+                <span class="news-byline">Credit another player</span>
+              </dt>
+              <dd class="text-xs theme-text-muted leading-snug">
+                Credits the Xanax count on the Honor Roll to another Torn player ID instead of you.
+                You can also add <code class="ledger-num font-semibold">shoutout</code> right after
+                the player ID.
+                <span class="block mt-0.5 text-[var(--theme-text-body)]">
+                  Example:{' '}
+                  <code class="ledger-num select-all font-semibold">
+                    gift 3416165 shoutout Best war caller!
+                  </code>
+                </span>
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        {/* Condensed Editorial Promise, Honor Roll & Open-Press Charter */}
+        <div class="news-columns-2 space-y-3.5 pt-1">
+          <section class="break-inside-avoid space-y-1.5">
+            <h2 class="text-base font-bold text-[var(--theme-text-body)]">
+              Our Pressroom Promise
+            </h2>
+            <p class="text-sm leading-relaxed">
+              <span class="news-dateline-lead">Torn City — </span>
+              Every faction gets the exact same full edition—no paywalls, no locked tiers, and no
+              ads. Everything runs straight in your browser: your browser talks directly to Torn,
+              and no outside server ever sees your API key or faction list. Sending{' '}
+              <strong>Xanax</strong> directly to{' '}
+              <strong>{CREATOR_NAME} [{CREATOR_TORN_ID}]</strong> (bulk sends fine; no trades or
+              parcels) helps keep new tools shipping.
+            </p>
+          </section>
+
+          <section class="break-inside-avoid space-y-1.5">
+            <h2 class="text-base font-bold text-[var(--theme-text-body)]">
+              Honor Roll &amp; Privacy Charter
+            </h2>
+            <p class="text-sm leading-relaxed">
+              Supporters appear in ranked order on our{' '}
               <a
                 href={`${base}/thank-you`}
                 class="underline font-semibold text-[var(--theme-text-body)] hover:text-primary transition-colors"
               >
                 Patrons&apos; Honor Roll
               </a>{' '}
-              with a link to their Torn profile and total Xanax count. Send Xanax directly (no
-              trades or parcels—bulk sends are fine) and use the optional message commands below to
-              add a shout-out, gift credit to a friend, or stay anonymous.
-            </p>
-          </section>
-
-          <section class="break-inside-avoid space-y-1.5">
-            <h2 class="text-lg font-bold text-[var(--theme-text-body)]">
-              The Open-Press Charter
-            </h2>
-            <p>
-              The Torn Pages is open and free for everyone. Your API key clears automatically when
-              you close your tab unless you ask your browser to remember it, and you can delete
-              any saved war reports with one click at any time. To understand which pages players
-              find helpful, we use cookie-free{' '}
+              with their Torn profile link and total Xanax count. Your API key clears when you close
+              your tab unless you ask your browser to remember it, and saved reports delete in one
+              click. We use cookie-free{' '}
               <a
                 href="https://www.cloudflare.com/web-analytics/"
                 target="_blank"
@@ -126,121 +171,49 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
           </section>
         </div>
 
-        <section class="news-clipping space-y-3" aria-labelledby="message-commands-heading">
-          <div class="space-y-1 border-b border-[var(--theme-border)] pb-2">
-            <h2
-              id="message-commands-heading"
-              class="text-lg font-bold text-[var(--theme-text-body)]"
-            >
-              How to Send &amp; Optional Item Message Commands
-            </h2>
-            <p class="text-xs theme-text-muted">
-              Send <strong>Xanax</strong> directly to{' '}
-              <strong>{CREATOR_NAME} [{CREATOR_TORN_ID}]</strong> (bulk sends allowed; please
-              don&apos;t use trades or parcels). Leave the message blank to list yourself normally,
-              or type one of these exact commands in the Torn item message box:
-            </p>
-          </div>
-
-          <dl class="divide-y divide-dotted divide-[var(--theme-separator)] text-sm">
-            <div class="py-2.5 space-y-1">
-              <dt class="flex flex-wrap items-center gap-2">
-                <code class="ledger-num font-bold px-1.5 py-0.5 bg-base-200 border border-[var(--theme-border)] text-xs text-[var(--theme-text-body)]">
-                  shoutout &lt;your text&gt;
-                </code>
-                <span class="news-byline">Add a faction or personal shout-out</span>
-              </dt>
-              <dd class="text-xs theme-text-muted leading-relaxed">
-                Prints a short message (up to 60 characters, no web links) right under your name on
-                the Honor Roll. Sending a new shout-out later updates it.
-                <span class="block mt-1 text-[var(--theme-text-body)]">
-                  Example:{' '}
-                  <code class="ledger-num font-semibold">shoutout Go Rosharan Alliance!</code>
-                </span>
-              </dd>
-            </div>
-
-            <div class="py-2.5 space-y-1">
-              <dt class="flex flex-wrap items-center gap-2">
-                <code class="ledger-num font-bold px-1.5 py-0.5 bg-base-200 border border-[var(--theme-border)] text-xs text-[var(--theme-text-body)]">
-                  anon
-                </code>
-                <span class="news-byline">Stay off the Honor Roll</span>
-              </dt>
-              <dd class="text-xs theme-text-muted leading-relaxed">
-                Keeps this donation completely private so your name is not printed on the Honor Roll
-                (Torn&apos;s built-in Anonymous checkbox also works).
-                <span class="block mt-1 text-[var(--theme-text-body)]">
-                  Example: <code class="ledger-num font-semibold">anon</code>
-                </span>
-              </dd>
-            </div>
-
-            <div class="py-2.5 space-y-1">
-              <dt class="flex flex-wrap items-center gap-2">
-                <code class="ledger-num font-bold px-1.5 py-0.5 bg-base-200 border border-[var(--theme-border)] text-xs text-[var(--theme-text-body)]">
-                  gift &lt;playerId&gt;
-                </code>
-                <span class="news-byline">Credit another player</span>
-              </dt>
-              <dd class="text-xs theme-text-muted leading-relaxed">
-                Credits the Xanax tally on the Honor Roll to another Torn player ID instead of you.
-                You can also add <code class="ledger-num font-semibold">shoutout</code> right after
-                the player ID.
-                <span class="block mt-1 text-[var(--theme-text-body)]">
-                  Example:{' '}
-                  <code class="ledger-num font-semibold">
-                    gift 3416165 shoutout Best war caller!
-                  </code>
-                </span>
-              </dd>
-            </div>
-          </dl>
-        </section>
-
         <p class="news-endmark" aria-hidden="true">30</p>
       </div>
 
       {/* Right 5 columns: Vintage Tear-Out Newspaper Patronage Coupon & Classifieds Notice */}
-      <aside class="lg:col-span-5 news-column-rule-left space-y-6 min-w-0">
+      <aside class="lg:col-span-5 news-column-rule-left space-y-5 min-w-0">
         <section class="news-coupon" aria-labelledby="donate-xanax-heading">
-          <div class="news-coupon-inner space-y-4">
-            <div class="text-center pb-3 border-b-2 border-[var(--theme-border)] space-y-1">
-              <p class="ledger-num text-[0.7rem] uppercase tracking-[0.14em] theme-text-muted">
-                Clip Along Dotted Line · Torn City Dispatch
+          <div class="news-coupon-inner p-3 sm:p-3.5 space-y-2.5">
+            <div class="text-center pb-1.5 border-b-2 border-[var(--theme-border)] space-y-0.5">
+              <p class="ledger-num text-[0.7rem] uppercase tracking-[0.12em] theme-text-muted">
+                Clip Along Dotted Line · Torn Dispatch
               </p>
               <h2
                 id="donate-xanax-heading"
-                class="text-2xl font-extrabold tracking-tight text-[var(--theme-text-body)]"
+                class="text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--theme-text-body)]"
               >
                 Patronage Coupon
               </h2>
             </div>
 
             <dl class="divide-y divide-dotted divide-[var(--theme-separator)] text-sm">
-              <div class="py-2 flex items-baseline justify-between gap-3">
+              <div class="py-1.5 flex items-baseline justify-between gap-3">
                 <dt class="news-byline">Pay To Order Of</dt>
                 <dd class="font-bold text-[var(--theme-text-body)]">
                   {CREATOR_NAME} <span class="ledger-num">[{CREATOR_TORN_ID}]</span>
                 </dd>
               </div>
-              <div class="py-2 flex items-baseline justify-between gap-3">
+              <div class="py-1.5 flex items-baseline justify-between gap-3">
                 <dt class="news-byline">Denomination</dt>
-                <dd class="font-semibold text-[var(--theme-text-body)]">Xanax (In-Game Item)</dd>
+                <dd class="font-semibold text-[var(--theme-text-body)]">Xanax (Direct Send)</dd>
               </div>
-              <div class="py-2 flex items-baseline justify-between gap-3">
+              <div class="py-1.5 flex items-baseline justify-between gap-3">
                 <dt class="news-byline">Torn Player ID</dt>
                 <dd class="ledger-num font-bold text-[var(--theme-text-body)]">
                   {CREATOR_TORN_ID}
                 </dd>
               </div>
-              <div class="py-2 flex items-baseline justify-between gap-3">
+              <div class="py-1.5 flex items-baseline justify-between gap-3">
                 <dt class="news-byline">Edition Terms</dt>
                 <dd class="text-[var(--theme-text-body)]">Free Forever · Zero Ads</dd>
               </div>
             </dl>
 
-            <div class="space-y-2.5 pt-2 border-t border-[var(--theme-border)]">
+            <div class="space-y-2 pt-2 border-t border-[var(--theme-border)]">
               <a
                 href={CREATOR_TORN_PROFILE_URL}
                 target="_blank"
@@ -279,19 +252,19 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
         <hr class="broadsheet-rule" />
 
         {/* Classifieds-Style Honor Roll Notice */}
-        <section aria-labelledby="honor-roll-callout-heading" class="space-y-2.5">
+        <section aria-labelledby="honor-roll-callout-heading" class="space-y-2">
           <h2
             id="honor-roll-callout-heading"
-            class="text-lg font-bold pb-1.5 border-b border-[var(--theme-border)] text-[var(--theme-text-body)]"
+            class="text-base sm:text-lg font-bold pb-1.5 border-b border-[var(--theme-border)] text-[var(--theme-text-body)]"
           >
             Classifieds: Patrons&apos; Honor Roll
           </h2>
           <p class="theme-prose text-sm text-[var(--theme-text-muted)] leading-relaxed">
             Top Xanax supporters who back the paper are printed in ranked order on our{' '}
-            <strong>Thank You</strong> page. Every tally is compiled cleanly from verified
-            deliveries—no placeholder entries, ever.
+            <strong>Thank You</strong> page. Every tally comes straight from verified deliveries—no
+            placeholder names, ever.
           </p>
-          <p class="pt-1">
+          <p class="pt-0.5">
             <a
               href={`${base}/thank-you`}
               class="ledger-num text-xs font-semibold uppercase tracking-wider underline text-[var(--theme-text-body)] hover:text-primary transition-colors"

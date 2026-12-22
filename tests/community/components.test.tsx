@@ -41,7 +41,7 @@ describe('community React components', () => {
 });
 
 describe('community Astro pages', () => {
-  test('donate.astro includes Torn profile CTA, CopyPlayerIdButton, message commands, and /thank-you callout', () => {
+  test('donate.astro places message commands above editorial prose with Torn CTA, CopyPlayerIdButton, and /thank-you callout', () => {
     const src = readFileSync(resolve(ROOT, 'src/pages/donate.astro'), 'utf8');
     assert.match(src, /CREATOR_TORN_PROFILE_URL/);
     assert.match(src, /target="_blank"/);
@@ -52,9 +52,19 @@ describe('community Astro pages', () => {
     assert.match(src, /shoutout &lt;your text&gt;/);
     assert.match(src, /gift &lt;playerId&gt;/);
     assert.match(src, />anon</);
+    assert.match(src, /Cloudflare Web Analytics/);
+
+    const commandsIdx = src.indexOf('id="message-commands-heading"');
+    const editorialIdx = src.indexOf('Our Pressroom Promise');
+    assert.ok(commandsIdx > 0, 'Expected message commands section');
+    assert.ok(editorialIdx > 0, 'Expected condensed editorial promise section');
+    assert.ok(
+      commandsIdx < editorialIdx,
+      'Message commands clipping must appear above the condensed editorial prose',
+    );
   });
 
-  test('thank-you.astro consumes src/lib/donators.ts and renders empty founding-supporters state cleanly', () => {
+  test('thank-you.astro consumes src/lib/donators.ts, pluralizes Patron/Patrons, and renders founding-supporters state cleanly', () => {
     const src = readFileSync(resolve(ROOT, 'src/pages/thank-you.astro'), 'utf8');
     assert.match(src, /from '\.\.\/lib\/donators'/);
     assert.match(src, /sortDonators\(TOP_DONATORS\)/);
@@ -62,14 +72,16 @@ describe('community Astro pages', () => {
     assert.match(src, /\/donate/);
     assert.match(src, /target="_blank"/);
     assert.match(src, /rel="noopener noreferrer"/);
+    assert.match(src, /rankedDonators\.length === 1 \? 'Patron' : 'Patrons'/);
   });
 
-  test('whats-new.astro renders APP_VERSION, CHANGELOG_RELEASES, category badges, and marks version seen', () => {
+  test('whats-new.astro renders APP_VERSION, CHANGELOG_RELEASES, pluralizes Dispatch/Dispatches, and marks version seen', () => {
     const src = readFileSync(resolve(ROOT, 'src/pages/whats-new.astro'), 'utf8');
     assert.match(src, /from '\.\.\/lib\/changelog'/);
     assert.match(src, /APP_VERSION/);
     assert.match(src, /CHANGELOG_RELEASES/);
     assert.match(src, /LAST_SEEN_VERSION_STORAGE_KEY/);
     assert.match(src, /window\.localStorage\.setItem/);
+    assert.match(src, /latestRelease\.entries\.length === 1 \? 'Dispatch' : 'Dispatches'/);
   });
 });

@@ -380,14 +380,23 @@ describe('CSS contrast regressions & broadsheet shell', () => {
     assert.match(layout, /data-theme-mode="newsprint"/);
     assert.match(layout, /data-theme-mode="system"/);
 
-    // Primary navigation routes + active indicator + responsive menu
+    // Primary navigation routes + active indicator + secondary mobile route labels + responsive menu
     assert.match(layout, /label:\s*'War Report'/);
     assert.match(layout, /route:\s*'\/armory'/);
     assert.match(layout, /route:\s*'\/whats-new'/);
     assert.match(layout, /route:\s*'\/donate'/);
+    assert.match(layout, /route:\s*'\/thank-you',\s*label:\s*'Honor Roll'/);
+    assert.match(layout, /route:\s*'\/where-all-started',\s*label:\s*'Archive Reel'/);
+    assert.match(layout, /title\.trim\(\)/);
     assert.match(layout, /aria-current=/);
     assert.match(layout, /id="mobile-nav-toggle"/);
     assert.match(layout, /id="site-nav-links"/);
+
+    // Compact mobile-only masthead spacing in app-shell.css preserves >= 44px touch targets
+    const shellCss = readFileSync(resolve(ROOT, 'src/styles/app-shell.css'), 'utf8');
+    assert.match(shellCss, /@media\s*\(max-width:\s*47\.999rem\)/);
+    assert.match(shellCss, /\.theme-mode-btn\s*\{[\s\S]*?min-height:\s*2\.75rem/);
+    assert.match(shellCss, /\.site-nav-toggle\s*\{[\s\S]*?min-height:\s*2\.75rem/);
 
     // Footer links
     assert.match(layout, /\/whats-new/);
