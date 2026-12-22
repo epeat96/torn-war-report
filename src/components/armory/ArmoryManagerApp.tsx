@@ -284,6 +284,7 @@ export function ArmoryManagerApp({
         setApiKeyMode(null);
         setRememberApiKey(false);
         setSession(null);
+        setSnapshot(null);
         setFetchError(null);
         return;
       }
@@ -326,6 +327,7 @@ export function ArmoryManagerApp({
     setApiKeyMode(null);
     setRememberApiKey(false);
     setSession(null);
+    setSnapshot(null);
     setFetchError(null);
     setExportNotice(null);
     setExportError(null);
