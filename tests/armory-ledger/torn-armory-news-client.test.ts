@@ -912,3 +912,86 @@ test('runArmoryHistoricalBackfill tops up newer entries before resuming backward
   );
 });
 
+test('handles real Torn API v2 sort=DESC prev=from (newer) / next=to (older) links and 19-digit nanostamp cursors', async () => {
+  // Direct validator accepts 19-digit nanostamp and converts cleanly to Unix seconds
+  const nanoUrl = validateArmoryNewsPaginationUrl(
+    'https://api.torn.com/v2/faction/news?cat=armoryAction,armoryDeposit&to=1766400000123456789&sort=DESC',
+    'desc',
+    { to: 1_766_500_000 },
+  );
+  assert.equal(new URL(nanoUrl).searchParams.get('to'), '1766400000');
+
+  const { db } = createInMemoryLocalDb(true);
+  const requestedTo: Array<string | null> = [];
+
+  const mockFetch: typeof fetch = async (input) => {
+    const u = new URL(typeof input === 'string' ? input : input.toString());
+    const to = u.searchParams.get('to');
+    requestedTo.push(to);
+
+    if (to === '1766500000') {
+      // Torn API v2 sort=DESC real behavior: `prev` points NEWER via `from=` (no `to=`),
+      // while `next` points OLDER via `to=` (including 19-digit nanostamp).
+      return jsonResponse({
+        news: [
+          makeRawNewsEntry('d1', 1_766_490_000),
+          makeRawNewsEntry('d2', 1_766_450_000),
+        ],
+        _metadata: {
+          links: {
+            prev: 'https://api.torn.com/v2/faction/news?cat=armoryAction,armoryDeposit&limit=100&sort=DESC&from=1766490001',
+            next: 'https://api.torn.com/v2/faction/news?cat=armoryAction,armoryDeposit&limit=100&sort=DESC&to=1766449999123456789',
+          },
+        },
+      });
+    }
+    if (to === '1766449999') {
+      return jsonResponse({
+        news: [makeRawNewsEntry('d3', 1_766_400_000)],
+        _metadata: {
+          links: {
+            prev: 'https://api.torn.com/v2/faction/news?cat=armoryAction,armoryDeposit&limit=100&sort=DESC&from=1766450000',
+            next: null,
+          },
+        },
+      });
+    }
+    throw new Error(`Unexpected backfill to=${to}`);
+  };
+
+  const result = await runArmoryHistoricalBackfill({
+    apiKey: 'TEST_KEY',
+    factionId: 9001,
+    db,
+    fetchFn: mockFetch,
+    nowTs: 1_766_500_000,
+  });
+
+  assert.equal(result.completed, true);
+  assert.equal(result.meta.totalEvents, 3);
+  assert.deepEqual(requestedTo, ['1766500000', '1766449999']);
+
+  // Foreign origin inside metadata links is still strictly rejected
+  const maliciousFetch: typeof fetch = async () =>
+    jsonResponse({
+      news: [makeRawNewsEntry('bad1', 1_766_490_000)],
+      _metadata: {
+        links: {
+          prev: 'https://evil.example/v2/faction/news?from=1766490001',
+          next: null,
+        },
+      },
+    });
+
+  await assert.rejects(
+    runArmoryHistoricalBackfill({
+      apiKey: 'TEST_KEY',
+      factionId: 9002,
+      db,
+      fetchFn: maliciousFetch,
+      nowTs: 1_766_500_000,
+    }),
+    (err: unknown) => err instanceof TornApiError && err.kind === 'api_error',
+  );
+});
+

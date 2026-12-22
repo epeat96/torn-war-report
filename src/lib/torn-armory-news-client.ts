@@ -219,28 +219,40 @@ function buildArmoryNewsUrl(params: {
   return url.toString();
 }
 
+function parseCursorSeconds(raw: string): number {
+  if (!/^\d+$/.test(raw)) {
+    throw new TornApiError('Invalid Torn pagination cursor.', { kind: 'api_error' });
+  }
+  // Torn API v2 news endpoints can return standard 10-digit Unix seconds OR
+  // higher-precision timestamps (13-digit ms, 16-digit µs, 19-digit nanostamps).
+  let seconds: number;
+  if (raw.length >= 19) {
+    seconds = Number(BigInt(raw) / 1_000_000_000n);
+  } else if (raw.length >= 16) {
+    seconds = Number(BigInt(raw) / 1_000_000n);
+  } else if (raw.length >= 13) {
+    seconds = Number(BigInt(raw) / 1_000n);
+  } else {
+    seconds = Number(raw);
+  }
+  if (!Number.isSafeInteger(seconds) || seconds < 0) {
+    throw new TornApiError('Invalid Torn pagination cursor.', { kind: 'api_error' });
+  }
+  return seconds;
+}
+
 function parseOptionalIntParam(url: URL, name: 'from' | 'to'): number | null {
   const values = url.searchParams.getAll(name);
   if (values.length === 0) return null;
   if (values.length > 1) {
     throw new TornApiError('Invalid Torn pagination cursor.', { kind: 'api_error' });
   }
-  const raw = values[0];
-  if (!/^\d+$/.test(raw)) {
-    throw new TornApiError('Invalid Torn pagination cursor.', { kind: 'api_error' });
-  }
-  const parsed = Number(raw);
-  if (!Number.isSafeInteger(parsed) || parsed < 0) {
-    throw new TornApiError('Invalid Torn pagination cursor.', { kind: 'api_error' });
-  }
-  return parsed;
+  const trimmed = values[0].trim();
+  if (!trimmed) return null;
+  return parseCursorSeconds(trimmed);
 }
 
-export function validateArmoryNewsPaginationUrl(
-  rawUrl: string,
-  direction: 'asc' | 'desc',
-  bounds?: { from?: number; to?: number },
-): string {
+function assertTrustedNewsUrl(rawUrl: string): URL {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     throw new TornApiError('Invalid Torn pagination URL.', { kind: 'api_error' });
   }
@@ -266,6 +278,16 @@ export function validateArmoryNewsPaginationUrl(
       kind: 'api_error',
     });
   }
+
+  return url;
+}
+
+export function validateArmoryNewsPaginationUrl(
+  rawUrl: string,
+  direction: 'asc' | 'desc',
+  bounds?: { from?: number; to?: number },
+): string {
+  const url = assertTrustedNewsUrl(rawUrl);
 
   const parsedFrom = parseOptionalIntParam(url, 'from');
   const parsedTo = parseOptionalIntParam(url, 'to');
@@ -299,13 +321,44 @@ export function validateArmoryNewsPaginationUrl(
   });
 }
 
-function readIntParam(urlStr: string, name: 'from' | 'to'): number | null {
-  try {
-    const parsed = new URL(urlStr);
-    return parseOptionalIntParam(parsed, name);
-  } catch {
-    return null;
+/**
+ * Extracts a trusted directional pagination cursor from `_metadata.links`.
+ *
+ * Torn API v2 `sort=DESC` returns newer entries in `prev` (`from=...`) and older
+ * entries in `next` (`to=...`) — whereas `sort=ASC` and older fixtures may swap
+ * `prev`/`next`. This inspects both links, enforces strict origin/path security on
+ * every link, tolerates opposite-direction links cleanly, and supports nanostamps.
+ */
+function extractDirectionalLinkCursor(
+  data: Record<string, unknown>,
+  direction: 'asc' | 'desc',
+  bounds: { from?: number; to?: number },
+): number | null {
+  const keys: ReadonlyArray<'next' | 'prev'> = direction === 'desc' ? ['next', 'prev'] : ['next', 'prev'];
+
+  for (const key of keys) {
+    const { url: rawUrl } = extractMetadataLink(data, key);
+    if (rawUrl === null) continue;
+
+    // Always enforce origin/endpoint/credential/hash security on any returned link.
+    const parsedUrl = assertTrustedNewsUrl(rawUrl);
+
+    if (direction === 'asc') {
+      const candidateFrom = parseOptionalIntParam(parsedUrl, 'from');
+      if (candidateFrom === null) continue;
+      if (bounds.from !== undefined && candidateFrom < bounds.from) continue;
+      if (bounds.to !== undefined && candidateFrom > bounds.to) continue;
+      return candidateFrom;
+    }
+
+    const candidateTo = parseOptionalIntParam(parsedUrl, 'to');
+    if (candidateTo === null) continue;
+    if (bounds.to !== undefined && candidateTo > bounds.to) continue;
+    if (bounds.from !== undefined && candidateTo < bounds.from) continue;
+    return candidateTo;
   }
+
+  return null;
 }
 
 function extractMetadataLink(
@@ -580,20 +633,11 @@ function resolveForwardNextCursor(params: {
   pageCount: number;
   newCount: number;
   pageMaxTs: number | null;
-  nextLink: { hasLinksObject: boolean; url: string | null };
+  linkFrom: number | null;
 }): number | null {
-  const { cursorFrom, toTs, fromBound, pageCount, newCount, pageMaxTs, nextLink } = params;
+  const { cursorFrom, toTs, pageCount, newCount, pageMaxTs, linkFrom } = params;
 
   if (pageCount === 0) return null;
-
-  let linkFrom: number | null = null;
-  if (nextLink.url !== null) {
-    const validated = validateArmoryNewsPaginationUrl(nextLink.url, 'asc', {
-      from: fromBound,
-      to: toTs,
-    });
-    linkFrom = readIntParam(validated, 'from');
-  }
 
   if (newCount === 0) {
     if (
@@ -724,7 +768,10 @@ export async function fetchWarArmoryWindow(
         }
       }
 
-      const nextLink = extractMetadataLink(data, 'next');
+      const linkFrom = extractDirectionalLinkCursor(data, 'asc', {
+        from: fromTs,
+        to: toTs,
+      });
       const nextFrom = resolveForwardNextCursor({
         cursorFrom,
         toTs,
@@ -732,7 +779,7 @@ export async function fetchWarArmoryWindow(
         pageCount: pageEvents.length,
         newCount,
         pageMaxTs,
-        nextLink,
+        linkFrom,
       });
 
       tracker.emit({
@@ -854,7 +901,10 @@ export async function syncIncrementalArmoryNews(
       }
       eventsFetched += newCount;
 
-      const nextLink = extractMetadataLink(data, 'next');
+      const linkFrom = extractDirectionalLinkCursor(data, 'asc', {
+        from: fromTs,
+        to: toTs,
+      });
       const nextFrom = resolveForwardNextCursor({
         cursorFrom,
         toTs,
@@ -862,7 +912,7 @@ export async function syncIncrementalArmoryNews(
         pageCount: pageEvents.length,
         newCount,
         pageMaxTs,
-        nextLink,
+        linkFrom,
       });
 
       reachedEnd = nextFrom === null;
@@ -1044,14 +1094,9 @@ export async function runArmoryHistoricalBackfill(
       }
       eventsFetched += newCount;
 
-      const prevLink = extractMetadataLink(data, 'prev');
-      let linkTo: number | null = null;
-      if (prevLink.url !== null) {
-        const validatedPrev = validateArmoryNewsPaginationUrl(prevLink.url, 'desc', {
-          to: cursorTo,
-        });
-        linkTo = readIntParam(validatedPrev, 'to');
-      }
+      const linkTo = extractDirectionalLinkCursor(data, 'desc', {
+        to: cursorTo,
+      });
 
       // Compute next backward cursor while preserving identical-timestamp boundary siblings
       // and guaranteeing strict monotonic decrease (nextTo < cursorTo) so infinite loops cannot occur.
