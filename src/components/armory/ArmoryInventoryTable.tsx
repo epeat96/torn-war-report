@@ -123,7 +123,7 @@ export function ArmoryInventoryTable({
                     aria-sort={ariaSort}
                     className={`${col.numeric ? 'text-right' : 'text-left'} whitespace-nowrap ${
                       isStickyFirst
-                        ? 'sticky left-0 z-20 bg-[var(--theme-surface-panel)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)]'
+                        ? 'sticky left-0 z-20 min-w-[11.5rem] bg-[var(--theme-surface-panel)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)]'
                         : ''
                     }`}
                   >
@@ -149,7 +149,7 @@ export function ArmoryInventoryTable({
                 <tr key={`${item.category}-${item.id}`} className="group hover:bg-[var(--theme-surface-raised)]">
                   <th
                     scope="row"
-                    className="sticky left-0 z-10 bg-[var(--theme-surface-panel)] group-hover:bg-[var(--theme-surface-raised)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)] text-left font-medium text-base-content"
+                    className="sticky left-0 z-10 min-w-[11.5rem] [overflow-wrap:break-word] bg-[var(--theme-surface-panel)] group-hover:bg-[var(--theme-surface-raised)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)] text-left font-medium text-base-content"
                   >
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <span>{item.name}</span>

@@ -205,8 +205,8 @@ test('ArmoryInventoryTable and MemberBalancesTable use singular/plural grammar a
     />,
   );
 
-  assert.match(inventoryHtml, /sticky left-0 z-20 bg-\[var\(--theme-surface-panel\)\]/);
-  assert.match(inventoryHtml, /<th scope="row" class="sticky left-0 z-10 bg-\[var\(--theme-surface-panel\)\] group-hover:bg-\[var\(--theme-surface-raised\)\]/);
+  assert.match(inventoryHtml, /sticky left-0 z-20[^"]*bg-\[var\(--theme-surface-panel\)\]/);
+  assert.match(inventoryHtml, /<th scope="row" class="sticky left-0 z-10[^"]*bg-\[var\(--theme-surface-panel\)\] group-hover:bg-\[var\(--theme-surface-raised\)\]/);
   assert.doesNotMatch(inventoryHtml, /bg-base-300\/60/);
 
   const singleBalanceHtml = renderToStaticMarkup(
@@ -223,9 +223,9 @@ test('ArmoryInventoryTable and MemberBalancesTable use singular/plural grammar a
 
   assert.match(singleBalanceHtml, /Total \(1 member\)/);
   assert.doesNotMatch(singleBalanceHtml, /1 members/);
-  assert.match(singleBalanceHtml, /sticky left-0 z-20 bg-\[var\(--theme-surface-panel\)\]/);
-  assert.match(singleBalanceHtml, /<th scope="row" class="sticky left-0 z-10 bg-\[var\(--theme-surface-panel\)\] group-hover:bg-\[var\(--theme-surface-raised\)\]/);
-  assert.match(singleBalanceHtml, /sticky left-0 z-10 bg-\[var\(--theme-surface-raised\)\]/);
+  assert.match(singleBalanceHtml, /sticky left-0 z-20[^"]*bg-\[var\(--theme-surface-panel\)\]/);
+  assert.match(singleBalanceHtml, /<th scope="row" class="sticky left-0 z-10[^"]*bg-\[var\(--theme-surface-panel\)\] group-hover:bg-\[var\(--theme-surface-raised\)\]/);
+  assert.match(singleBalanceHtml, /sticky left-0 z-10[^"]*bg-\[var\(--theme-surface-raised\)\]/);
 
   const multiBalanceHtml = renderToStaticMarkup(
     <MemberBalancesTable

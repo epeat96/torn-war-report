@@ -100,7 +100,7 @@ export function MemberBalancesTable({
                     aria-sort={ariaSort}
                     className={`${col.numeric ? 'text-right' : 'text-left'} whitespace-nowrap ${
                       isStickyFirst
-                        ? 'sticky left-0 z-20 bg-[var(--theme-surface-panel)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)]'
+                        ? 'sticky left-0 z-20 min-w-[11rem] bg-[var(--theme-surface-panel)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)]'
                         : ''
                     }`}
                   >
@@ -124,7 +124,7 @@ export function MemberBalancesTable({
               <tr key={member.playerId} className="group hover:bg-[var(--theme-surface-raised)]">
                 <th
                   scope="row"
-                  className="sticky left-0 z-10 bg-[var(--theme-surface-panel)] group-hover:bg-[var(--theme-surface-raised)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)] text-left font-medium text-base-content"
+                  className="sticky left-0 z-10 min-w-[11rem] [overflow-wrap:break-word] bg-[var(--theme-surface-panel)] group-hover:bg-[var(--theme-surface-raised)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)] text-left font-medium text-base-content"
                 >
                   <div className="flex flex-wrap items-baseline gap-x-2">
                     <span>{member.playerName}</span>
@@ -146,7 +146,7 @@ export function MemberBalancesTable({
           </tbody>
           <tfoot>
             <tr className="border-t-2 border-[var(--theme-border)] bg-[var(--theme-surface-raised)] font-semibold text-base-content">
-              <td className="sticky left-0 z-10 bg-[var(--theme-surface-raised)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)]">
+              <td className="sticky left-0 z-10 min-w-[11rem] bg-[var(--theme-surface-raised)] border-r border-[var(--theme-separator)] shadow-[inset_-1px_0_0_var(--theme-separator)]">
                 Total ({memberCountLabel})
               </td>
               <td
