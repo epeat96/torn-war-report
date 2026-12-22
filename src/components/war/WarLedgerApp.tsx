@@ -65,6 +65,7 @@ import {
   type DecodedSharedWarMovie,
 } from '../../lib/war-movie-share';
 import { createDiamond24kMockWarMovieInput } from '../../lib/war-movie-timeline';
+import { createSampleWarReportData } from '../../lib/sample-demo-data';
 import { tableControlFocus } from '../../lib/table-accessibility-controls';
 import { isMissingPermissionError } from '../../lib/torn-api-helper';
 import type { ArmoryLedgerEvent } from '../../lib/armory-news-parser';
@@ -162,6 +163,8 @@ export interface WarLedgerAppProps {
   initialSnapshot?: WarReportSnapshot | null;
   /** Optional pre-loaded raw war dataset for live scoring tests or hydration. */
   initialRawData?: RawWarDataset | null;
+  /** Optional pre-loaded sample demo war mode (useful for SSR tests). */
+  initialSampleDemo?: boolean;
   /** Optional LocalDb implementation override (defaults to browser LocalDb). */
   localDb?: LocalDb;
   /** Optional initial state of the Privacy & Storage drawer. */
@@ -717,11 +720,16 @@ export function scrollToTabBarIfScrolledPast(
 export function WarLedgerApp({
   initialSnapshot = null,
   initialRawData = null,
+  initialSampleDemo = false,
   localDb: providedDb,
   initialPrivacyOpen = false,
   initialTab = DEFAULT_WAR_REPORT_TAB,
   baseUrl = '',
 }: WarLedgerAppProps) {
+  const initialSampleBundle = useMemo(
+    () => (initialSampleDemo && !initialRawData && !initialSnapshot ? createSampleWarReportData() : null),
+    [initialSampleDemo, initialRawData, initialSnapshot],
+  );
   const dbRef = useRef<LocalDb | null>(providedDb ?? null);
   const getDb = useCallback((): LocalDb => {
     if (!dbRef.current) {
@@ -739,7 +747,7 @@ export function WarLedgerApp({
   const reportArticleRef = useRef<HTMLElement | null>(null);
   const tabBarAnchorRef = useRef<HTMLDivElement | null>(null);
   const lastWarRestoreStateRef = useRef<'idle' | 'restoring' | 'done'>('idle');
-  const hasInitialReport = Boolean(initialRawData || initialSnapshot);
+  const hasInitialReport = Boolean(initialRawData || initialSnapshot || initialSampleBundle);
   const [wireDeskOpen, setWireDeskOpen] = useState<boolean>(() => !hasInitialReport);
 
   const revealLoadedReport = useCallback(() => {
@@ -773,7 +781,9 @@ export function WarLedgerApp({
     setXanaxLookbackHours,
     resetArmoryConfig,
   } = useArmoryLedgerConfig();
-  const [armoryWindowEvents, setArmoryWindowEvents] = useState<ArmoryLedgerEvent[] | null>(null);
+  const [armoryWindowEvents, setArmoryWindowEvents] = useState<ArmoryLedgerEvent[] | null>(
+    () => initialSampleBundle?.armoryEvents ?? null,
+  );
   const [armoryWindowFromCache, setArmoryWindowFromCache] = useState(false);
   const [armoryWindowLoading, setArmoryWindowLoading] = useState(false);
   const [armoryWindowError, setArmoryWindowError] = useState<unknown>(null);
@@ -795,7 +805,9 @@ export function WarLedgerApp({
   const offlineFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // ── Chain picker & Included Contributions filter state ──
-  const [warChains, setWarChains] = useState<FactionChainSummary[]>([]);
+  const [warChains, setWarChains] = useState<FactionChainSummary[]>(
+    () => initialSampleBundle?.chains ?? [],
+  );
   const [chainLoadState, setChainLoadState] = useState<ProgressiveChainLoadState | null>(null);
   const [outsideHitSelection, setOutsideHitSelection] = useState<OutsideHitSelectionConfig>(
     () => createDefaultOutsideHitSelection(),
@@ -816,16 +828,25 @@ export function WarLedgerApp({
   const [savedReports, setSavedReports] = useState<SavedReportRecord[]>([]);
 
   // ── Active War / Snapshot / Scoring / Payout state ──
+  const [isSampleDemo, setIsSampleDemo] = useState<boolean>(() => Boolean(initialSampleBundle));
+  const [sampleWarTarget, setSampleWarTarget] = useState<number | null>(
+    () => initialSampleBundle?.warTarget ?? null,
+  );
   const [selectedWarId, setSelectedWarId] = useState<number | null>(() => {
-    const rawId = initialRawData?.warId ?? initialSnapshot?.report.provenance?.warId;
+    const rawId =
+      initialRawData?.warId ??
+      initialSnapshot?.report.provenance?.warId ??
+      initialSampleBundle?.rawDataset.warId;
     return typeof rawId === 'number' && Number.isFinite(rawId) ? rawId : null;
   });
-  const [rawDataset, setRawDataset] = useState<RawWarDataset | null>(initialRawData);
+  const [rawDataset, setRawDataset] = useState<RawWarDataset | null>(
+    () => initialRawData ?? initialSampleBundle?.rawDataset ?? null,
+  );
   const [snapshotReport, setSnapshotReport] = useState<ReportData | null>(
-    initialRawData ? null : (initialSnapshot?.report ?? null),
+    initialRawData || initialSampleBundle ? null : (initialSnapshot?.report ?? null),
   );
   const [isSnapshotSource, setIsSnapshotSource] = useState<boolean>(
-    Boolean(!initialRawData && initialSnapshot),
+    Boolean(!initialRawData && !initialSampleBundle && initialSnapshot),
   );
   const [activeReportMeta, setActiveReportMeta] = useState<{
     warId: number | string | null;
@@ -834,9 +855,21 @@ export function WarLedgerApp({
     isLive: boolean;
     reportName: string | null;
   }>(() => ({
-    warId: initialRawData?.warId ?? initialSnapshot?.report.provenance?.warId ?? null,
-    from: initialRawData?.from ?? initialSnapshot?.report.provenance?.from ?? null,
-    to: initialRawData?.to ?? initialSnapshot?.report.provenance?.to ?? null,
+    warId:
+      initialRawData?.warId ??
+      initialSnapshot?.report.provenance?.warId ??
+      initialSampleBundle?.rawDataset.warId ??
+      null,
+    from:
+      initialRawData?.from ??
+      initialSnapshot?.report.provenance?.from ??
+      initialSampleBundle?.rawDataset.from ??
+      null,
+    to:
+      initialRawData?.to ??
+      initialSnapshot?.report.provenance?.to ??
+      initialSampleBundle?.rawDataset.to ??
+      null,
     isLive: initialRawData?.isLive ?? false,
     reportName: initialSnapshot?.report.report?.name ?? null,
   }));
@@ -846,11 +879,11 @@ export function WarLedgerApp({
   );
 
   const [payoutInitialState, setPayoutInitialState] = useState<LocalPayoutInitialState | null>(
-    () => initialSnapshot?.payoutState ?? null,
+    () => initialSnapshot?.payoutState ?? initialSampleBundle?.payoutState ?? null,
   );
   const [payoutHydrationVersion, setPayoutHydrationVersion] = useState(0);
   const latestPayoutStateRef = useRef<LocalPayoutState>(
-    normalizeLocalPayoutState(initialSnapshot?.payoutState ?? null),
+    normalizeLocalPayoutState(initialSnapshot?.payoutState ?? initialSampleBundle?.payoutState ?? null),
   );
 
   // ── Fetch progress & cancellation ──
@@ -952,7 +985,7 @@ export function WarLedgerApp({
 
   const warArmoryXanaxAudit = useMemo<WarArmoryXanaxAudit | null>(() => {
     if (
-      !armoryTrackingEnabled ||
+      (!armoryTrackingEnabled && !isSampleDemo) ||
       armoryWindowEvents === null ||
       activeMembers.length === 0 ||
       activeWarWindow.warStart <= 0
@@ -967,6 +1000,7 @@ export function WarLedgerApp({
     });
   }, [
     armoryTrackingEnabled,
+    isSampleDemo,
     armoryWindowEvents,
     activeMembers,
     activeWarWindow.warStart,
@@ -1088,6 +1122,11 @@ export function WarLedgerApp({
   const prevArmoryWarKeyRef = useRef<string>(activeWarIdentityKey);
 
   useEffect(() => {
+    if (isSampleDemo) {
+      prevArmoryWarKeyRef.current = activeWarIdentityKey;
+      return;
+    }
+
     if (prevArmoryWarKeyRef.current !== activeWarIdentityKey) {
       prevArmoryWarKeyRef.current = activeWarIdentityKey;
       clearArmoryWindowState();
@@ -1112,6 +1151,7 @@ export function WarLedgerApp({
 
     void loadWarArmoryXanax();
   }, [
+    isSampleDemo,
     activeWarIdentityKey,
     hasActiveReport,
     armoryTrackingEnabled,
@@ -1743,6 +1783,8 @@ export function WarLedgerApp({
         const savedPayout = await readSavedPayoutForWar(session.factionId, payoutWarKey);
 
         lastWarRestoreStateRef.current = 'done';
+        setIsSampleDemo(false);
+        setSampleWarTarget(null);
         setSelectedWarId(war ? war.warId : null);
         setRawDataset(nextDataset);
         setSnapshotReport(null);
@@ -1870,6 +1912,8 @@ export function WarLedgerApp({
         warResult: resolveWarOutcome(war),
       };
       const savedPayout = await readSavedPayoutForWar(session.factionId, war.warId);
+      setIsSampleDemo(false);
+      setSampleWarTarget(null);
       setSelectedWarId(war.warId);
       setRawDataset(nextDataset);
       setSnapshotReport(null);
@@ -2044,6 +2088,7 @@ export function WarLedgerApp({
   // ── Scoring Rules live update & persistence ──
   const handleScoringConfigChange = (nextConfig: ScoringConfig) => {
     setScoringConfig(nextConfig);
+    if (isSampleDemo) return;
     const factionId = session?.factionId ?? activeReport?.meta.ourFactionId;
     const db = getDb();
     if (factionId && db.isStorageOptedIn()) {
@@ -2060,6 +2105,7 @@ export function WarLedgerApp({
   const handlePayoutStateChange = useCallback(
     (nextState: LocalPayoutState) => {
       latestPayoutStateRef.current = nextState;
+      if (isSampleDemo) return;
       const db = getDb();
       if (!db.isStorageOptedIn() || !activeReport) return;
 
@@ -2068,13 +2114,73 @@ export function WarLedgerApp({
 
       void db.putPayoutState(buildSavedPayoutRecord(factionId, warKey, nextState));
     },
-    [getDb, activeReport, activeReportMeta],
+    [getDb, activeReport, activeReportMeta, isSampleDemo],
   );
 
-  // ── Offline JSON Snapshot Import & Export ──
+  // ── One-Click Sample War Demo (in-memory only; never touches browser storage or real API key) ──
+  const handleLoadSampleWar = useCallback(() => {
+    abortControllerRef.current?.abort();
+    chainAbortControllerRef.current?.abort();
+    armoryAbortRef.current?.abort();
+    lastWarRestoreStateRef.current = 'done';
+
+    const sample = createSampleWarReportData();
+    setImportError(null);
+    setFetchError(null);
+    setIsSampleDemo(true);
+    setSampleWarTarget(sample.warTarget);
+    setIsSnapshotSource(false);
+    setSnapshotReport(null);
+    setRawDataset(sample.rawDataset);
+    setWarChains(sample.chains);
+    setChainLoadState(null);
+    setOutsideHitSelection(createDefaultOutsideHitSelection());
+    setContributions(createDefaultIncludedContributions());
+    setPayoutCutoffTs(null);
+    setSelectedWarId(sample.rawDataset.warId);
+    setActiveReportMeta({
+      warId: sample.rawDataset.warId,
+      from: sample.rawDataset.from,
+      to: sample.rawDataset.to,
+      isLive: false,
+      reportName: null,
+    });
+    setScoringConfig(createDefaultScoringConfig());
+    applyPayoutStateForWar(sample.payoutState);
+    setArmoryWindowEvents(sample.armoryEvents);
+    setArmoryWindowFromCache(false);
+    setArmoryWindowLoading(false);
+    setArmoryWindowError(null);
+    setDeskNotice(null);
+    revealLoadedReport();
+  }, [applyPayoutStateForWar, revealLoadedReport]);
+
+  const handleExitSampleWar = useCallback(() => {
+    setIsSampleDemo(false);
+    setSampleWarTarget(null);
+    setRawDataset(null);
+    setSnapshotReport(null);
+    setIsSnapshotSource(false);
+    setWarChains([]);
+    setSelectedWarId(null);
+    setActiveReportMeta({
+      warId: null,
+      from: null,
+      to: null,
+      isLive: false,
+      reportName: null,
+    });
+    clearArmoryWindowState();
+    setDeskNotice(null);
+    setWireDeskOpen(true);
+  }, [clearArmoryWindowState]);
+
+  // ── Offline Backup File Import & Export ──
   const handleImportSnapshot = useCallback(
     (snapshot: WarReportSnapshot) => {
       lastWarRestoreStateRef.current = 'done';
+      setIsSampleDemo(false);
+      setSampleWarTarget(null);
       setImportError(null);
       setFetchError(null);
       setRawDataset(null);
@@ -2144,6 +2250,7 @@ export function WarLedgerApp({
   };
 
   const handleSaveCurrentReport = async () => {
+    if (isSampleDemo) return;
     const db = getDb();
     if (!db.isStorageOptedIn() || !activeReport) return;
     const warKey = activeReportMeta.warId ?? Date.now();
@@ -2175,6 +2282,8 @@ export function WarLedgerApp({
     options?: { skipScrollReveal?: boolean },
   ) => {
     lastWarRestoreStateRef.current = 'done';
+    setIsSampleDemo(false);
+    setSampleWarTarget(null);
     const db = getDb();
     let hydratedRaw: RawWarDataset | null = null;
     if (record.warId !== null && db.isStorageOptedIn()) {
@@ -2601,7 +2710,7 @@ export function WarLedgerApp({
               ) : (
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-base-content/40 inline-block" aria-hidden="true" />
-                  {isSnapshotSource ? 'Offline backup file' : 'Not connected'}
+                  {isSampleDemo ? 'Sample demo war' : isSnapshotSource ? 'Offline backup file' : 'Not connected'}
                 </span>
               )}
               {storageOptedIn && savedReports.length > 0 && (
@@ -2801,31 +2910,53 @@ export function WarLedgerApp({
                     className="lg:col-span-7"
                   />
 
-                  {/* Column 2: Tear-Out Saved War File Clipping */}
-                  <div className="lg:col-span-5 news-tearout self-start flex flex-col gap-4">
-                    <div className="space-y-2">
-                      <h3 className="text-lg font-bold text-base-content">
-                        Open a Saved War File (Offline)
-                      </h3>
-                      <p className="news-deck">
-                        Open a saved war backup file right in your browser — no API key needed. View stats, copy Discord summaries or spreadsheets, and work out payouts offline.
-                      </p>
-                    </div>
+                  {/* Column 2: Sample War Demo & Offline Backup Clipping */}
+                  <div className="lg:col-span-5 flex flex-col gap-4 self-start">
+                    <div className="news-tearout self-start flex flex-col gap-4 w-full">
+                      <div className="space-y-2">
+                        <h3 className="text-lg font-bold text-base-content">
+                          Try a Sample War First
+                        </h3>
+                        <p className="news-deck">
+                          Explore a full sample war report, charts, payouts, and war movie — no API key needed.
+                        </p>
+                      </div>
 
-                    <div className="space-y-2">
                       <button
                         type="button"
-                        className={`btn btn-outline w-full min-h-11 gap-2 ${tableControlFocus}`}
-                        onClick={() => offlineFileInputRef.current?.click()}
+                        className={`btn btn-secondary w-full min-h-11 gap-2 ${tableControlFocus}`}
+                        onClick={handleLoadSampleWar}
                       >
-                        <Icon name="book" />
-                        <span>Open Saved War File</span>
+                        <Icon name="swords" />
+                        <span>Try Sample War</span>
                       </button>
-                      {importError && (
-                        <div role="alert" className="news-clipping border-error text-xs text-error">
-                          {importError}
-                        </div>
-                      )}
+                    </div>
+
+                    <div className="news-tearout self-start flex flex-col gap-4 w-full">
+                      <div className="space-y-2">
+                        <h3 className="text-lg font-bold text-base-content">
+                          Open a Saved War File (Offline)
+                        </h3>
+                        <p className="news-deck">
+                          Open a saved war backup file right in your browser — no API key needed. View stats, copy Discord summaries or spreadsheets, and work out payouts offline.
+                        </p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          className={`btn btn-outline w-full min-h-11 gap-2 ${tableControlFocus}`}
+                          onClick={() => offlineFileInputRef.current?.click()}
+                        >
+                          <Icon name="book" />
+                          <span>Open Saved War File</span>
+                        </button>
+                        {importError && (
+                          <div role="alert" className="news-clipping border-error text-xs text-error">
+                            {importError}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -2939,6 +3070,28 @@ export function WarLedgerApp({
       {/* ── Front-Page Broadsheet Report Workspace ── */}
       {activeReport && kpis && (
         <article ref={reportArticleRef} aria-label="War Dispatch Ledger">
+          {isSampleDemo && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="px-4 sm:px-8 py-3 border-b border-[var(--theme-separator)] bg-warning/15 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="dispatch-stamp">Sample Demo War</span>
+                <p className="text-sm font-medium text-base-content">
+                  Viewing a sample war report with fictional faction data.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={`btn btn-sm btn-primary min-h-11 shrink-0 ${tableControlFocus}`}
+                onClick={handleExitSampleWar}
+              >
+                Connect Your Real Faction
+              </button>
+            </div>
+          )}
+
           {/* Compact War Headline & Matchup Banner (single source of war title, ID, dates & stamps) */}
           <header className="px-4 sm:px-8 py-3 sm:py-4 border-b border-[var(--theme-separator)]">
             <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
@@ -3358,7 +3511,7 @@ export function WarLedgerApp({
                 meta={activeReport.meta}
                 revives={activeReport.revives.members}
                 scoringConfig={scoringConfig}
-                armoryTrackingEnabled={armoryTrackingEnabled}
+                armoryTrackingEnabled={isSampleDemo ? true : armoryTrackingEnabled}
                 armoryXanaxAudit={warArmoryXanaxAudit}
                 armoryXanaxLoading={armoryWindowLoading}
                 armoryXanaxError={armoryWindowError}
@@ -3366,7 +3519,7 @@ export function WarLedgerApp({
                 xanaxLookbackHours={xanaxLookbackHours}
                 onChangeLookbackHours={setXanaxLookbackHours}
                 onLoadWarArmoryXanax={
-                  apiKeyInput.trim() ? () => void loadWarArmoryXanax() : undefined
+                  !isSampleDemo && apiKeyInput.trim() ? () => void loadWarArmoryXanax() : undefined
                 }
                 onEnableArmoryTracking={() => setArmoryTrackingEnabled(true)}
                 armoryPageHref={armoryPageHref}
@@ -3541,7 +3694,9 @@ export function WarLedgerApp({
                         warId: rawDataset.warId,
                         warStart: rawDataset.from,
                         warEnd: rawDataset.to,
-                        warTarget: wars.find(w => w.warId === rawDataset.warId)?.target ?? null,
+                        warTarget: isSampleDemo
+                          ? sampleWarTarget
+                          : (wars.find(w => w.warId === rawDataset.warId)?.target ?? null),
                         warResult: rawDataset.warResult,
                         isLive: rawDataset.isLive,
                         accolades: accolades.flatMap(member =>
