@@ -113,13 +113,16 @@ import { ApiKeyConnectForm } from './ApiKeyConnectForm';
 import AttacksTable from './AttacksTable';
 import { ChainPickerPanel } from './ChainPickerPanel';
 import { IncludedContributionsPanel } from './IncludedContributionsPanel';
-import { KpiTile } from './KpiTile';
 import {
   LocalPayoutSection,
   normalizeLocalPayoutState,
   type LocalPayoutInitialState,
   type LocalPayoutState,
 } from './LocalPayoutSection';
+import {
+  OverviewExecutiveSummary,
+  type RankedWarScoreSummary,
+} from './OverviewExecutiveSummary';
 import { PrivacyStorageControls } from './PrivacyStorageControls';
 import { ReportCharts } from './ReportCharts';
 import {
@@ -170,6 +173,8 @@ export interface WarLedgerAppProps {
   initialTab?: WarReportTabId;
   /** Optional base URL prefix for static assets (e.g. `import.meta.env.BASE_URL`). */
   baseUrl?: string;
+  /** Optional pre-loaded saved browser reports (used by tests or initial hydration). */
+  initialSavedReports?: SavedReportRecord[];
 }
 
 export interface ReportKpiSummary {
@@ -340,6 +345,88 @@ export function summarizeReportKpis(report: ReportData): ReportKpiSummary {
       ? report.meta.factionMeanValidScore
       : 0,
   };
+}
+
+export type SaveReportButtonState = 'unsaved' | 'saved' | 'modified';
+
+export interface SaveReportButtonStatus {
+  state: SaveReportButtonState;
+  label: string;
+  matchedRecord: SavedReportRecord | null;
+}
+
+function scoringWeightsEqual(
+  a?: ScoringConfig['weights'] | null,
+  b?: ScoringConfig['weights'] | null,
+): boolean {
+  if (!a || !b) return true;
+  return (
+    a.warWin === b.warWin &&
+    a.verifiedAssist === b.verifiedAssist &&
+    a.unverifiedAssist === b.unverifiedAssist &&
+    a.warLoss === b.warLoss &&
+    a.validOutside === b.validOutside &&
+    a.defensiveRevive === b.defensiveRevive &&
+    a.offensiveRevive === b.offensiveRevive &&
+    a.defensiveHosp === b.defensiveHosp
+  );
+}
+
+/**
+ * Determines whether the currently loaded war report is already saved in this browser
+ * and whether its local copy should show "Save in Browser", "Saved in Browser",
+ * or "Update Saved Copy".
+ */
+export function resolveSaveReportButtonState(params: {
+  activeReport: ReportData | null;
+  activeWarId: number | string | null;
+  activeReportName?: string | null;
+  isLive?: boolean;
+  scoringConfig: ScoringConfig;
+  savedReports: SavedReportRecord[];
+}): SaveReportButtonStatus {
+  const { activeReport, activeWarId, activeReportName, isLive, scoringConfig, savedReports } = params;
+  if (!activeReport || savedReports.length === 0) {
+    return { state: 'unsaved', label: 'Save in Browser', matchedRecord: null };
+  }
+
+  const factionId = activeReport.meta.ourFactionId;
+  const fallbackName =
+    activeReportName ??
+    `${ourFactionLabel(activeReport.meta)} vs ${opponentFactionLabel(activeReport.meta)}`;
+
+  const matched =
+    savedReports.find(rec => {
+      if (rec.factionId !== factionId) return false;
+      if (activeWarId !== null) {
+        if (rec.warId !== null && String(rec.warId) === String(activeWarId)) return true;
+        if (rec.id === `saved:${factionId}:${activeWarId}`) return true;
+        return false;
+      }
+      return rec.warId === null && rec.name === fallbackName;
+    }) ?? null;
+
+  if (!matched) {
+    return { state: 'unsaved', label: 'Save in Browser', matchedRecord: null };
+  }
+
+  const savedWeights = matched.scoringConfig
+    ? toScoringConfig(matched.scoringConfig).weights
+    : null;
+  const isModified =
+    Boolean(isLive) ||
+    !scoringWeightsEqual(scoringConfig.weights, savedWeights) ||
+    activeReport.attacks.total !== matched.report.attacks.total ||
+    Math.abs(
+      (activeReport.meta.factionMeanValidScore ?? 0) -
+        (matched.report.meta.factionMeanValidScore ?? 0),
+    ) > 0.001;
+
+  if (isModified) {
+    return { state: 'modified', label: 'Update Saved Copy', matchedRecord: matched };
+  }
+
+  return { state: 'saved', label: 'Saved in Browser', matchedRecord: matched };
 }
 
 export function buildPayoutRosterFromReport(report: ReportData): PayoutRosterMember[] {
@@ -721,6 +808,7 @@ export function WarLedgerApp({
   initialPrivacyOpen = false,
   initialTab = DEFAULT_WAR_REPORT_TAB,
   baseUrl = '',
+  initialSavedReports = [],
 }: WarLedgerAppProps) {
   const dbRef = useRef<LocalDb | null>(providedDb ?? null);
   const getDb = useCallback((): LocalDb => {
@@ -813,7 +901,7 @@ export function WarLedgerApp({
   );
   const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
   const [warCacheMap, setWarCacheMap] = useState<Map<string, CachedWarData>>(() => new Map());
-  const [savedReports, setSavedReports] = useState<SavedReportRecord[]>([]);
+  const [savedReports, setSavedReports] = useState<SavedReportRecord[]>(initialSavedReports);
 
   // ── Active War / Snapshot / Scoring / Payout state ──
   const [selectedWarId, setSelectedWarId] = useState<number | null>(() => {
@@ -2143,11 +2231,38 @@ export function WarLedgerApp({
     triggerSnapshotDownload(blob, filename);
   };
 
+  const saveButtonStatus = useMemo(
+    () =>
+      resolveSaveReportButtonState({
+        activeReport,
+        activeWarId: activeReportMeta.warId,
+        activeReportName: activeReportMeta.reportName,
+        isLive: activeReportMeta.isLive,
+        scoringConfig,
+        savedReports,
+      }),
+    [activeReport, activeReportMeta, scoringConfig, savedReports],
+  );
+
+  const activeRankedWarScore = useMemo<RankedWarScoreSummary | null>(() => {
+    if (selectedWarId === null) return null;
+    const matchedWar = wars.find(w => w.warId === selectedWarId);
+    if (!matchedWar) return null;
+    return {
+      ourScore: matchedWar.ourScore,
+      opposingScore: matchedWar.opposingScore,
+      target: matchedWar.target,
+      isLive: matchedWar.isLive,
+    };
+  }, [selectedWarId, wars]);
+
   const handleSaveCurrentReport = async () => {
     const db = getDb();
     if (!db.isStorageOptedIn() || !activeReport) return;
     const warKey = activeReportMeta.warId ?? Date.now();
-    const id = `saved:${activeReport.meta.ourFactionId}:${warKey}`;
+    const id =
+      saveButtonStatus.matchedRecord?.id ??
+      `saved:${activeReport.meta.ourFactionId}:${warKey}`;
     const name =
       activeReportMeta.reportName ??
       `${ourFactionLabel(activeReport.meta)} vs ${opponentFactionLabel(activeReport.meta)}`;
@@ -3044,9 +3159,16 @@ export function WarLedgerApp({
                 </div>
               )}
 
-              {/* Front-Page Newspaper Box-Score Ledger Band */}
+              {/* Executive Summary: Headline Figures, Top Performers, Needs Attention & Formula */}
+              <OverviewExecutiveSummary
+                report={activeReport}
+                scoringConfig={scoringConfig}
+                rankedWarScore={activeRankedWarScore}
+              />
+
+              {/* Front-Page Newspaper Box-Score Combat & Support Breakdown */}
               <dl
-                aria-label="Front-page war summary figures"
+                aria-label="Front-page war combat and support breakdown"
                 className="news-box-score"
               >
                 <div className="news-box-score-cell space-y-1">
@@ -3085,7 +3207,7 @@ export function WarLedgerApp({
                     {kpis.validOutside.toLocaleString()}
                   </dd>
                   <dd className="text-xs theme-text-muted ledger-num">
-                    {kpis.invalidOutside.toLocaleString()} other outside
+                    Chain-qualified hits
                   </dd>
                 </div>
 
@@ -3102,18 +3224,15 @@ export function WarLedgerApp({
                 </div>
 
                 <div className="news-box-score-cell space-y-1">
-                  <dt className="news-byline">Active Members</dt>
+                  <dt className="news-byline">Hospitalized Teammates</dt>
                   <dd className="text-2xl sm:text-3xl font-bold text-base-content ledger-num">
-                    {kpis.activeMembers.toLocaleString()} / {kpis.totalMembers.toLocaleString()}
+                    {(activeReport.meta.totalDefensiveHosps ?? 0).toLocaleString()}
                   </dd>
                   <dd className="text-xs theme-text-muted ledger-num">
-                    Mean {kpis.factionMeanValidScore.toFixed(1)} pts
+                    Friendly hosps
                   </dd>
                 </div>
               </dl>
-
-              {/* Support & Mean Score Summary + Score Explainer */}
-              <KpiTile meta={activeReport.meta} />
 
               {/* Wire Room Export Desk */}
               <div className="pt-5 border-t border-[var(--theme-separator)] space-y-3">
@@ -3197,11 +3316,13 @@ export function WarLedgerApp({
                   {storageOptedIn && (
                     <button
                       type="button"
-                      className={`btn btn-outline btn-sm min-h-11 gap-1.5 ${tableControlFocus}`}
+                      className={`btn btn-outline btn-sm min-h-11 gap-1.5 ${
+                        saveButtonStatus.state === 'saved' ? 'border-success text-success' : ''
+                      } ${tableControlFocus}`}
                       onClick={() => void handleSaveCurrentReport()}
                     >
-                      <Icon name="book" />
-                      <span>Save in Browser</span>
+                      <Icon name={saveButtonStatus.state === 'saved' ? 'check' : 'book'} />
+                      <span>{saveButtonStatus.label}</span>
                     </button>
                   )}
                 </div>
@@ -3292,17 +3413,29 @@ export function WarLedgerApp({
                                 {member.memberName}
                               </span>
                             </div>
-                            <p className="text-xs ledger-num theme-text-muted">{topAward.metric}</p>
+                            <p className="text-xs ledger-num theme-text-muted">
+                              <strong className="text-base-content font-semibold">{topAward.statLabel}</strong>
+                              {' · '}
+                              <span>{topAward.metric}</span>
+                            </p>
                             <p className="theme-prose text-sm text-base-content/95 leading-snug">
                               {topAward.description}
                             </p>
                             {member.assigned.length > 1 && (
                               <div className="flex flex-wrap gap-1 pt-1">
-                                {member.assigned.slice(1).map(extra => (
-                                  <span key={extra.id} className="badge badge-outline badge-xs">
-                                    +{extra.title}
-                                  </span>
-                                ))}
+                                {member.assigned.slice(1).map(extra => {
+                                  const badgeSummary = `${extra.title}: ${extra.metric} (${extra.statLabel})`;
+                                  return (
+                                    <span
+                                      key={extra.id}
+                                      title={`${badgeSummary} — ${extra.description}`}
+                                      aria-label={badgeSummary}
+                                      className="badge badge-outline badge-xs cursor-help"
+                                    >
+                                      +{extra.title}
+                                    </span>
+                                  );
+                                })}
                               </div>
                             )}
                           </div>

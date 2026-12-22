@@ -403,7 +403,7 @@ test('AttacksTable omits Armory Xanax columns when absent and auto-shows them wi
   const offHtml = renderToStaticMarkup(
     <AttacksTable members={baseMembers} onExportCsv={() => {}} />,
   );
-  assert.match(offHtml, /Choose columns \(12 of 15 shown\)/);
+  assert.match(offHtml, /Choose columns \(15 of 20 shown\)/);
   assert.doesNotMatch(offHtml, /Armory Xanax/);
   assert.doesNotMatch(offHtml, /Attacks \/ Xan/);
 
@@ -411,7 +411,7 @@ test('AttacksTable omits Armory Xanax columns when absent and auto-shows them wi
   const onHtml = renderToStaticMarkup(
     <AttacksTable members={enriched} onExportCsv={() => {}} />,
   );
-  assert.match(onHtml, /Choose columns \(14 of 17 shown\)/);
+  assert.match(onHtml, /Choose columns \(17 of 22 shown\)/);
   assert.match(onHtml, /Armory Xanax/);
   assert.match(onHtml, /Attacks \/ Xan/);
   assert.match(
