@@ -9,10 +9,15 @@ import {
 } from 'react';
 import { Icon } from '../ui/Icon';
 import {
+  clearLoggedInSession,
   forgetApiKey,
+  loadLoggedInSession,
   loadStoredApiKey,
   saveApiKey,
+  saveLoggedInSession,
+  subscribeApiKeyChange,
   type ApiKeyPersistenceMode,
+  type StoredApiKeyResult,
 } from '../../lib/api-key-storage';
 import {
   ARMORY_CATEGORIES,
@@ -52,16 +57,31 @@ export interface ArmoryManagerAppProps {
   initialSession?: TornUserSession | null;
 }
 
-function formatArmoryErrorMessage(err: unknown): string {
+export function shouldAutoFetchArmory(options: {
+  storedApiKey: string | null;
+  hasInitialSnapshot?: boolean;
+}): boolean {
+  if (options.hasInitialSnapshot) return false;
+  return Boolean(options.storedApiKey && options.storedApiKey.trim());
+}
+
+export function formatArmoryErrorMessage(
+  err: unknown,
+  options?: { isAutoConnect?: boolean },
+): string {
   if (err instanceof TornApiError) {
     if (err.kind === 'invalid_key') {
-      return `${err.message} Check Torn Preferences → API Key and paste your key without extra spaces.`;
+      return options?.isAutoConnect
+        ? 'Your saved Torn API key no longer works. Paste a working key from Torn Preferences → API Key, or click Forget Key to remove it.'
+        : 'That Torn API key did not work. Check Torn Preferences → API Key and paste your key without extra spaces.';
     }
     if (err.kind === 'no_faction_access') {
-      return `${err.message} Ensure your Torn faction role has Faction API access (AA) enabled.`;
+      return options?.isAutoConnect
+        ? 'Your saved Torn API key does not have Armory or Vault access yet. Ask a faction leader or co-leader to turn on Faction API access for your role, or use the link above to create a key with Armory and Vault access. Your saved key was kept so your War Report stays connected.'
+        : 'This Torn API key does not have Armory or Vault access. Ask a faction leader or co-leader to turn on Faction API access for your role, or use the link above to create a key with Armory and Vault access.';
     }
     if (err.kind === 'rate_limited') {
-      return `${err.message} Pause a few seconds before retrying.`;
+      return 'Torn asked us to slow down for a moment. Wait a few seconds and try again.';
     }
     return err.message;
   }
@@ -70,7 +90,7 @@ function formatArmoryErrorMessage(err: unknown): string {
   }
   return err instanceof Error
     ? err.message
-    : 'Unable to fetch faction armory data from Torn API. Check your connection and try again.';
+    : 'Could not load faction Armory data from Torn right now. Check your internet connection and try again.';
 }
 
 function formatFetchedAtUtc(iso: string): string {
@@ -105,6 +125,8 @@ export function ArmoryManagerApp({
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const manualCancelRef = useRef(false);
+  const autoFetchStateRef = useRef<'idle' | 'in_flight' | 'done' | 'forgotten'>('idle');
 
   // ── Excel Export State ──
   const [isExporting, setIsExporting] = useState(false);
@@ -120,53 +142,53 @@ export function ArmoryManagerApp({
   const [balanceSortKey, setBalanceSortKey] = useState<MemberBalanceSortKey>('money');
   const [balanceSortDirection, setBalanceSortDirection] = useState<SortDirection>('desc');
 
-  // Hydrate shared API key from sessionStorage / localStorage on mount.
-  useEffect(() => {
-    const stored = loadStoredApiKey();
-    if (stored.apiKey) {
-      setApiKeyInput(stored.apiKey);
-      setApiKeyMode(stored.mode);
-      setRememberApiKey(stored.mode === 'device');
-    }
-    return () => {
-      abortControllerRef.current?.abort();
-    };
-  }, []);
-
   const hasEnteredKey = apiKeyInput.trim().length > 0;
 
   // ── Fetch Armory Data Handler ──
   const runFetch = useCallback(
-    async (rawKey: string, remember: boolean) => {
+    async (
+      rawKey: string,
+      remember: boolean,
+      options?: { isAutoConnect?: boolean },
+    ): Promise<boolean> => {
       const trimmed = rawKey.trim();
       if (!trimmed) {
-        setFetchError('Paste a Torn API key with faction armory permissions to fetch data.');
-        return;
+        setFetchError('Paste a Torn API key with faction Armory access to load data.');
+        return false;
       }
 
+      manualCancelRef.current = false;
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
       setIsFetching(true);
       setFetchError(null);
-      setStatusNotice(null);
+      if (!options?.isAutoConnect) {
+        setStatusNotice(null);
+      }
       setExportNotice(null);
       setExportError(null);
       setFetchProgress({
         phase: 'session',
         step: 1,
         totalSteps: 5,
-        message: 'Connecting to Torn API…',
+        message: 'Connecting to Torn…',
       });
 
       try {
         const result = await fetchArmorySnapshot(trimmed, {
           signal: controller.signal,
-          onProgress: progress => setFetchProgress(progress),
+          onProgress: progress => {
+            if (!controller.signal.aborted) {
+              setFetchProgress(progress);
+            }
+          },
         });
+        if (controller.signal.aborted) return false;
 
         const saved = saveApiKey(trimmed, remember);
+        saveLoggedInSession(result.session, saved.mode === 'device');
         setApiKeyInput(trimmed);
         setApiKeyMode(saved.mode);
         setRememberApiKey(remember);
@@ -175,29 +197,111 @@ export function ArmoryManagerApp({
         setStatusNotice(
           `Loaded ${result.snapshot.totalItems.toLocaleString('en-US')} total units across ${result.snapshot.uniqueItems.toLocaleString('en-US')} unique items for ${result.session.factionName}.`,
         );
+        return true;
       } catch (err) {
-        if (err instanceof TornApiError && err.kind === 'aborted') {
-          setStatusNotice('Armory fetch cancelled.');
-        } else {
-          setFetchError(formatArmoryErrorMessage(err));
+        if (
+          controller.signal.aborted ||
+          (err instanceof TornApiError && err.kind === 'aborted')
+        ) {
+          if (manualCancelRef.current && abortControllerRef.current === controller) {
+            setStatusNotice('Armory load cancelled.');
+          }
+          return false;
         }
+
+        if (err instanceof TornApiError && err.kind === 'invalid_key') {
+          clearLoggedInSession();
+          setSession(null);
+        }
+        // Keep the saved key and faction session intact when a War Report key lacks Armory/Vault access.
+        setFetchError(formatArmoryErrorMessage(err, { isAutoConnect: options?.isAutoConnect }));
+        return false;
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
+          setIsFetching(false);
+          setFetchProgress(null);
         }
-        setIsFetching(false);
-        setFetchProgress(null);
       }
     },
     [],
   );
 
+  // Hydrate shared API key & logged-in session and auto-load Armory on mount.
+  useEffect(() => {
+    let effectCleanedUp = false;
+    const stored = loadStoredApiKey();
+    const cachedSession = loadLoggedInSession();
+    if (stored.apiKey) {
+      setApiKeyInput(stored.apiKey);
+      setApiKeyMode(stored.mode);
+      setRememberApiKey(stored.mode === 'device');
+      if (cachedSession.session && !initialSession) {
+        setSession({
+          userId: cachedSession.session.userId,
+          userName: cachedSession.session.userName,
+          factionId: cachedSession.session.factionId,
+          factionName: cachedSession.session.factionName,
+        });
+      }
+    }
+
+    let startedAutoFetch = false;
+    if (
+      autoFetchStateRef.current === 'idle' &&
+      shouldAutoFetchArmory({
+        storedApiKey: stored.apiKey,
+        hasInitialSnapshot: Boolean(initialSnapshot),
+      }) &&
+      stored.apiKey
+    ) {
+      startedAutoFetch = true;
+      autoFetchStateRef.current = 'in_flight';
+      void runFetch(stored.apiKey, stored.mode === 'device', { isAutoConnect: true }).then(() => {
+        if (!effectCleanedUp && autoFetchStateRef.current === 'in_flight') {
+          autoFetchStateRef.current = 'done';
+        }
+      });
+    }
+
+    return () => {
+      effectCleanedUp = true;
+      if (startedAutoFetch && autoFetchStateRef.current === 'in_flight') {
+        autoFetchStateRef.current = 'idle';
+      }
+      abortControllerRef.current?.abort();
+    };
+  }, [initialSession, initialSnapshot, runFetch]);
+
+  // Keep Armory in sync when the API key is updated or forgotten in another tab/section.
+  useEffect(() => {
+    return subscribeApiKeyChange((next: StoredApiKeyResult) => {
+      if (!next.apiKey) {
+        autoFetchStateRef.current = 'forgotten';
+        manualCancelRef.current = false;
+        abortControllerRef.current?.abort();
+        setApiKeyInput('');
+        setApiKeyMode(null);
+        setRememberApiKey(false);
+        setSession(null);
+        setFetchError(null);
+        return;
+      }
+
+      setApiKeyInput(next.apiKey);
+      setApiKeyMode(next.mode);
+      setRememberApiKey(next.mode === 'device');
+    });
+  }, []);
+
   const handleFetchSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    autoFetchStateRef.current = 'done';
     void runFetch(apiKeyInput, rememberApiKey);
   };
 
   const handleCancelFetch = () => {
+    manualCancelRef.current = true;
     abortControllerRef.current?.abort();
   };
 
@@ -207,10 +311,15 @@ export function ArmoryManagerApp({
     if (trimmed) {
       const saved = saveApiKey(trimmed, checked);
       setApiKeyMode(saved.mode);
+      if (session) {
+        saveLoggedInSession(session, saved.mode === 'device');
+      }
     }
   };
 
   const handleForgetApiKey = () => {
+    autoFetchStateRef.current = 'forgotten';
+    manualCancelRef.current = false;
     abortControllerRef.current?.abort();
     forgetApiKey();
     setApiKeyInput('');
@@ -345,9 +454,9 @@ export function ArmoryManagerApp({
                 {activeFactionName}
               </span>
               <span className="dispatch-stamp">Armory Ledger</span>
-              {snapshot?.factionId && (
+              {(snapshot?.factionId ?? session?.factionId) && (
                 <span className="badge badge-outline badge-sm ledger-num">
-                  Faction #{snapshot.factionId}
+                  Faction #{snapshot?.factionId ?? session?.factionId}
                 </span>
               )}
             </div>

@@ -1,6 +1,7 @@
 import type { StorageLike } from './local-db';
 
 export const API_KEY_STORAGE_KEY = 'torn-pages:api-key';
+export const LOGGED_IN_SESSION_STORAGE_KEY = 'torn-pages:logged-in-session';
 export const API_KEY_CHANGE_EVENT = 'torn-pages:api-key-change';
 
 export type ApiKeyPersistenceMode = 'session' | 'device';
@@ -20,6 +21,27 @@ export interface ApiKeyStorageEnv {
 
 export interface StoredApiKeyResult {
   apiKey: string | null;
+  mode: ApiKeyPersistenceMode | null;
+}
+
+export interface StoredLoginSession {
+  userId: number;
+  userName: string;
+  factionId: number;
+  factionName: string;
+  connectedAt: number;
+}
+
+export interface LoginSessionInput {
+  userId: number;
+  userName: string;
+  factionId: number;
+  factionName: string;
+  connectedAt?: number;
+}
+
+export interface StoredLoginSessionResult {
+  session: StoredLoginSession | null;
   mode: ApiKeyPersistenceMode | null;
 }
 
@@ -87,10 +109,10 @@ export function getApiKeyStatusLabel(
   return 'No key saved';
 }
 
-function safeRead(storage: StorageLike | null): string | null {
+function safeReadKey(storage: StorageLike | null, key: string): string | null {
   if (!storage) return null;
   try {
-    const raw = storage.getItem(API_KEY_STORAGE_KEY);
+    const raw = storage.getItem(key);
     if (typeof raw !== 'string') return null;
     const trimmed = raw.trim();
     return trimmed.length > 0 ? trimmed : null;
@@ -99,22 +121,68 @@ function safeRead(storage: StorageLike | null): string | null {
   }
 }
 
-function safeWrite(storage: StorageLike | null, value: string): boolean {
+function safeWriteKey(storage: StorageLike | null, key: string, value: string): boolean {
   if (!storage) return false;
   try {
-    storage.setItem(API_KEY_STORAGE_KEY, value);
+    storage.setItem(key, value);
     return true;
   } catch {
     return false;
   }
 }
 
-function safeDelete(storage: StorageLike | null): void {
+function safeDeleteKey(storage: StorageLike | null, key: string): void {
   if (!storage) return;
   try {
-    storage.removeItem(API_KEY_STORAGE_KEY);
+    storage.removeItem(key);
   } catch {
     // Ignore storage errors in restricted environments.
+  }
+}
+
+function normalizeLoginSession(value: unknown): StoredLoginSession | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const rec = value as Record<string, unknown>;
+  const userId = rec.userId;
+  const userName = typeof rec.userName === 'string' ? rec.userName.trim() : '';
+  const factionId = rec.factionId;
+  const factionName = typeof rec.factionName === 'string' ? rec.factionName.trim() : '';
+  const rawConnectedAt = rec.connectedAt;
+  const connectedAt =
+    typeof rawConnectedAt === 'number' && Number.isFinite(rawConnectedAt) && rawConnectedAt > 0
+      ? rawConnectedAt
+      : Date.now();
+
+  if (
+    typeof userId !== 'number' ||
+    !Number.isSafeInteger(userId) ||
+    userId <= 0 ||
+    !userName ||
+    typeof factionId !== 'number' ||
+    !Number.isSafeInteger(factionId) ||
+    factionId <= 0 ||
+    !factionName
+  ) {
+    return null;
+  }
+
+  return {
+    userId,
+    userName,
+    factionId,
+    factionName,
+    connectedAt,
+  };
+}
+
+function readSessionFromStorage(storage: StorageLike | null): StoredLoginSession | null {
+  const raw = safeReadKey(storage, LOGGED_IN_SESSION_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return normalizeLoginSession(parsed);
+  } catch {
+    return null;
   }
 }
 
@@ -126,12 +194,12 @@ function safeDelete(storage: StorageLike | null): void {
 export function loadStoredApiKey(env?: ApiKeyStorageEnv): StoredApiKeyResult {
   const { sessionStorage, localStorage } = resolveStorages(env);
 
-  const sessionKey = safeRead(sessionStorage);
+  const sessionKey = safeReadKey(sessionStorage, API_KEY_STORAGE_KEY);
   if (sessionKey) {
     return { apiKey: sessionKey, mode: 'session' };
   }
 
-  const deviceKey = safeRead(localStorage);
+  const deviceKey = safeReadKey(localStorage, API_KEY_STORAGE_KEY);
   if (deviceKey) {
     return { apiKey: deviceKey, mode: 'device' };
   }
@@ -140,9 +208,71 @@ export function loadStoredApiKey(env?: ApiKeyStorageEnv): StoredApiKeyResult {
 }
 
 /**
+ * Persists lightweight non-secret logged-in session identity (`userId`, `userName`,
+ * `factionId`, `factionName`, `connectedAt`) in the same persistence store as the
+ * active API key (`sessionStorage` by default, or `localStorage` when remembered on device).
+ * Never stores the API key itself.
+ */
+export function saveLoggedInSession(
+  session: LoginSessionInput,
+  rememberOnDevice: boolean,
+  env?: ApiKeyStorageEnv,
+): StoredLoginSessionResult {
+  const normalized = normalizeLoginSession(session);
+  if (!normalized) {
+    clearLoggedInSession(env);
+    return { session: null, mode: null };
+  }
+
+  const { sessionStorage, localStorage } = resolveStorages(env);
+  const serialized = JSON.stringify(normalized);
+  if (rememberOnDevice) {
+    safeDeleteKey(sessionStorage, LOGGED_IN_SESSION_STORAGE_KEY);
+    const saved = safeWriteKey(localStorage, LOGGED_IN_SESSION_STORAGE_KEY, serialized);
+    return { session: normalized, mode: saved ? 'device' : null };
+  }
+
+  safeDeleteKey(localStorage, LOGGED_IN_SESSION_STORAGE_KEY);
+  const saved = safeWriteKey(sessionStorage, LOGGED_IN_SESSION_STORAGE_KEY, serialized);
+  return { session: normalized, mode: saved ? 'session' : null };
+}
+
+/**
+ * Loads the persisted logged-in session identity bound to the active stored API key's
+ * persistence mode. Always returns `{ session: null, mode: null }` when no API key is stored.
+ */
+export function loadLoggedInSession(env?: ApiKeyStorageEnv): StoredLoginSessionResult {
+  const storedKey = loadStoredApiKey(env);
+  if (!storedKey.apiKey || !storedKey.mode) {
+    return { session: null, mode: null };
+  }
+
+  const { sessionStorage, localStorage } = resolveStorages(env);
+  const targetStorage = storedKey.mode === 'device' ? localStorage : sessionStorage;
+  const session = readSessionFromStorage(targetStorage);
+  if (!session) {
+    return { session: null, mode: null };
+  }
+
+  return { session, mode: storedKey.mode };
+}
+
+/**
+ * Clears any persisted logged-in session metadata from both sessionStorage and localStorage
+ * without deleting the stored API key itself.
+ */
+export function clearLoggedInSession(env?: ApiKeyStorageEnv): void {
+  const { sessionStorage, localStorage } = resolveStorages(env);
+  safeDeleteKey(sessionStorage, LOGGED_IN_SESSION_STORAGE_KEY);
+  safeDeleteKey(localStorage, LOGGED_IN_SESSION_STORAGE_KEY);
+}
+
+/**
  * Persists a Torn API key to either sessionStorage (default, cleared on tab close)
  * or localStorage (when rememberOnDevice is explicitly true), removing any copy
- * from the other store so only one copy exists. Never writes to IndexedDB or URLs.
+ * from the other store so only one copy exists. Also migrates an active logged-in
+ * session when switching modes for the same key, or clears stale session metadata
+ * when switching to a different key. Never writes to IndexedDB or URLs.
  * Dispatches `torn-pages:api-key-change` so sibling routes/islands stay in sync.
  */
 export function saveApiKey(
@@ -156,15 +286,31 @@ export function saveApiKey(
     return { apiKey: null, mode: null };
   }
 
+  const previousStored = loadStoredApiKey(env);
+  const previousSession =
+    previousStored.apiKey === trimmed ? loadLoggedInSession(env).session : null;
+
   const { sessionStorage, localStorage, eventTarget } = resolveStorages(env);
   let result: StoredApiKeyResult;
   if (rememberOnDevice) {
-    safeDelete(sessionStorage);
-    const saved = safeWrite(localStorage, trimmed);
+    safeDeleteKey(sessionStorage, API_KEY_STORAGE_KEY);
+    safeDeleteKey(sessionStorage, LOGGED_IN_SESSION_STORAGE_KEY);
+    const saved = safeWriteKey(localStorage, API_KEY_STORAGE_KEY, trimmed);
+    if (previousSession && saved) {
+      safeWriteKey(localStorage, LOGGED_IN_SESSION_STORAGE_KEY, JSON.stringify(previousSession));
+    } else if (!previousSession) {
+      safeDeleteKey(localStorage, LOGGED_IN_SESSION_STORAGE_KEY);
+    }
     result = { apiKey: trimmed, mode: saved ? 'device' : null };
   } else {
-    safeDelete(localStorage);
-    const saved = safeWrite(sessionStorage, trimmed);
+    safeDeleteKey(localStorage, API_KEY_STORAGE_KEY);
+    safeDeleteKey(localStorage, LOGGED_IN_SESSION_STORAGE_KEY);
+    const saved = safeWriteKey(sessionStorage, API_KEY_STORAGE_KEY, trimmed);
+    if (previousSession && saved) {
+      safeWriteKey(sessionStorage, LOGGED_IN_SESSION_STORAGE_KEY, JSON.stringify(previousSession));
+    } else if (!previousSession) {
+      safeDeleteKey(sessionStorage, LOGGED_IN_SESSION_STORAGE_KEY);
+    }
     result = { apiKey: trimmed, mode: saved ? 'session' : null };
   }
 
@@ -173,13 +319,16 @@ export function saveApiKey(
 }
 
 /**
- * Immediately clears the Torn API key from both sessionStorage and localStorage,
- * notifying cross-route listeners via `torn-pages:api-key-change`.
+ * Immediately clears the Torn API key and any persisted login session metadata
+ * from both sessionStorage and localStorage, notifying cross-route listeners via
+ * `torn-pages:api-key-change`.
  */
 export function forgetApiKey(env?: ApiKeyStorageEnv): void {
   const { sessionStorage, localStorage, eventTarget } = resolveStorages(env);
-  safeDelete(sessionStorage);
-  safeDelete(localStorage);
+  safeDeleteKey(sessionStorage, API_KEY_STORAGE_KEY);
+  safeDeleteKey(localStorage, API_KEY_STORAGE_KEY);
+  safeDeleteKey(sessionStorage, LOGGED_IN_SESSION_STORAGE_KEY);
+  safeDeleteKey(localStorage, LOGGED_IN_SESSION_STORAGE_KEY);
   dispatchApiKeyChange(eventTarget, { apiKey: null, mode: null });
 }
 

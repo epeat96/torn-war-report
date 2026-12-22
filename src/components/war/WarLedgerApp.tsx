@@ -12,10 +12,15 @@ import {
 import { AccoladeMark, Icon } from '../ui/Icon';
 import { assignAccolades, type MemberAccoladeData } from '../../lib/accolades';
 import {
+  clearLoggedInSession,
   forgetApiKey,
+  loadLoggedInSession,
   loadStoredApiKey,
   saveApiKey,
+  saveLoggedInSession,
+  subscribeApiKeyChange,
   type ApiKeyPersistenceMode,
+  type StoredApiKeyResult,
 } from '../../lib/api-key-storage';
 import { downloadCsv } from '../../lib/csv-export';
 import { buildWarCsvExport } from '../../lib/csv-war-report';
@@ -413,20 +418,55 @@ function buildSavedPayoutRecord(
   };
 }
 
-function formatTornErrorGuidance(err: unknown): string {
+function formatTornErrorGuidance(
+  err: unknown,
+  options?: { isAutoConnect?: boolean },
+): string {
   if (err instanceof TornApiError) {
     if (err.kind === 'invalid_key') {
-      return `${err.message} Check your Torn Preferences → API Key and ensure a Limited Access key is pasted without extra spaces.`;
+      return options?.isAutoConnect
+        ? 'Your saved Torn API key no longer works. Paste a working key from Torn Preferences → API Key, or click Forget Key to remove it.'
+        : 'That Torn API key did not work. Check Torn Preferences → API Key and paste a Limited Access key without extra spaces.';
     }
     if (err.kind === 'no_faction_access') {
-      return `${err.message} Ask your faction leadership to grant API Access to your faction role.`;
+      return 'Your Torn API key does not have faction access. Ask a faction leader or co-leader to turn on Faction API access for your role, or create a new key with faction access.';
     }
     if (err.kind === 'rate_limited') {
-      return `${err.message} Wait a few seconds before trying again.`;
+      return 'Torn asked us to slow down for a moment. Wait a few seconds and try again.';
     }
     return err.message;
   }
   return err instanceof Error ? err.message : 'Could not reach Torn right now. Check your internet connection and try again.';
+}
+
+export function isSharedReadOnlyHash(hash: string | null | undefined): boolean {
+  if (!hash) return false;
+  const trimmed = hash.trim();
+  if (!trimmed) return false;
+  const normalized = trimmed.toLowerCase();
+  if (
+    normalized === '#where-all-started' ||
+    normalized === '#where-it-all-started' ||
+    normalized === '#demo=24k' ||
+    normalized === '#demo=diamond24k' ||
+    normalized.startsWith('#movie=') ||
+    normalized.includes('&movie=')
+  ) {
+    return true;
+  }
+  return Boolean(extractMovieDataFromHash(trimmed) || extractSharePayloadFromHash(trimmed));
+}
+
+export function shouldAutoConnectWarLedger(options: {
+  storedApiKey: string | null;
+  hash?: string | null;
+  hasSharedSnapshot?: boolean;
+  hasSharedMovie?: boolean;
+}): boolean {
+  if (!options.storedApiKey || !options.storedApiKey.trim()) return false;
+  if (options.hasSharedSnapshot || options.hasSharedMovie) return false;
+  if (isSharedReadOnlyHash(options.hash)) return false;
+  return true;
 }
 
 // ── Main Broadsheet Workspace Component ─────────────────────────────────────
@@ -464,6 +504,8 @@ export function WarLedgerApp({
   const [isConnecting, setIsConnecting] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [connectionNeedsScopedKey, setConnectionNeedsScopedKey] = useState(false);
+  const connectAbortControllerRef = useRef<AbortController | null>(null);
+  const autoConnectStateRef = useRef<'idle' | 'in_flight' | 'done' | 'forgotten'>('idle');
   const [warIdLookupError, setWarIdLookupError] = useState<string | null>(null);
   const [sharedSnapshot, setSharedSnapshot] = useState<ShareablePayoutSnapshot | null>(null);
   const [sharedMovie, setSharedMovie] = useState<DecodedSharedWarMovie | null>(null);
@@ -781,13 +823,6 @@ export function WarLedgerApp({
 
   useEffect(() => {
     let active = true;
-    const stored = loadStoredApiKey();
-    if (stored.apiKey) {
-      setApiKeyInput(stored.apiKey);
-      setApiKeyMode(stored.mode);
-      setRememberApiKey(stored.mode === 'device');
-    }
-
     const db = getDb();
     const optedIn = db.isStorageOptedIn();
     setStorageOptedIn(optedIn);
@@ -809,33 +844,47 @@ export function WarLedgerApp({
     };
   }, [getDb, refreshLocalIndex]);
 
-  // ── Connect to Torn API v2 ──
+  // ── Connect to Torn API ──
   const connectWithKey = useCallback(
-    async (rawKey: string, remember: boolean) => {
+    async (
+      rawKey: string,
+      remember: boolean,
+      options?: { isAutoConnect?: boolean },
+    ): Promise<boolean> => {
       const trimmed = rawKey.trim();
       if (!trimmed) {
         setConnectionError('Paste a Limited Access Torn API key to connect.');
-        return;
+        return false;
       }
+
+      connectAbortControllerRef.current?.abort();
+      const controller = new AbortController();
+      connectAbortControllerRef.current = controller;
 
       setIsConnecting(true);
       setConnectionError(null);
       setConnectionNeedsScopedKey(false);
-      setDeskNotice(null);
+      if (!options?.isAutoConnect) {
+        setDeskNotice(null);
+      }
 
       try {
-        const userSession = await validateApiKey(trimmed);
+        const userSession = await validateApiKey(trimmed, { signal: controller.signal });
+        if (controller.signal.aborted) return false;
+
         const saved = saveApiKey(trimmed, remember);
+        saveLoggedInSession(userSession, saved.mode === 'device');
         setApiKeyInput(trimmed);
         setApiKeyMode(saved.mode);
         setRememberApiKey(remember);
+        setSession(userSession);
 
         const [rankedWars, factionMembers] = await Promise.all([
-          fetchRankedWars(trimmed, userSession.factionId),
-          fetchFactionMembers(trimmed, userSession.factionId),
+          fetchRankedWars(trimmed, userSession.factionId, { signal: controller.signal }),
+          fetchFactionMembers(trimmed, userSession.factionId, { signal: controller.signal }),
         ]);
+        if (controller.signal.aborted) return false;
 
-        setSession(userSession);
         setWars(rankedWars);
         setRoster(factionMembers);
 
@@ -845,22 +894,123 @@ export function WarLedgerApp({
             db.getScoringPreset(userSession.factionId),
             refreshLocalIndex(userSession.factionId),
           ]);
-          setScoringConfig(toScoringConfig(preset?.config ?? null));
+          if (!controller.signal.aborted) {
+            setScoringConfig(toScoringConfig(preset?.config ?? null));
+          }
         } else {
           setScoringConfig(prev => toScoringConfig(prev));
         }
+        return true;
       } catch (err) {
-        setConnectionError(formatTornErrorGuidance(err));
+        if (
+          controller.signal.aborted ||
+          (err instanceof TornApiError && err.kind === 'aborted')
+        ) {
+          return false;
+        }
+
+        if (
+          err instanceof TornApiError &&
+          (err.kind === 'invalid_key' || err.kind === 'no_faction_access')
+        ) {
+          clearLoggedInSession();
+          setSession(null);
+          setWars([]);
+          setRoster([]);
+        }
+
+        setConnectionError(formatTornErrorGuidance(err, { isAutoConnect: options?.isAutoConnect }));
         setConnectionNeedsScopedKey(isMissingPermissionError(err));
+        return false;
       } finally {
-        setIsConnecting(false);
+        if (connectAbortControllerRef.current === controller) {
+          connectAbortControllerRef.current = null;
+          setIsConnecting(false);
+        }
       }
     },
     [getDb, refreshLocalIndex],
   );
 
+  // ── Hydrate saved API key & auto-reconnect on mount ──
+  useEffect(() => {
+    let effectCleanedUp = false;
+    const stored = loadStoredApiKey();
+    const cachedSession = loadLoggedInSession();
+    const currentHash = typeof window !== 'undefined' ? window.location.hash : '';
+
+    if (stored.apiKey) {
+      setApiKeyInput(stored.apiKey);
+      setApiKeyMode(stored.mode);
+      setRememberApiKey(stored.mode === 'device');
+    }
+
+    let startedAutoConnect = false;
+    if (
+      autoConnectStateRef.current === 'idle' &&
+      shouldAutoConnectWarLedger({
+        storedApiKey: stored.apiKey,
+        hash: currentHash,
+      }) &&
+      stored.apiKey
+    ) {
+      if (cachedSession.session) {
+        setSession({
+          userId: cachedSession.session.userId,
+          userName: cachedSession.session.userName,
+          factionId: cachedSession.session.factionId,
+          factionName: cachedSession.session.factionName,
+        });
+      }
+      startedAutoConnect = true;
+      autoConnectStateRef.current = 'in_flight';
+      void connectWithKey(stored.apiKey, stored.mode === 'device', {
+        isAutoConnect: true,
+      }).then(() => {
+        if (!effectCleanedUp && autoConnectStateRef.current === 'in_flight') {
+          autoConnectStateRef.current = 'done';
+        }
+      });
+    }
+
+    return () => {
+      effectCleanedUp = true;
+      if (startedAutoConnect && autoConnectStateRef.current === 'in_flight') {
+        autoConnectStateRef.current = 'idle';
+      }
+      connectAbortControllerRef.current?.abort();
+    };
+  }, [connectWithKey]);
+
+  // ── Sync API key / logout across tabs & routes ──
+  useEffect(() => {
+    return subscribeApiKeyChange((next: StoredApiKeyResult) => {
+      if (!next.apiKey) {
+        autoConnectStateRef.current = 'forgotten';
+        connectAbortControllerRef.current?.abort();
+        abortControllerRef.current?.abort();
+        chainAbortControllerRef.current?.abort();
+        setApiKeyInput('');
+        setApiKeyMode(null);
+        setRememberApiKey(false);
+        setSession(null);
+        setWars([]);
+        setRoster([]);
+        setConnectionError(null);
+        setConnectionNeedsScopedKey(false);
+        setFetchError(null);
+        return;
+      }
+
+      setApiKeyInput(next.apiKey);
+      setApiKeyMode(next.mode);
+      setRememberApiKey(next.mode === 'device');
+    });
+  }, []);
+
   const handleConnectSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    autoConnectStateRef.current = 'done';
     void connectWithKey(apiKeyInput, rememberApiKey);
   };
 
@@ -890,11 +1040,17 @@ export function WarLedgerApp({
     if (trimmed) {
       const saved = saveApiKey(trimmed, remember);
       setApiKeyMode(saved.mode);
+      if (session) {
+        saveLoggedInSession(session, saved.mode === 'device');
+      }
     }
   };
 
   const handleForgetApiKey = () => {
+    autoConnectStateRef.current = 'forgotten';
+    connectAbortControllerRef.current?.abort();
     abortControllerRef.current?.abort();
+    chainAbortControllerRef.current?.abort();
     forgetApiKey();
     setApiKeyInput('');
     setApiKeyMode(null);
@@ -903,8 +1059,9 @@ export function WarLedgerApp({
     setWars([]);
     setRoster([]);
     setConnectionError(null);
+    setConnectionNeedsScopedKey(false);
     setFetchError(null);
-    setDeskNotice('Disconnected and cleared your Torn API key from memory, session, and device storage.');
+    setDeskNotice('Disconnected and removed your Torn API key from this browser.');
   };
 
   // ── Opt-In Storage & Clear All ──
@@ -925,7 +1082,10 @@ export function WarLedgerApp({
   };
 
   const handleClearAllLocalData = async () => {
+    autoConnectStateRef.current = 'forgotten';
+    connectAbortControllerRef.current?.abort();
     abortControllerRef.current?.abort();
+    chainAbortControllerRef.current?.abort();
     const db = getDb();
     await db.clearAllLocalData();
     forgetApiKey();
@@ -1948,32 +2108,43 @@ export function WarLedgerApp({
               </div>
             )}
 
-            <WarPickerPanel
-              wars={wars}
-              selectedWarId={selectedWarId}
-              onSelectWar={war => {
-                void handleSelectWar(war).then(() => {
-                  const key = apiKeyInput.trim();
-                  if (key) {
-                    void loadWarChainsInBackground(
-                      key,
-                      war.start,
-                      war.end > 0 ? war.end : Math.floor(Date.now() / 1000),
-                    );
-                  }
-                });
-              }}
-              onLookupWarId={warId => void handleLookupWarId(warId)}
-              warIdError={warIdLookupError}
-              onFetchCustomRange={range => void handleFetchCustomRange(range)}
-              onIncrementalRefresh={war => void handleIncrementalRefresh(war)}
-              onRefreshFinalFlags={war => void handleRefreshFinalFlags(war)}
-              cachedWarIds={cachedWarIds}
-              needsFinalRefreshWarIds={needsFinalRefreshWarIds}
-              isFetching={isFetching}
-              progress={fetchProgress}
-              onCancelFetch={handleCancelFetch}
-            />
+            {isConnecting && wars.length === 0 ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="news-clipping flex items-center gap-3 text-sm"
+              >
+                <span className="loading loading-spinner loading-sm text-primary" aria-hidden="true" />
+                <span>Loading your faction&apos;s Ranked Wars and member list from Torn…</span>
+              </div>
+            ) : (
+              <WarPickerPanel
+                wars={wars}
+                selectedWarId={selectedWarId}
+                onSelectWar={war => {
+                  void handleSelectWar(war).then(() => {
+                    const key = apiKeyInput.trim();
+                    if (key) {
+                      void loadWarChainsInBackground(
+                        key,
+                        war.start,
+                        war.end > 0 ? war.end : Math.floor(Date.now() / 1000),
+                      );
+                    }
+                  });
+                }}
+                onLookupWarId={warId => void handleLookupWarId(warId)}
+                warIdError={warIdLookupError}
+                onFetchCustomRange={range => void handleFetchCustomRange(range)}
+                onIncrementalRefresh={war => void handleIncrementalRefresh(war)}
+                onRefreshFinalFlags={war => void handleRefreshFinalFlags(war)}
+                cachedWarIds={cachedWarIds}
+                needsFinalRefreshWarIds={needsFinalRefreshWarIds}
+                isFetching={isFetching}
+                progress={fetchProgress}
+                onCancelFetch={handleCancelFetch}
+              />
+            )}
           </div>
         )}
 
