@@ -95,9 +95,15 @@ export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
       },
       {
         category: 'fixed',
-        title: 'Cleaner Payout Numbers, Tables & Phone Layout',
+        title: 'Accurate Payout Respect Math, Per-War Drafts & Unified API Key Link',
         summary:
-          'Fixed large payout numbers breaking onto two lines, kept player and item names pinned while scrolling wide tables sideways, folded the Attack column picker by default, fixed Armory phone alignment, and tightened the top bar on phones.',
+          'Fixed Payouts Respect weight and The Respected award to use actual Respect instead of Score, isolated payout drafts per war so rules never leak across wars, added a confirmation step before Reset to defaults, unified the ready-made Torn API key link across War Report and Armory, kept your loaded war open when switching between Armory and War Report, and aligned cross-tab counts, revives, Fair Fight, and award icons.',
+      },
+      {
+        category: 'fixed',
+        title: 'Cleaner Payout Numbers, Tables, Charts & Phone Layout',
+        summary:
+          'Fixed large payout numbers and usernames breaking onto multiple lines, removed the double sticky header collision on Payouts, reset scroll cleanly on tab switches, fixed chart label clipping and legend spacing, kept player and item names pinned while scrolling wide tables sideways, folded the Attack column picker by default, simplified the Armory tracking switch, and tightened the top bar on phones.',
       },
     ],
   },
