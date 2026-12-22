@@ -24,7 +24,7 @@ test('buildTornScopedApiKeyUrl builds Torn pre-filled creation link with exact m
   assert.equal(params.get('title'), 'Torn War Report');
   assert.equal(
     params.get('faction'),
-    'basic,attacks,rankedwarreport,chains,chainreport,balance,armor,boosters,caches,cesium,drugs,medical,temporary,weapons',
+    'basic,attacks,rankedwarreport,chains,chainreport,balance,armor,boosters,caches,cesium,drugs,medical,temporary,weapons,armorynews',
   );
   assert.equal(params.get('torn'), 'stats');
   assert.equal(params.get('market'), 'itemmarket');
