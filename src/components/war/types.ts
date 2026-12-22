@@ -41,6 +41,10 @@ export interface MemberAttackMetrics {
   chainBonusHits?: number;
   mugs?: number;
   stalemates?: number;
+  armoryXanaxUsed?: number;
+  armoryXanaxPulled?: number;
+  armoryXanaxTotal?: number;
+  attacksPerXanax?: number | null;
 }
 
 export interface MemberReviveMetrics {
