@@ -165,6 +165,7 @@ test('reconciles consumables with live stock, canonical name, category, and impl
     retrievedOrGiven: 15,
     loaned: 0,
     returned: 0,
+    consumedTemporary: 0,
     netLoggedChange: 50,
     currentAvailable: 80,
     currentLoaned: 0,
@@ -243,6 +244,7 @@ test('keeps gear loan and return actions neutral in netLoggedChange and reconcil
     retrievedOrGiven: 0,
     loaned: 3,
     returned: 2,
+    consumedTemporary: 0,
     netLoggedChange: 2,
     currentAvailable: 1,
     currentLoaned: 1,
@@ -832,4 +834,78 @@ test('repairs legacy "themselves" self-given events and uses latest username for
   assert.equal(rows[0].memberId, 2166829);
   assert.equal(rows[0].memberName, 'CrazyPanda');
   assert.equal(rows[0].retrievedOrGiven, 3);
+});
+
+test('reconciles loaned temporary items consumed in combat without a used or returned log', () => {
+  const events: ArmoryLedgerEvent[] = [
+    makeEvent({
+      id: 'fg-dep',
+      timestamp: 1000,
+      action: 'deposited',
+      itemName: 'Flash Grenade',
+      itemKey: 'flash grenade',
+      quantity: 27,
+    }),
+    makeEvent({
+      id: 'fg-loan-1',
+      timestamp: 1100,
+      action: 'loaned',
+      itemName: 'Flash Grenade',
+      itemKey: 'flash grenade',
+      quantity: 1,
+    }),
+    makeEvent({
+      id: 'fg-loan-2',
+      timestamp: 1200,
+      action: 'loaned',
+      itemName: 'Flash Grenade',
+      itemKey: 'flash grenade',
+      quantity: 5,
+    }),
+  ];
+
+  // Case 1: All 6 loaned Flash Grenades thrown in combat (21 avail / 0 loaned)
+  const snapshotAllThrown = makeSnapshot([
+    makeArmoryItem({
+      id: 222,
+      name: 'Flash Grenade',
+      category: 'temporary',
+      available: 21,
+      loaned: 0,
+    }),
+  ]);
+  const report1 = buildArmoryReconciliation(
+    events,
+    snapshotAllThrown,
+    makeMeta({ fullHistoryComplete: true }),
+  );
+  const fg1 = report1.items.find((r) => r.itemKey === 'flash grenade')!;
+  assert.equal(fg1.deposited, 27);
+  assert.equal(fg1.loaned, 6);
+  assert.equal(fg1.returned, 0);
+  assert.equal(fg1.consumedTemporary, 6);
+  assert.equal(fg1.netLoggedChange, 21);
+  assert.equal(fg1.impliedStartingStock, 0);
+  assert.equal(fg1.status, 'reconciled');
+
+  // Case 2: 4 thrown and 2 still currently loaned (21 avail / 2 loaned = 23 stock)
+  const snapshotPartialLoaned = makeSnapshot([
+    makeArmoryItem({
+      id: 222,
+      name: 'Flash Grenade',
+      category: 'temporary',
+      available: 21,
+      loaned: 2,
+    }),
+  ]);
+  const report2 = buildArmoryReconciliation(
+    events,
+    snapshotPartialLoaned,
+    makeMeta({ fullHistoryComplete: true }),
+  );
+  const fg2 = report2.items.find((r) => r.itemKey === 'flash grenade')!;
+  assert.equal(fg2.consumedTemporary, 4);
+  assert.equal(fg2.netLoggedChange, 23);
+  assert.equal(fg2.impliedStartingStock, 0);
+  assert.equal(fg2.status, 'reconciled');
 });

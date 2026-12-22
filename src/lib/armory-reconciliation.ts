@@ -20,6 +20,7 @@ export interface ArmoryReconciliationRow {
   retrievedOrGiven: number;
   loaned: number;
   returned: number;
+  consumedTemporary: number;
   netLoggedChange: number;
   currentAvailable: number | null;
   currentLoaned: number | null;
@@ -244,9 +245,6 @@ export function buildArmoryReconciliation(
     const loaned = acc?.loaned ?? 0;
     const returned = acc?.returned ?? 0;
 
-    // Loaned and returned gear stay faction-owned and do not change owned stock.
-    const netLoggedChange = deposited - used - retrievedOrGiven;
-
     let currentAvailable: number | null = null;
     let currentLoaned: number | null = null;
     let currentStock: number | null = null;
@@ -256,6 +254,19 @@ export function buildArmoryReconciliation(
       currentAvailable = live?.available ?? 0;
       currentLoaned = live?.loaned ?? 0;
       currentStock = currentAvailable + currentLoaned;
+    }
+
+    // Weapons & armor stay faction-owned while loaned. Temporary items (grenades,
+    // flashbangs, smoke, pepper spray, etc.) are loaned via Torn's loan log but
+    // permanently consumed when thrown in combat with no "used" or "returned" log.
+    const consumedTemporary =
+      category === 'temporary' && currentLoaned !== null
+        ? Math.max(0, loaned - returned - currentLoaned)
+        : 0;
+
+    const netLoggedChange = deposited - used - retrievedOrGiven - consumedTemporary;
+
+    if (currentStock !== null) {
       impliedStartingStock = currentStock - netLoggedChange;
     }
 
@@ -272,6 +283,7 @@ export function buildArmoryReconciliation(
       retrievedOrGiven,
       loaned,
       returned,
+      consumedTemporary,
       netLoggedChange,
       currentAvailable,
       currentLoaned,

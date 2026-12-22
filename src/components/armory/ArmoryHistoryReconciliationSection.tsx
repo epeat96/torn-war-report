@@ -998,6 +998,11 @@ export function ArmoryHistoryReconciliationSection({
                           <dd className="ledger-num text-base-content">
                             {row.loaned.toLocaleString('en-US')} /{' '}
                             {row.returned.toLocaleString('en-US')}
+                            {row.consumedTemporary > 0 && (
+                              <span className="block text-[11px] theme-text-muted">
+                                {row.consumedTemporary.toLocaleString('en-US')} used in fights
+                              </span>
+                            )}
                           </dd>
                         </div>
                         <div>
@@ -1022,8 +1027,9 @@ export function ArmoryHistoryReconciliationSection({
             )}
 
             <p className="text-xs theme-text-muted">
-              Loaned and returned gear stay faction-owned. Status compares Current Stock against Net
-              Logged Change: <strong>Reconciled</strong> means an exact match,{' '}
+              Loaned weapons and armor stay faction-owned; loaned temporary items that were neither
+              returned nor still on loan are counted as used in fights. Status compares Current
+              Stock against Net Logged Change: <strong>Reconciled</strong> means an exact match,{' '}
               <strong>+N before logs</strong> means items already on hand before the oldest saved
               log, and <strong>Needs review</strong> means more left than logs show entering
               {reconciliation.otherEvents.length > 0
@@ -1552,7 +1558,16 @@ function ReconciliationDesktopRow({
         {row.retrievedOrGiven.toLocaleString('en-US')}
       </td>
       <td className="text-right ledger-num whitespace-nowrap">
-        {row.loaned.toLocaleString('en-US')} / {row.returned.toLocaleString('en-US')}
+        <div className="space-y-0.5">
+          <div>
+            {row.loaned.toLocaleString('en-US')} / {row.returned.toLocaleString('en-US')}
+          </div>
+          {row.consumedTemporary > 0 && (
+            <div className="text-[11px] theme-text-muted">
+              {row.consumedTemporary.toLocaleString('en-US')} used in fights
+            </div>
+          )}
+        </div>
       </td>
       <td className="text-right ledger-num font-semibold text-base-content whitespace-nowrap">
         {formatSignedInteger(row.netLoggedChange)}
