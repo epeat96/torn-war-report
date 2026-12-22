@@ -51,6 +51,45 @@ export interface StorageLike {
  */
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: '0.3.13',
+    date: '2026-12-22',
+    headline: 'One-Click Sample Demos, Executive War Summary, Upgraded Attacks Table & Payouts',
+    summary:
+      'Try a full Sample War or Sample Armory with one click before pasting an API key, spot top performers, 0-hit members, and outside-hit waste right on Overview and Attacks & Assists, copy a ready-to-post Discord Payout Summary, override individual slacker exclusions, and save offline Armory backup files.',
+    entries: [
+      {
+        category: 'new',
+        title: 'One-Click Try Sample War & Try Sample Armory',
+        summary:
+          'New faction leaders can explore a full sample Ranked War (Overview, Charts, Attacks, Payouts, and War Movie) and a full sample Armory (including History & Reconciliation) with one click—no Torn API key needed.',
+      },
+      {
+        category: 'new',
+        title: 'Overview Executive Summary, Award Stats & Inline Scoring Formula',
+        summary:
+          'Added a top-of-page executive summary showing headline war score, total respect, active vs. 0-hit participation, top performers, and a Needs Attention box for 0-hit members and non-chain outside hitters. Every Front-Page Award card now shows the winning number, secondary badges include helpful hover notes, and How Scores Work shows your live point formula.',
+      },
+      {
+        category: 'new',
+        title: 'Upgraded Attacks & Assists Table + Charts 0-Hit Toggle',
+        summary:
+          'Other outside hits, Respect, and Avg Fair Fight now show by default on Attacks & Assists while all-zero optional columns stay tucked away until needed. Added member search, quick filters (0 war hits, Below average, Has outside hits), Mugs / Overseas / Retaliations columns, a Totals row, Torn profile links, and an Include 0-hit members switch on Charts.',
+      },
+      {
+        category: 'new',
+        title: 'Discord Payout Summary, Slacker Overrides & Waste Penalty Rules',
+        summary:
+          'Added a one-click Copy Discord Payout Summary button on Payouts, Respect and Avg Fair Fight columns plus a Totals footer row, inline tags showing which bonus or penalty rule fired for each member, an Include anyway override for excused members below the minimum hit count, and new custom rule triggers for Other Outside Hits and Armory Xanax Taken.',
+      },
+      {
+        category: 'new',
+        title: 'Offline Armory Backup Files & Consistent TCT Times',
+        summary:
+          'Save and reload Armory backup files (including saved armory history) directly from the Armory page, show Saved in Browser when viewing an already-saved war report, and display every timestamp across the site, Discord summaries, and Excel spreadsheets in TCT.',
+      },
+    ],
+  },
+  {
     version: '0.3.12',
     date: '2026-12-22',
     headline: 'Armory Xanax Audit, Full Armory History, War Charts & Seamless Login',
