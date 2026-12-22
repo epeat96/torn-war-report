@@ -576,3 +576,62 @@ test('attributes self-given items ("to themselves") to the actor and repairs leg
   assert.equal(repaired.attributedMemberId, 4256719);
   assert.equal(repaired.attributedMemberName, 'Jvnee');
 });
+
+test('parses Organized Crime (cat=crime) armory item deposits including Xanax and multi-item drops while ignoring cash vault deposits', () => {
+  const stageFright = parseArmoryNewsEntry({
+    id: 'oc-xan-1',
+    timestamp: 1_797_502_507,
+    text: `<a href="http://www.torn.com/profiles.php?XID=4397591">hexyyyy</a>, <a href="http://www.torn.com/profiles.php?XID=3403956">Gemo143</a>, and <a href="http://www.torn.com/profiles.php?XID=4256719">Jvnee</a> successfully completed Stage Fright receiving 12x Xanax which has been deposited into the faction armory (+118.00) <a href="#">[view]</a>`,
+  });
+  assert.equal(stageFright.action, 'deposited');
+  assert.equal(stageFright.itemName, 'Xanax');
+  assert.equal(stageFright.itemKey, 'xanax');
+  assert.equal(stageFright.quantity, 12);
+  assert.equal(stageFright.attributedMemberId, null);
+  assert.equal(stageFright.attributedMemberName, 'Organized Crime');
+
+  const multiItem = parseArmoryNewsEntry({
+    id: 'oc-med-1',
+    timestamp: 1_795_508_949,
+    text: `SwishSigma, Lord_Hurgler, and RayXBruh successfully completed First Aid and Abet receiving 9x Morphine, 2x Small First Aid Kit, and 1x Box of Medical Supplies which has been deposited into the faction armory (+26.00) [view]`,
+  });
+  assert.equal(multiItem.action, 'deposited');
+  assert.equal(multiItem.itemName, 'Morphine');
+  assert.equal(multiItem.quantity, 9);
+  assert.deepEqual(multiItem.secondaryMovements, [
+    { action: 'deposited', itemName: 'Small First Aid Kit', itemKey: 'small first aid kit', quantity: 2 },
+    { action: 'deposited', itemName: 'Box of Medical Supplies', itemKey: 'box of medical supplies', quantity: 1 },
+  ]);
+
+  const cashOnly = parseArmoryNewsEntry({
+    id: 'oc-cash-1',
+    timestamp: 1_797_589_145,
+    text: `RayXBruh, OutbackIFFI, and Jvnee successfully completed Mob Mentality receiving $1,077,000 which has been deposited into the faction vault (+46.00) [view]`,
+  });
+  assert.equal(cashOnly.action, 'other');
+  assert.equal(cashOnly.itemKey, null);
+});
+
+test('parses Ranked War (cat=rankedWar) cache reward deposits and ignores bonus respect tokens', () => {
+  const rwMulti = parseArmoryNewsEntry({
+    id: 'rw-cache-1',
+    timestamp: 1_790_000_000,
+    text: `Rosharan Vanguard ranked up from Silver I to Silver II and received 2,163 bonus respect, 1x Heavy Arms Cache, 1x Melee Cache, 1x Small Arms Cache `,
+  });
+  assert.equal(rwMulti.action, 'deposited');
+  assert.equal(rwMulti.itemName, 'Heavy Arms Cache');
+  assert.equal(rwMulti.itemKey, 'heavy arms cache');
+  assert.equal(rwMulti.quantity, 1);
+  assert.equal(rwMulti.attributedMemberName, 'Ranked War Reward');
+  assert.deepEqual(rwMulti.secondaryMovements, [
+    { action: 'deposited', itemName: 'Melee Cache', itemKey: 'melee cache', quantity: 1 },
+    { action: 'deposited', itemName: 'Small Arms Cache', itemKey: 'small arms cache', quantity: 1 },
+  ]);
+
+  const rwRespectOnly = parseArmoryNewsEntry({
+    id: 'rw-respect-only',
+    timestamp: 1_790_000_001,
+    text: `The Dark Covenant remained at Silver and received 657 bonus respect`,
+  });
+  assert.equal(rwRespectOnly.action, 'other');
+});

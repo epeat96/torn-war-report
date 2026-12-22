@@ -623,7 +623,7 @@ export function ArmoryManagerApp({
 
   // ── Historical Backfill & Incremental Sync Handlers ──
   const runHistorySync = useCallback(
-    (mode: 'backfill' | 'incremental') => {
+    (mode: 'backfill' | 'incremental', options?: { forceFullReload?: boolean }) => {
       if (!armoryTrackingEnabledRef.current || historySyncState.isRunning) return;
 
       const actionLabel =
@@ -701,6 +701,7 @@ export function ArmoryManagerApp({
               db,
               signal: controller.signal,
               onProgress: handleProgress,
+              ...(options?.forceFullReload ? { forceFullReload: true } : {}),
             })
           : syncIncrementalArmoryNews({
               apiKey: key,
@@ -756,6 +757,10 @@ export function ArmoryManagerApp({
 
   const handleStartOrResumeBackfill = useCallback(() => {
     runHistorySync('backfill');
+  }, [runHistorySync]);
+
+  const handleReloadFullHistory = useCallback(() => {
+    runHistorySync('backfill', { forceFullReload: true });
   }, [runHistorySync]);
 
   const handlePauseOrStopBackfill = useCallback(() => {
@@ -1539,6 +1544,7 @@ export function ArmoryManagerApp({
                   reconciliation={reconciliation}
                   syncState={historySyncState}
                   onStartOrResumeBackfill={handleStartOrResumeBackfill}
+                  onReloadFullHistory={handleReloadFullHistory}
                   onPauseBackfill={handlePauseOrStopBackfill}
                   onStopBackfill={handlePauseOrStopBackfill}
                   onCheckNewEntries={handleCheckNewEntries}

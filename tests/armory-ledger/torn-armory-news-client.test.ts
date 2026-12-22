@@ -995,3 +995,98 @@ test('handles real Torn API v2 sort=DESC prev=from (newer) / next=to (older) lin
   );
 });
 
+test('runArmoryHistoricalBackfill follows nanostamp cursors for dense same-second bursts and pulls crime + rankedWar armory rewards without storing vault cash noise', async () => {
+  const { db } = createInMemoryLocalDb(true);
+  const requestedUrls: string[] = [];
+
+  const mockFetch: typeof fetch = async (input) => {
+    const urlStr = String(input);
+    requestedUrls.push(urlStr);
+    const parsed = new URL(urlStr);
+    const cat = parsed.searchParams.get('cat');
+    const nano = parsed.searchParams.get('nanostamp');
+
+    if (cat === 'armoryAction,armoryDeposit') {
+      if (!nano) {
+        return jsonResponse({
+          news: [
+            { id: 'burst-1', timestamp: 1_777_918_463, text: 'That_bitch deposited 1x Axe' },
+          ],
+          _metadata: {
+            links: {
+              prev: 'https://api.torn.com/v2/faction/news?limit=100&cat=armoryAction,armoryDeposit&nanostamp=1777918463500000000&sort=desc',
+              next: null,
+            },
+          },
+        });
+      }
+      if (nano === '1777918463500000000') {
+        return jsonResponse({
+          news: [
+            { id: 'burst-2', timestamp: 1_777_918_463, text: 'That_bitch deposited 1x Spear' },
+          ],
+          _metadata: { links: { prev: null, next: null } },
+        });
+      }
+    }
+
+    if (cat === 'crime') {
+      return jsonResponse({
+        news: [
+          {
+            id: 'oc-xan-12',
+            timestamp: 1_797_502_507,
+            text: 'hexyyyy and Jvnee successfully completed Stage Fright receiving 12x Xanax which has been deposited into the faction armory (+118.00) [view]',
+          },
+          {
+            id: 'oc-cash-skip',
+            timestamp: 1_797_589_145,
+            text: 'RayXBruh and Jvnee successfully completed Mob Mentality receiving $1,077,000 which has been deposited into the faction vault (+46.00) [view]',
+          },
+        ],
+        _metadata: { links: { prev: null, next: null } },
+      });
+    }
+
+    if (cat === 'rankedWar') {
+      return jsonResponse({
+        news: [
+          {
+            id: 'rw-melee',
+            timestamp: 1_795_000_000,
+            text: 'The Dark Covenant remained at Silver and received 657 bonus respect, 1x Melee Cache',
+          },
+        ],
+        _metadata: { links: { prev: null, next: null } },
+      });
+    }
+
+    throw new Error(`Unexpected request: ${urlStr}`);
+  };
+
+  const result = await runArmoryHistoricalBackfill({
+    apiKey: 'TEST_KEY',
+    factionId: 56416,
+    db,
+    fetchFn: mockFetch,
+    nowTs: 1_798_000_000,
+    includeRewardCategories: true,
+  });
+
+  assert.equal(result.completed, true);
+  assert.ok(requestedUrls.some(u => u.includes('nanostamp=1777918463500000000')));
+  assert.ok(requestedUrls.some(u => u.includes('cat=crime')));
+  assert.ok(requestedUrls.some(u => u.includes('cat=rankedWar')));
+
+  const saved = await db.listArmoryLedgerEvents(56416);
+  const byId = new Map(saved.map(e => [e.id, e]));
+  assert.equal(saved.length, 4, 'saves both same-second burst items + OC Xanax + RW Cache, skipping vault cash');
+  assert.ok(byId.has('burst-1'));
+  assert.ok(byId.has('burst-2'));
+  assert.equal(byId.get('oc-xan-12')?.itemKey, 'xanax');
+  assert.equal(byId.get('oc-xan-12')?.quantity, 12);
+  assert.equal(byId.get('rw-melee')?.itemKey, 'melee cache');
+  assert.equal(byId.has('oc-cash-skip'), false);
+});
+
+

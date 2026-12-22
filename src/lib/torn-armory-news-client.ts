@@ -24,6 +24,7 @@ import {
 
 export const ARMORY_NEWS_ENDPOINT = `${TORN_API_BASE_URL}/faction/news`;
 export const ARMORY_NEWS_CATEGORIES = 'armoryAction,armoryDeposit';
+export const ARMORY_REWARD_NEWS_CATEGORIES = ['crime', 'rankedWar'] as const;
 export const ARMORY_NEWS_PAGE_LIMIT = 100;
 
 const INCREMENTAL_OVERLAP_SECONDS = 60;
@@ -49,6 +50,19 @@ export interface ArmoryNewsClientOptions {
   onProgress?: (progress: ArmoryNewsSyncProgress) => void;
   maxPages?: number;
   nowTs?: number;
+  /**
+   * When true, historical backfill and incremental sync also pull faction `crime` and
+   * `rankedWar` news (keeping only entries that deposit items into the faction armory,
+   * such as Stage Fright Xanax and Ranked War Caches). Defaults to true for live browser
+   * calls (`fetchFn === undefined`) and false when a custom test `fetchFn` is provided
+   * unless explicitly opted in.
+   */
+  includeRewardCategories?: boolean;
+  /**
+   * When true, `runArmoryHistoricalBackfill` walks full history from `nowTs` backward even
+   * if `fullHistoryComplete` was previously marked true (useful after parser/source updates).
+   */
+  forceFullReload?: boolean;
 }
 
 export interface WarArmoryWindowResult {
@@ -198,21 +212,27 @@ function buildAuthHeaders(apiKey: string): Record<string, string> {
 }
 
 function buildArmoryNewsUrl(params: {
+  cat?: string;
   direction: 'asc' | 'desc';
   from?: number | null;
   to?: number | null;
+  nanostamp?: string | null;
 }): string {
   const search = new URLSearchParams({
-    cat: ARMORY_NEWS_CATEGORIES,
+    cat: params.cat ?? ARMORY_NEWS_CATEGORIES,
     limit: String(ARMORY_NEWS_PAGE_LIMIT),
     sort: params.direction === 'asc' ? 'ASC' : 'DESC',
     striptags: 'false',
   });
-  if (params.from !== undefined && params.from !== null) {
-    search.set('from', String(params.from));
-  }
-  if (params.to !== undefined && params.to !== null) {
-    search.set('to', String(params.to));
+  if (params.nanostamp) {
+    search.set('nanostamp', params.nanostamp);
+  } else {
+    if (params.from !== undefined && params.from !== null) {
+      search.set('from', String(params.from));
+    }
+    if (params.to !== undefined && params.to !== null) {
+      search.set('to', String(params.to));
+    }
   }
   const url = new URL(ARMORY_NEWS_ENDPOINT);
   url.search = search.toString();
@@ -359,6 +379,195 @@ function extractDirectionalLinkCursor(
   }
 
   return null;
+}
+
+function extractDirectionalNanostamp(
+  data: Record<string, unknown>,
+  direction: 'asc' | 'desc',
+): string | null {
+  const keys: ReadonlyArray<'prev' | 'next'> = direction === 'desc' ? ['prev', 'next'] : ['next', 'prev'];
+  for (const key of keys) {
+    const { url: rawUrl } = extractMetadataLink(data, key);
+    if (rawUrl === null) continue;
+    const parsedUrl = assertTrustedNewsUrl(rawUrl);
+    const values = parsedUrl.searchParams.getAll('nanostamp');
+    if (values.length === 1) {
+      const trimmed = values[0].trim();
+      if (/^\d+$/.test(trimmed)) {
+        return trimmed;
+      }
+    }
+  }
+  return null;
+}
+
+function shouldIncludeRewardCategories(options: ArmoryNewsClientOptions): boolean {
+  if (options.includeRewardCategories !== undefined) {
+    return options.includeRewardCategories;
+  }
+  return options.fetchFn === undefined;
+}
+
+async function syncSupplementaryRewardCategories(params: {
+  mode: 'backfill' | 'incremental';
+  factionId: number;
+  db: LocalDb;
+  options: ArmoryNewsClientOptions;
+  activeLimiter: TornRateLimiter | null;
+  tracker: ReturnType<typeof createProgressTracker>;
+  priority: TornRequestPriority;
+  fromTs?: number | null;
+  toTs?: number | null;
+  pagesLoadedRef: { count: number };
+  eventsFetchedRef: { count: number };
+  latestMetaRef: { meta: ArmoryLedgerMeta };
+}): Promise<{ paused: boolean }> {
+  const {
+    mode,
+    factionId,
+    db,
+    options,
+    activeLimiter,
+    tracker,
+    priority,
+    fromTs,
+    toTs,
+    pagesLoadedRef,
+    eventsFetchedRef,
+    latestMetaRef,
+  } = params;
+
+  const maxPages =
+    options.maxPages !== undefined && Number.isFinite(options.maxPages)
+      ? Math.max(1, Math.floor(options.maxPages))
+      : Number.POSITIVE_INFINITY;
+
+  for (const cat of ARMORY_REWARD_NEWS_CATEGORIES) {
+    const label = cat === 'crime' ? 'organized crime armory rewards' : 'ranked war cache rewards';
+    const seenIds = new Set<string>();
+    let nanostamp: string | null = null;
+    let cursorTo: number | null = mode === 'incremental' ? (toTs ?? null) : null;
+    const stopBeforeTs = mode === 'incremental' && typeof fromTs === 'number' ? fromTs : null;
+    const seenNanostamps = new Set<string>();
+
+    while (pagesLoadedRef.count < maxPages) {
+      if (options.signal?.aborted || !db.isStorageOptedIn()) {
+        return { paused: true };
+      }
+
+      const url = buildArmoryNewsUrl({
+        cat,
+        direction: 'desc',
+        ...(nanostamp ? { nanostamp } : cursorTo !== null ? { to: cursorTo } : {}),
+      });
+
+      let data: Record<string, unknown>;
+      try {
+        data = await fetchArmoryNewsPage(url, priority, options, activeLimiter, tracker);
+      } catch (err) {
+        if (options.signal?.aborted || isAbortException(err)) {
+          return { paused: true };
+        }
+        // Gracefully skip supplementary category if this key lacks access or category is unavailable
+        if (err instanceof TornApiError && (err.kind === 'no_faction_access' || err.code === 21)) {
+          break;
+        }
+        throw err;
+      }
+
+      if (!db.isStorageOptedIn()) {
+        return { paused: true };
+      }
+
+      pagesLoadedRef.count += 1;
+      const rawEntries = extractRawNewsEntries(data);
+      if (rawEntries.length === 0) {
+        break;
+      }
+
+      const armoryDeposits: ArmoryLedgerEvent[] = [];
+      let newRawCount = 0;
+      let minTs: number | null = null;
+
+      for (const raw of rawEntries) {
+        if (!seenIds.has(raw.id)) {
+          seenIds.add(raw.id);
+          newRawCount += 1;
+        }
+        if (minTs === null || raw.timestamp < minTs) {
+          minTs = raw.timestamp;
+        }
+        const parsed = parseArmoryNewsEntry(raw);
+        if (parsed.action === 'deposited' && parsed.itemKey !== null && parsed.quantity > 0) {
+          armoryDeposits.push(parsed);
+        }
+      }
+
+      if (armoryDeposits.length > 0) {
+        eventsFetchedRef.count += armoryDeposits.length;
+        const savedMeta = await db.putArmoryLedgerBatch(factionId, armoryDeposits);
+        if (!savedMeta) {
+          return { paused: true };
+        }
+        latestMetaRef.meta = savedMeta;
+      }
+
+      tracker.emit({
+        pagesLoaded: pagesLoadedRef.count,
+        eventsFetched: eventsFetchedRef.count,
+        totalSavedEvents: latestMetaRef.meta.totalEvents,
+        oldestTsReached: latestMetaRef.meta.oldestSyncedTs,
+        newestTsReached: latestMetaRef.meta.newestSyncedTs,
+        cooldownWaitMs: null,
+        message: `Checking ${label} (page ${pagesLoadedRef.count}, ${latestMetaRef.meta.totalEvents} entries saved)…`,
+      });
+
+      if (stopBeforeTs !== null && minTs !== null && minTs < stopBeforeTs) {
+        break;
+      }
+
+      const nextNano = extractDirectionalNanostamp(data, 'desc');
+      if (nextNano && !seenNanostamps.has(nextNano)) {
+        seenNanostamps.add(nextNano);
+        nanostamp = nextNano;
+        cursorTo = null;
+        continue;
+      }
+
+      const linkTo = extractDirectionalLinkCursor(data, 'desc', {
+        ...(cursorTo !== null ? { to: cursorTo } : {}),
+      });
+      if (newRawCount === 0) {
+        break;
+      }
+      if (rawEntries.length >= ARMORY_NEWS_PAGE_LIMIT) {
+        const nextTo =
+          linkTo !== null && (cursorTo === null || linkTo < cursorTo)
+            ? linkTo
+            : minTs !== null && (cursorTo === null || minTs < cursorTo)
+              ? minTs
+              : minTs !== null && minTs > 1
+                ? minTs - 1
+                : null;
+        if (nextTo === null || nextTo <= 0 || (cursorTo !== null && nextTo >= cursorTo)) {
+          break;
+        }
+        nanostamp = null;
+        cursorTo = nextTo;
+        continue;
+      }
+
+      if (linkTo !== null && (cursorTo === null || linkTo < cursorTo)) {
+        nanostamp = null;
+        cursorTo = linkTo;
+        continue;
+      }
+
+      break;
+    }
+  }
+
+  return { paused: false };
 }
 
 function extractMetadataLink(
@@ -947,6 +1156,27 @@ export async function syncIncrementalArmoryNews(
       }
       cursorFrom = nextFrom;
     }
+
+    if (shouldIncludeRewardCategories(options) && db.isStorageOptedIn() && !options.signal?.aborted) {
+      const pagesLoadedRef = { count: pagesLoaded };
+      const eventsFetchedRef = { count: eventsFetched };
+      const latestMetaRef = { meta: latestMeta };
+      await syncSupplementaryRewardCategories({
+        mode: 'incremental',
+        factionId,
+        db,
+        options,
+        activeLimiter,
+        tracker,
+        priority: 'foreground',
+        fromTs,
+        toTs,
+        pagesLoadedRef,
+        eventsFetchedRef,
+        latestMetaRef,
+      });
+      latestMeta = latestMetaRef.meta;
+    }
   } finally {
     tracker.dispose();
   }
@@ -981,8 +1211,11 @@ export async function runArmoryHistoricalBackfill(
       ? Math.max(1, Math.floor(options.maxPages))
       : Number.POSITIVE_INFINITY;
 
+  const forceFullReload = Boolean(options.forceFullReload);
+
   // Step 1 (optional top-up): capture newer entries first if we already synced up to some timestamp
   if (
+    !forceFullReload &&
     latestMeta.newestSyncedTs !== null &&
     !isRangeCovered(latestMeta.coveredRanges, latestMeta.newestSyncedTs, nowTs)
   ) {
@@ -1001,7 +1234,7 @@ export async function runArmoryHistoricalBackfill(
     }
   }
 
-  if (latestMeta.fullHistoryComplete) {
+  if (!forceFullReload && latestMeta.fullHistoryComplete) {
     return { meta: latestMeta, completed: true, paused: false };
   }
 
@@ -1009,13 +1242,15 @@ export async function runArmoryHistoricalBackfill(
     return { meta: latestMeta, completed: false, paused: true };
   }
 
-  // Step 2: walk backward from oldestSyncedTs (or nowTs on first run)
+  // Step 2: walk backward from oldestSyncedTs (or nowTs on first run / forceFullReload)
   const activeLimiter = resolveRateLimiter(options);
   const tracker = createProgressTracker('backfill', activeLimiter, options.onProgress);
 
-  let cursorTo = latestMeta.oldestSyncedTs ?? nowTs;
+  let cursorTo = forceFullReload ? nowTs : (latestMeta.oldestSyncedTs ?? nowTs);
+  let cursorNanostamp: string | null = null;
+  const seenNanostamps = new Set<string>();
   const boundaryExisting =
-    cursorTo > 0
+    !forceFullReload && cursorTo > 0
       ? await db.getArmoryLedgerEventsInRange(factionId, cursorTo, cursorTo)
       : [];
   const seenIds = new Set<string>(boundaryExisting.map(e => e.id));
@@ -1024,14 +1259,14 @@ export async function runArmoryHistoricalBackfill(
   let eventsFetched = 0;
 
   try {
-    while (pagesLoaded < maxPages && cursorTo > 0) {
+    while (pagesLoaded < maxPages && (cursorNanostamp !== null || cursorTo > 0)) {
       if (options.signal?.aborted || !db.isStorageOptedIn()) {
         return { meta: latestMeta, completed: false, paused: true };
       }
 
       const url = buildArmoryNewsUrl({
         direction: 'desc',
-        to: cursorTo,
+        ...(cursorNanostamp ? { nanostamp: cursorNanostamp } : { to: cursorTo }),
       });
 
       let data: Record<string, unknown>;
@@ -1059,6 +1294,29 @@ export async function runArmoryHistoricalBackfill(
       const pageEvents = rawEntries.map(parseArmoryNewsEntry);
 
       if (pageEvents.length === 0) {
+        if (shouldIncludeRewardCategories(options)) {
+          const pagesLoadedRef = { count: pagesLoaded };
+          const eventsFetchedRef = { count: eventsFetched };
+          const latestMetaRef = { meta: latestMeta };
+          const sup = await syncSupplementaryRewardCategories({
+            mode: 'backfill',
+            factionId,
+            db,
+            options,
+            activeLimiter,
+            tracker,
+            priority: 'backfill',
+            pagesLoadedRef,
+            eventsFetchedRef,
+            latestMetaRef,
+          });
+          pagesLoaded = pagesLoadedRef.count;
+          eventsFetched = eventsFetchedRef.count;
+          latestMeta = latestMetaRef.meta;
+          if (sup.paused) {
+            return { meta: latestMeta, completed: false, paused: true };
+          }
+        }
         const doneTop = Math.max(cursorTo, latestMeta.newestSyncedTs ?? nowTs);
         const finalMeta = await db.putArmoryLedgerBatch(factionId, [], {
           fullHistoryComplete: true,
@@ -1094,16 +1352,23 @@ export async function runArmoryHistoricalBackfill(
       }
       eventsFetched += newCount;
 
+      const nextNano = extractDirectionalNanostamp(data, 'desc');
       const linkTo = extractDirectionalLinkCursor(data, 'desc', {
         to: cursorTo,
       });
 
-      // Compute next backward cursor while preserving identical-timestamp boundary siblings
-      // and guaranteeing strict monotonic decrease (nextTo < cursorTo) so infinite loops cannot occur.
+      // Prefer Torn's exact sub-second nanostamp cursor when available so dense same-second
+      // bulk deposits are never truncated across page boundaries. Otherwise fall back to
+      // strict monotonic second-precision `to` pagination.
       let reachedEnd = false;
+      let nextNanostamp: string | null = null;
       let nextTo: number | null = null;
 
-      if (newCount === 0) {
+      if (nextNano && !seenNanostamps.has(nextNano)) {
+        seenNanostamps.add(nextNano);
+        nextNanostamp = nextNano;
+        nextTo = minTs ?? cursorTo;
+      } else if (newCount === 0) {
         if (
           pageEvents.length >= ARMORY_NEWS_PAGE_LIMIT &&
           minTs !== null &&
@@ -1138,7 +1403,11 @@ export async function runArmoryHistoricalBackfill(
         reachedEnd = true;
       }
 
-      if (!reachedEnd && (nextTo === null || nextTo <= 0 || nextTo >= cursorTo)) {
+      if (
+        !reachedEnd &&
+        nextNanostamp === null &&
+        (nextTo === null || nextTo <= 0 || nextTo >= cursorTo)
+      ) {
         reachedEnd = true;
       }
 
@@ -1162,7 +1431,7 @@ export async function runArmoryHistoricalBackfill(
       const savedMeta = await db.putArmoryLedgerBatch(factionId, pageEvents, {
         oldestSyncedTs: nextOldestTs,
         newestSyncedTs: nextNewestTs,
-        fullHistoryComplete: reachedEnd ? true : undefined,
+        fullHistoryComplete: reachedEnd && !shouldIncludeRewardCategories(options) ? true : undefined,
         addCoveredRange: coveredRange,
       });
 
@@ -1178,16 +1447,58 @@ export async function runArmoryHistoricalBackfill(
         oldestTsReached: latestMeta.oldestSyncedTs,
         newestTsReached: latestMeta.newestSyncedTs,
         cooldownWaitMs: null,
-        message: reachedEnd
+        message: reachedEnd && !shouldIncludeRewardCategories(options)
           ? `Finished loading all armory history (${latestMeta.totalEvents} entries saved).`
           : `Loaded page ${pagesLoaded} (${latestMeta.totalEvents} entries saved)…`,
       });
 
       if (reachedEnd) {
+        if (shouldIncludeRewardCategories(options)) {
+          const pagesLoadedRef = { count: pagesLoaded };
+          const eventsFetchedRef = { count: eventsFetched };
+          const latestMetaRef = { meta: latestMeta };
+          const sup = await syncSupplementaryRewardCategories({
+            mode: 'backfill',
+            factionId,
+            db,
+            options,
+            activeLimiter,
+            tracker,
+            priority: 'backfill',
+            pagesLoadedRef,
+            eventsFetchedRef,
+            latestMetaRef,
+          });
+          pagesLoaded = pagesLoadedRef.count;
+          eventsFetched = eventsFetchedRef.count;
+          latestMeta = latestMetaRef.meta;
+          if (sup.paused) {
+            return { meta: latestMeta, completed: false, paused: true };
+          }
+          const finalMeta = await db.putArmoryLedgerBatch(factionId, [], {
+            fullHistoryComplete: true,
+            addCoveredRange: coveredRange,
+          });
+          if (finalMeta) {
+            latestMeta = finalMeta;
+          }
+          tracker.emit({
+            pagesLoaded,
+            eventsFetched,
+            totalSavedEvents: latestMeta.totalEvents,
+            oldestTsReached: latestMeta.oldestSyncedTs,
+            newestTsReached: latestMeta.newestSyncedTs,
+            cooldownWaitMs: null,
+            message: `Finished loading all armory history (${latestMeta.totalEvents} entries saved).`,
+          });
+        }
         return { meta: latestMeta, completed: true, paused: false };
       }
 
-      cursorTo = nextTo!;
+      cursorNanostamp = nextNanostamp;
+      if (nextTo !== null) {
+        cursorTo = nextTo;
+      }
     }
   } finally {
     tracker.dispose();

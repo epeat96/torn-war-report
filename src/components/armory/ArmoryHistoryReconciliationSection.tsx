@@ -28,6 +28,7 @@ export interface ArmoryHistoryReconciliationSectionProps {
   reconciliation: ArmoryReconciliationReport;
   syncState: ArmoryHistorySyncState;
   onStartOrResumeBackfill: () => void;
+  onReloadFullHistory?: () => void;
   onPauseBackfill: () => void;
   onStopBackfill: () => void;
   onCheckNewEntries: () => void;
@@ -157,6 +158,7 @@ export function ArmoryHistoryReconciliationSection({
   reconciliation,
   syncState,
   onStartOrResumeBackfill,
+  onReloadFullHistory,
   onPauseBackfill,
   onStopBackfill,
   onCheckNewEntries,
@@ -467,14 +469,25 @@ export function ArmoryHistoryReconciliationSection({
                   )}
 
                   {fullHistoryComplete && (
-                    <button
-                      type="button"
-                      className={`btn btn-primary min-h-11 gap-1.5 ${tableControlFocus}`}
-                      onClick={onCheckNewEntries}
-                    >
-                      <Icon name="refresh" />
-                      <span>Check for New Entries</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className={`btn btn-primary min-h-11 gap-1.5 ${tableControlFocus}`}
+                        onClick={onCheckNewEntries}
+                      >
+                        <Icon name="refresh" />
+                        <span>Check for New Entries</span>
+                      </button>
+                      {onReloadFullHistory && (
+                        <button
+                          type="button"
+                          className={`btn btn-outline min-h-11 ${tableControlFocus}`}
+                          onClick={onReloadFullHistory}
+                        >
+                          Reload Full History
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               ) : (

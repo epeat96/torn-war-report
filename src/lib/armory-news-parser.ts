@@ -97,6 +97,12 @@ const FILLED_BLOOD_BAG_RE =
   /^filled\s+one\s+of\s+the\s+faction['’]s\s+(.+?)\s+to\s+create\s+(?:a|an)\s+(.+?)\.?$/i;
 const OPENED_SUPPLY_BOX_RE =
   /^opened\s+(?:a|an|one\s+of\s+the\s+faction['’]s)\s+(.+?)\s+and\s+gained\s+(.+?)\s+which\s+(?:has|have|was|were)\s+been\s+placed\s+in\s+the\s+(?:faction(?:['’]s)?\s+)?armory\.?$/i;
+const OC_ARMORY_REWARD_RE =
+  /^.+?\s+successfully\s+completed\s+.+?\s+receiving\s+(.+?)\s+which\s+(?:has|have)\s+been\s+deposited\s+into\s+the\s+faction(?:['’]s)?\s+armory(?:\s*\([^)]*\))?(?:\s*\[view\])?\.?$/i;
+const RANKED_WAR_REWARD_RE =
+  /^.+?\s+(?:remained\s+at|ranked\s+up\s+from|ranked\s+down\s+from|won|lost)\b.*?\breceived\s+(.+?)(?:\s*\[view\])?\.?$/i;
+const NON_ITEM_REWARD_RE =
+  /^(?:\$[\d,]+|[\d,.]+\s+(?:bonus\s+)?respect|[\d,]+\s+points?|nothing)$/i;
 
 const DEPOSITED_ARMORY_RE = /^(?:deposited|added)\s+(.+?)\s+(?:into|to)\s+the\s+faction(?:['’]s)?\s+armory\.?$/i;
 const DEPOSITED_SHORT_RE = new RegExp(
@@ -481,9 +487,105 @@ function parseActionClause(clause: string): ParsedActionClause | null {
   return null;
 }
 
+function splitRewardItemList(rawList: string): Array<{ quantity: number; itemName: string }> {
+  const parts = rawList
+    .split(/\s*,\s*(?:and\s+)?|\s+and\s+/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const items: Array<{ quantity: number; itemName: string }> = [];
+  for (const part of parts) {
+    if (NON_ITEM_REWARD_RE.test(part)) continue;
+    // Require an explicit quantity (e.g. "12x Xanax", "1x Melee Cache", "a Box of Medical Supplies")
+    // so non-item prose tokens are never misparsed as armory items.
+    const hasExplicitQty =
+      QTY_X_ITEM_RE.test(part) ||
+      QTY_SPACE_ITEM_RE.test(part) ||
+      ARTICLE_ITEM_RE.test(part);
+    if (!hasExplicitQty) continue;
+    const parsed = parseQuantityAndItem(part);
+    if (parsed.itemName && parsed.quantity > 0 && !NON_ITEM_REWARD_RE.test(parsed.itemName)) {
+      items.push({ quantity: parsed.quantity, itemName: parsed.itemName });
+    }
+  }
+  return items;
+}
+
+function parseFactionRewardDeposit(
+  rawText: string,
+  entry: RawTornNewsEntry,
+): ArmoryLedgerEvent | null {
+  const ocMatch = OC_ARMORY_REWARD_RE.exec(rawText);
+  if (ocMatch) {
+    const items = splitRewardItemList(ocMatch[1]);
+    if (items.length > 0) {
+      const [first, ...rest] = items;
+      const secondaryMovements: ArmorySecondaryMovement[] = rest.map((item) => ({
+        action: 'deposited',
+        itemName: item.itemName,
+        itemKey: normalizeArmoryItemKey(item.itemName),
+        quantity: item.quantity,
+      }));
+      return {
+        id: entry.id,
+        timestamp: entry.timestamp,
+        action: 'deposited',
+        actorId: null,
+        actorName: 'Organized Crime',
+        targetId: null,
+        targetName: null,
+        attributedMemberId: null,
+        attributedMemberName: 'Organized Crime',
+        itemName: first.itemName,
+        itemKey: normalizeArmoryItemKey(first.itemName),
+        quantity: first.quantity,
+        ...(secondaryMovements.length > 0 ? { secondaryMovements } : {}),
+        rawText,
+      };
+    }
+  }
+
+  const rwMatch = RANKED_WAR_REWARD_RE.exec(rawText);
+  if (rwMatch) {
+    const items = splitRewardItemList(rwMatch[1]);
+    if (items.length > 0) {
+      const [first, ...rest] = items;
+      const secondaryMovements: ArmorySecondaryMovement[] = rest.map((item) => ({
+        action: 'deposited',
+        itemName: item.itemName,
+        itemKey: normalizeArmoryItemKey(item.itemName),
+        quantity: item.quantity,
+      }));
+      return {
+        id: entry.id,
+        timestamp: entry.timestamp,
+        action: 'deposited',
+        actorId: null,
+        actorName: 'Ranked War Reward',
+        targetId: null,
+        targetName: null,
+        attributedMemberId: null,
+        attributedMemberName: 'Ranked War Reward',
+        itemName: first.itemName,
+        itemKey: normalizeArmoryItemKey(first.itemName),
+        quantity: first.quantity,
+        ...(secondaryMovements.length > 0 ? { secondaryMovements } : {}),
+        rawText,
+      };
+    }
+  }
+
+  return null;
+}
+
 export function parseArmoryNewsEntry(entry: RawTornNewsEntry): ArmoryLedgerEvent {
   const html = entry.text ?? '';
   const rawText = stripTornNewsHtml(html);
+
+  const rewardDeposit = parseFactionRewardDeposit(rawText, entry);
+  if (rewardDeposit) {
+    return rewardDeposit;
+  }
+
   const links = extractProfileLinks(html);
 
   const hasLeadingActorLink =
