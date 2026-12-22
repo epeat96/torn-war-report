@@ -5,6 +5,7 @@ import {
   parseArmoryNewsBatch,
   parseArmoryNewsEntry,
   stripTornNewsHtml,
+  upgradeParsedArmoryEvent,
   type RawTornNewsEntry,
 } from '../../src/lib/armory-news-parser';
 
@@ -442,4 +443,98 @@ test('parseArmoryNewsBatch parses a batch in order without mutating input', () =
       { id: 'batch-3', action: 'other', attributedMemberId: 2, quantity: 0, itemKey: null },
     ],
   );
+});
+
+test('parses filled blood bags, opened supply boxes, and OC 2.0 scenario cuts cleanly', () => {
+  const filled = parseArmoryNewsEntry({
+    id: 'fill-1',
+    timestamp: 1_766_385_480,
+    text: `<a href="https://www.torn.com/profiles.php?XID=501">Gazmonkey</a> filled one of the faction's Empty Blood Bags to create a Blood Bag : A+`,
+  });
+  assert.equal(filled.action, 'used');
+  assert.equal(filled.actorId, 501);
+  assert.equal(filled.attributedMemberId, 501);
+  assert.equal(filled.itemName, 'Empty Blood Bag');
+  assert.equal(filled.itemKey, 'empty blood bag');
+  assert.equal(filled.quantity, 1);
+  assert.deepEqual(filled.secondaryMovements, [
+    {
+      action: 'deposited',
+      itemName: 'Blood Bag : A+',
+      itemKey: 'blood bag : a+',
+      quantity: 1,
+    },
+  ]);
+
+  const opened = parseArmoryNewsEntry({
+    id: 'box-1',
+    timestamp: 1_764_842_640,
+    text: `<a href="https://www.torn.com/profiles.php?XID=502">Kazzak</a> opened a Box of Medical Supplies and gained 50x Small First Aid Kit which has been placed in the armory`,
+  });
+  assert.equal(opened.action, 'used');
+  assert.equal(opened.actorId, 502);
+  assert.equal(opened.itemName, 'Box of Medical Supplies');
+  assert.equal(opened.itemKey, 'box of medical supplies');
+  assert.equal(opened.quantity, 1);
+  assert.deepEqual(opened.secondaryMovements, [
+    {
+      action: 'deposited',
+      itemName: 'Small First Aid Kit',
+      itemKey: 'small first aid kit',
+      quantity: 50,
+    },
+  ]);
+
+  const ocNothing = parseArmoryNewsEntry({
+    id: 'oc-1',
+    timestamp: 1_747_038_840,
+    text: `<a href="https://www.torn.com/profiles.php?XID=503">That_bitch</a> gave <a href="https://www.torn.com/profiles.php?XID=504">Troybird420</a> nothing as their 18.75% cut for their role as Car Thief in the faction's Best of the Lot scenario <a href="https://www.torn.com/factions.php">[view]</a>`,
+  });
+  assert.equal(ocNothing.action, 'given');
+  assert.equal(ocNothing.actorId, 503);
+  assert.equal(ocNothing.targetId, 504);
+  assert.equal(ocNothing.attributedMemberId, 504);
+  assert.equal(ocNothing.itemName, null);
+  assert.equal(ocNothing.itemKey, null);
+  assert.equal(ocNothing.quantity, 0);
+
+  const ocItemCut = parseArmoryNewsEntry({
+    id: 'oc-2',
+    timestamp: 1_747_038_845,
+    text: `<a href="https://www.torn.com/profiles.php?XID=503">That_bitch</a> gave <a href="https://www.torn.com/profiles.php?XID=504">Troybird420</a> 2x Xanax as their 20% cut for their role as Muscle in the faction's Best of the Lot scenario [view]`,
+  });
+  assert.equal(ocItemCut.action, 'given');
+  assert.equal(ocItemCut.attributedMemberId, 504);
+  assert.equal(ocItemCut.itemName, 'Xanax');
+  assert.equal(ocItemCut.quantity, 2);
+
+  // Re-parses previously saved `action: 'other'` events from stored plain rawText while preserving XIDs
+  const legacySavedOther = {
+    id: 'legacy-fill',
+    timestamp: 1_766_385_480,
+    action: 'other' as const,
+    actorId: 501,
+    actorName: 'Gazmonkey',
+    targetId: null,
+    targetName: null,
+    attributedMemberId: 501,
+    attributedMemberName: 'Gazmonkey',
+    itemName: null,
+    itemKey: null,
+    quantity: 0,
+    rawText: "Gazmonkey filled one of the faction's Empty Blood Bags to create a Blood Bag : A+",
+  };
+  const upgraded = upgradeParsedArmoryEvent(legacySavedOther);
+  assert.equal(upgraded.action, 'used');
+  assert.equal(upgraded.actorId, 501);
+  assert.equal(upgraded.attributedMemberId, 501);
+  assert.equal(upgraded.itemName, 'Empty Blood Bag');
+  assert.deepEqual(upgraded.secondaryMovements, [
+    {
+      action: 'deposited',
+      itemName: 'Blood Bag : A+',
+      itemKey: 'blood bag : a+',
+      quantity: 1,
+    },
+  ]);
 });

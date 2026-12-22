@@ -722,3 +722,74 @@ test('handles empty inputs, returned member counts, and member name tie-breaking
     },
   ]);
 });
+
+test('reconciles two-item conversions (filled blood bags & opened boxes) and upgrades previously saved other events', () => {
+  const events: ArmoryLedgerEvent[] = [
+    // Stored as legacy 'other' before parser upgrade — should auto-upgrade via rawText
+    makeEvent({
+      id: 'legacy-fill-1',
+      timestamp: 1000,
+      action: 'other',
+      actorId: 101,
+      actorName: 'Gazmonkey',
+      attributedMemberId: 101,
+      attributedMemberName: 'Gazmonkey',
+      itemName: null,
+      itemKey: null,
+      quantity: 0,
+      rawText: "Gazmonkey filled one of the faction's Empty Blood Bags to create a Blood Bag : A+",
+    }),
+    makeEvent({
+      id: 'legacy-box-1',
+      timestamp: 1001,
+      action: 'other',
+      actorId: 102,
+      actorName: 'Kazzak',
+      attributedMemberId: 102,
+      attributedMemberName: 'Kazzak',
+      itemName: null,
+      itemKey: null,
+      quantity: 0,
+      rawText: 'Kazzak opened a Box of Medical Supplies and gained 50x Small First Aid Kit which has been placed in the armory',
+    }),
+    makeEvent({
+      id: 'legacy-oc-1',
+      timestamp: 1002,
+      action: 'other',
+      actorId: 103,
+      actorName: 'That_bitch',
+      targetId: 104,
+      targetName: 'Troybird420',
+      attributedMemberId: 103,
+      attributedMemberName: 'That_bitch',
+      itemName: null,
+      itemKey: null,
+      quantity: 0,
+      rawText: "That_bitch gave Troybird420 nothing as their 18.75% cut for their role as Car Thief in the faction's Best of the Lot scenario [view]",
+    }),
+  ];
+
+  const report = buildArmoryReconciliation(events, null, makeMeta({ fullHistoryComplete: true }));
+  assert.equal(report.otherEvents.length, 0);
+  assert.equal(report.summary.unclassifiedCount, 0);
+
+  const byKey = new Map(report.items.map((r) => [r.itemKey, r]));
+  assert.equal(byKey.get('empty blood bag')?.used, 1);
+  assert.equal(byKey.get('empty blood bag')?.netLoggedChange, -1);
+  assert.equal(byKey.get('blood bag : a+')?.deposited, 1);
+  assert.equal(byKey.get('blood bag : a+')?.netLoggedChange, 1);
+  assert.equal(byKey.get('box of medical supplies')?.used, 1);
+  assert.equal(byKey.get('box of medical supplies')?.netLoggedChange, -1);
+  assert.equal(byKey.get('small first aid kit')?.deposited, 50);
+  assert.equal(byKey.get('small first aid kit')?.netLoggedChange, 50);
+
+  const sfakMembers = buildMemberResourceSummary(events, { itemKey: 'Small First Aid Kit' });
+  assert.equal(sfakMembers.length, 1);
+  assert.equal(sfakMembers[0].memberName, 'Kazzak');
+  assert.equal(sfakMembers[0].deposited, 50);
+
+  const bloodBagMembers = buildMemberResourceSummary(events, { itemKey: 'Blood Bag : A+' });
+  assert.equal(bloodBagMembers.length, 1);
+  assert.equal(bloodBagMembers[0].memberName, 'Gazmonkey');
+  assert.equal(bloodBagMembers[0].deposited, 1);
+});

@@ -13,6 +13,13 @@ export interface RawTornNewsEntry {
   text: string;
 }
 
+export interface ArmorySecondaryMovement {
+  action: Exclude<ArmoryLedgerAction, 'other'>;
+  itemName: string;
+  itemKey: string;
+  quantity: number;
+}
+
 export interface ArmoryLedgerEvent {
   id: string;
   timestamp: number;
@@ -26,6 +33,7 @@ export interface ArmoryLedgerEvent {
   itemName: string | null;
   itemKey: string | null;
   quantity: number;
+  secondaryMovements?: ArmorySecondaryMovement[];
   rawText: string;
 }
 
@@ -39,8 +47,9 @@ interface ExtractedProfileLink {
 interface ParsedActionClause {
   action: Exclude<ArmoryLedgerAction, 'other'>;
   quantity: number;
-  itemName: string;
+  itemName: string | null;
   targetSegment: string | null;
+  secondaryMovements?: ArmorySecondaryMovement[];
 }
 
 const NAMED_HTML_ENTITIES: Record<string, string> = {
@@ -78,9 +87,16 @@ const RETRIEVED_SHORT_RE = new RegExp(
   'i',
 );
 
+const GAVE_OC_CUT_RE =
+  /^gave\s+(.+?)\s+(nothing|\$[\d,]+|.+?)\s+as\s+their\s+[\d.]+%\s+cut\s+for\s+their\s+role\s+as\s+.+?\s+in\s+the\s+faction['’]s\s+.+?(?:\s+\[view\])?\.?$/i;
 const GAVE_ARMORY_BEFORE_TO_RE = /^gave\s+(.+?)\s+from\s+the\s+faction(?:['’]s)?\s+armory\s+to\s+(.+?)\.?$/i;
 const GAVE_ARMORY_AFTER_TO_RE = /^gave\s+(.+?)\s+to\s+(.+?)\s+from\s+the\s+faction(?:['’]s)?\s+armory\.?$/i;
 const GAVE_SIMPLE_RE = /^gave\s+(.+?)\s+to\s+(.+?)\.?$/i;
+
+const FILLED_BLOOD_BAG_RE =
+  /^filled\s+one\s+of\s+the\s+faction['’]s\s+(.+?)\s+to\s+create\s+(?:a|an)\s+(.+?)\.?$/i;
+const OPENED_SUPPLY_BOX_RE =
+  /^opened\s+(?:a|an|one\s+of\s+the\s+faction['’]s)\s+(.+?)\s+and\s+gained\s+(.+?)\s+which\s+(?:has|have|was|were)\s+been\s+placed\s+in\s+the\s+(?:faction(?:['’]s)?\s+)?armory\.?$/i;
 
 const DEPOSITED_ARMORY_RE = /^(?:deposited|added)\s+(.+?)\s+(?:into|to)\s+the\s+faction(?:['’]s)?\s+armory\.?$/i;
 const DEPOSITED_SHORT_RE = new RegExp(
@@ -105,7 +121,8 @@ const RETURNED_SHORT_RE = new RegExp(
 
 const SELF_PRONOUN_RE = /^(?:themselves|himself|herself)$/i;
 
-const ACTION_VERB_BOUNDARY_RE = /\s+(?=(?:used|retrieved|gave|deposited|added|loaned|returned)\b)/gi;
+const ACTION_VERB_BOUNDARY_RE =
+  /\s+(?=(?:used|retrieved|gave|deposited|added|loaned|returned|filled|opened)\b)/gi;
 const LEADING_BRACKET_ACTOR_SPACED_RE = /^(.+?)\s+\[(\d+)\](?!\s*\[\d+\])(?:\s|$)/;
 const LEADING_BRACKET_ACTOR_TIGHT_RE = /^([^\s\[\]]+)\[(\d+)\](?!\s*\[\d+\])(?:\s|$)/;
 const TRAILING_BRACKET_ID_SPACED_RE = /^(.+?)\s+\[(\d+)\]$/;
@@ -329,7 +346,86 @@ function parseActionClause(clause: string): ParsedActionClause | null {
     if (itemName) return { action: 'retrieved', quantity, itemName, targetSegment: null };
   }
 
-  // 'given'
+  // 'filled' blood bags: consumes 1 Empty Blood Bag and deposits 1 filled Blood Bag : <Type>
+  match = FILLED_BLOOD_BAG_RE.exec(trimmed);
+  if (match) {
+    let sourceItem = cleanItemName(match[1]);
+    if (sourceItem && /^empty\s+blood\s+bags$/i.test(sourceItem)) {
+      sourceItem = 'Empty Blood Bag';
+    }
+    const createdItem = cleanItemName(match[2]);
+    if (sourceItem && createdItem) {
+      return {
+        action: 'used',
+        quantity: 1,
+        itemName: sourceItem,
+        targetSegment: null,
+        secondaryMovements: [
+          {
+            action: 'deposited',
+            itemName: createdItem,
+            itemKey: normalizeArmoryItemKey(createdItem),
+            quantity: 1,
+          },
+        ],
+      };
+    }
+  }
+
+  // 'opened' supply boxes/packs placed in the armory: consumes 1 container and deposits gained item(s)
+  match = OPENED_SUPPLY_BOX_RE.exec(trimmed);
+  if (match) {
+    const containerItem = cleanItemName(match[1]);
+    const gainedParts = match[2]
+      .split(/\s*,\s*(?:and\s+)?/i)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const secondaryMovements: ArmorySecondaryMovement[] = [];
+    for (const part of gainedParts) {
+      const parsedGain = parseQuantityAndItem(part);
+      if (parsedGain.itemName && parsedGain.quantity > 0) {
+        secondaryMovements.push({
+          action: 'deposited',
+          itemName: parsedGain.itemName,
+          itemKey: normalizeArmoryItemKey(parsedGain.itemName),
+          quantity: parsedGain.quantity,
+        });
+      }
+    }
+    if (containerItem && secondaryMovements.length > 0) {
+      return {
+        action: 'used',
+        quantity: 1,
+        itemName: containerItem,
+        targetSegment: null,
+        secondaryMovements,
+      };
+    }
+  }
+
+  // 'given' (check OC 2.0 scenario cuts before generic `gave ... to ...`)
+  match = GAVE_OC_CUT_RE.exec(trimmed);
+  if (match) {
+    const targetSegment = match[1].trim();
+    const rewardSegment = match[2].trim();
+    if (/^nothing$/i.test(rewardSegment) || /^\$[\d,]+$/.test(rewardSegment)) {
+      return {
+        action: 'given',
+        quantity: 0,
+        itemName: null,
+        targetSegment,
+      };
+    }
+    const { quantity, itemName } = parseQuantityAndItem(rewardSegment);
+    if (itemName) {
+      return {
+        action: 'given',
+        quantity,
+        itemName,
+        targetSegment,
+      };
+    }
+  }
   match = GAVE_ARMORY_BEFORE_TO_RE.exec(trimmed);
   if (match) {
     const { quantity, itemName } = parseQuantityAndItem(match[1]);
@@ -523,9 +619,64 @@ export function parseArmoryNewsEntry(entry: RawTornNewsEntry): ArmoryLedgerEvent
     attributedMemberId,
     attributedMemberName,
     itemName: parsedAction.itemName,
-    itemKey: normalizeArmoryItemKey(parsedAction.itemName),
+    itemKey: parsedAction.itemName !== null ? normalizeArmoryItemKey(parsedAction.itemName) : null,
     quantity: parsedAction.quantity,
+    ...(parsedAction.secondaryMovements && parsedAction.secondaryMovements.length > 0
+      ? { secondaryMovements: parsedAction.secondaryMovements }
+      : {}),
     rawText,
+  };
+}
+
+/**
+ * Re-parses previously saved `action === 'other'` events from their stored `rawText`
+ * using the latest parser rules while preserving numeric member IDs extracted when
+ * the original HTML news line was fetched.
+ */
+export function upgradeParsedArmoryEvent(event: ArmoryLedgerEvent): ArmoryLedgerEvent {
+  if (event.action !== 'other' || !event.rawText) {
+    return event;
+  }
+
+  const reparsed = parseArmoryNewsEntry({
+    id: event.id,
+    timestamp: event.timestamp,
+    text: event.rawText,
+  });
+
+  if (reparsed.action === 'other') {
+    return event;
+  }
+
+  const actorId = reparsed.actorId ?? event.actorId;
+  const actorName = reparsed.actorName || event.actorName;
+  const targetId = reparsed.targetId ?? event.targetId;
+  const targetName = reparsed.targetName ?? event.targetName;
+
+  let attributedMemberId: number | null = actorId;
+  let attributedMemberName = actorName;
+
+  if (reparsed.action === 'given') {
+    attributedMemberId = targetId;
+    attributedMemberName = targetName ?? actorName;
+  } else if (reparsed.action === 'loaned') {
+    attributedMemberId = targetId ?? actorId;
+    attributedMemberName =
+      targetId !== null
+        ? (targetName ?? actorName)
+        : actorId !== null
+          ? actorName
+          : (targetName ?? actorName);
+  }
+
+  return {
+    ...reparsed,
+    actorId,
+    actorName,
+    targetId,
+    targetName,
+    attributedMemberId,
+    attributedMemberName,
   };
 }
 

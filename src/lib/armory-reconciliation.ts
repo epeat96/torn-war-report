@@ -1,6 +1,8 @@
 import type { ArmoryCategory, ArmorySnapshot } from './armory';
 import {
   normalizeArmoryItemKey,
+  upgradeParsedArmoryEvent,
+  type ArmoryLedgerAction,
   type ArmoryLedgerEvent,
 } from './armory-news-parser';
 import type { ArmoryLedgerMeta } from './local-db';
@@ -145,23 +147,21 @@ export function buildArmoryReconciliation(
   const movementByKey = new Map<string, ItemMovementAccumulator>();
   const otherEvents: ArmoryLedgerEvent[] = [];
 
-  for (const event of events) {
-    if (event.action === 'other') {
-      otherEvents.push(event);
-      continue;
-    }
-
-    if (event.itemKey === null) {
-      continue;
-    }
-    const itemKey = normalizeArmoryItemKey(event.itemKey);
-    if (!itemKey) {
-      continue;
-    }
+  const recordItemMovement = (
+    action: Exclude<ArmoryLedgerAction, 'other'>,
+    rawItemKey: string | null,
+    rawItemName: string | null,
+    rawQty: number,
+  ) => {
+    if (rawItemKey === null) return;
+    const itemKey = normalizeArmoryItemKey(rawItemKey);
+    if (!itemKey) return;
+    const qty = toSafeNonNegative(rawQty);
+    if (qty <= 0) return;
 
     let acc = movementByKey.get(itemKey);
     if (!acc) {
-      const displayName = event.itemName?.trim() || event.itemKey.trim();
+      const displayName = rawItemName?.trim() || rawItemKey.trim();
       acc = {
         itemName: displayName,
         deposited: 0,
@@ -172,14 +172,11 @@ export function buildArmoryReconciliation(
         returned: 0,
       };
       movementByKey.set(itemKey, acc);
-    } else if (!acc.itemName && event.itemName?.trim()) {
-      acc.itemName = event.itemName.trim();
+    } else if (!acc.itemName && rawItemName?.trim()) {
+      acc.itemName = rawItemName.trim();
     }
 
-    const qty = toSafeNonNegative(event.quantity);
-    if (qty <= 0) continue;
-
-    switch (event.action) {
+    switch (action) {
       case 'deposited':
         acc.deposited += qty;
         break;
@@ -198,6 +195,27 @@ export function buildArmoryReconciliation(
       case 'returned':
         acc.returned += qty;
         break;
+    }
+  };
+
+  for (const rawEvent of events) {
+    const event = upgradeParsedArmoryEvent(rawEvent);
+    if (event.action === 'other') {
+      otherEvents.push(event);
+      continue;
+    }
+
+    recordItemMovement(event.action, event.itemKey, event.itemName, event.quantity);
+
+    if (event.secondaryMovements) {
+      for (const secondary of event.secondaryMovements) {
+        recordItemMovement(
+          secondary.action,
+          secondary.itemKey,
+          secondary.itemName,
+          secondary.quantity,
+        );
+      }
     }
   }
 
@@ -322,29 +340,23 @@ export function buildMemberResourceSummary(
 
   const byMember = new Map<string, MemberMovementAccumulator>();
 
-  for (const event of events) {
-    if (event.action === 'other') {
-      continue;
-    }
-
-    if (fromTs !== null && event.timestamp < fromTs) {
-      continue;
-    }
-    if (toTs !== null && event.timestamp > toTs) {
-      continue;
-    }
-
+  const recordMemberMovement = (
+    event: ArmoryLedgerEvent,
+    action: Exclude<ArmoryLedgerAction, 'other'>,
+    rawItemKey: string | null,
+    rawQty: number,
+  ) => {
     if (itemFilter !== null) {
       const eventItemKey =
-        event.itemKey !== null ? normalizeArmoryItemKey(event.itemKey) : '';
+        rawItemKey !== null ? normalizeArmoryItemKey(rawItemKey) : '';
       if (eventItemKey !== itemFilter) {
-        continue;
+        return;
       }
     }
 
-    const qty = toSafeNonNegative(event.quantity);
+    const qty = toSafeNonNegative(rawQty);
     if (qty <= 0) {
-      continue;
+      return;
     }
 
     const hasMemberId =
@@ -371,7 +383,7 @@ export function buildMemberResourceSummary(
       acc.memberName = trimmedName;
     }
 
-    switch (event.action) {
+    switch (action) {
       case 'used':
         acc.used += qty;
         break;
@@ -388,6 +400,33 @@ export function buildMemberResourceSummary(
       case 'returned':
         acc.returned += qty;
         break;
+    }
+  };
+
+  for (const rawEvent of events) {
+    const event = upgradeParsedArmoryEvent(rawEvent);
+    if (event.action === 'other') {
+      continue;
+    }
+
+    if (fromTs !== null && event.timestamp < fromTs) {
+      continue;
+    }
+    if (toTs !== null && event.timestamp > toTs) {
+      continue;
+    }
+
+    recordMemberMovement(event, event.action, event.itemKey, event.quantity);
+
+    if (event.secondaryMovements) {
+      for (const secondary of event.secondaryMovements) {
+        recordMemberMovement(
+          event,
+          secondary.action,
+          secondary.itemKey,
+          secondary.quantity,
+        );
+      }
     }
   }
 

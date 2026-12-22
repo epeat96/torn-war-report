@@ -4,7 +4,7 @@ import {
   MAX_XANAX_LOOKBACK_HOURS,
   MIN_XANAX_LOOKBACK_HOURS,
 } from './armory-ledger-config';
-import type { ArmoryLedgerEvent } from './armory-news-parser';
+import { upgradeParsedArmoryEvent, type ArmoryLedgerEvent } from './armory-news-parser';
 
 export interface WarArmoryAuditWindow {
   warStart: number;
@@ -141,7 +141,8 @@ export function buildWarArmoryXanaxAudit(
 
   const countsByMemberId = new Map<number, MemberXanaxCounts>();
 
-  for (const event of events) {
+  for (const rawEvent of events) {
+    const event = upgradeParsedArmoryEvent(rawEvent);
     if (event.timestamp < fromTs || event.timestamp > toTs) {
       continue;
     }
