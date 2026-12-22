@@ -473,6 +473,10 @@ export function WarLedgerApp({
     window.requestAnimationFrame(() => {
       const el = reportArticleRef.current;
       if (!el || typeof el.scrollIntoView !== 'function') return;
+      const rect = el.getBoundingClientRect();
+      if (rect.top >= 0 && rect.top <= window.innerHeight * 0.55) {
+        return;
+      }
       const prefersReduced =
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
