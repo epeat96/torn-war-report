@@ -272,25 +272,35 @@ function assertTabSelectionState(html: string, activeTab: WarReportTabId) {
   }
 }
 
-test('initial disconnected Wire Desk renders API connect form, remember-key toggle, offline JSON import, and privacy drawer safely in SSR', () => {
+test('initial disconnected Wire Desk renders API connect form, remember-key toggle, plain-English offline war file card, and privacy drawer with Close button safely in SSR', () => {
   const html = renderToStaticMarkup(<WarLedgerApp initialPrivacyOpen />);
 
   assert.match(html, /Connect &amp; Pick a War/);
   assert.match(html, /Connect with Your Torn API Key/);
   assert.match(html, /Remember API key on this device/);
-  assert.match(html, /Import JSON Snapshot/);
+  assert.match(html, /Open Saved War File/);
+  assert.match(html, /aria-label="Open a saved war backup file"/);
+  assert.match(html, /news-tearout self-start flex flex-col gap-4/);
+  assert.doesNotMatch(html, /news-tearout[^"]*justify-between/);
+  assert.match(html, /btn btn-outline w-full min-h-11 gap-2[^>]*>[\s\S]*Open Saved War File/);
   assert.match(html, /Privacy &amp; Storage/);
-  assert.match(html, /In-memory/);
+  assert.match(html, /Temporary/);
+  assert.match(html, /aria-label="Close Privacy &amp; Saved Browser Data"[^>]*>Close</);
   assert.match(html, /Clear all local data/i);
+  assert.doesNotMatch(html, /Local DB|Import JSON Snapshot|Export JSON Snapshot/);
   assert.doesNotMatch(html, /Noir Syndicate vs\. Velvet Ledger/);
   assert.doesNotMatch(html, /role="tablist"/);
 });
 
-test('default overview tab renders matchup banner above accessible tablist, KPIs, exports, and awards while omitting inactive panels', () => {
+test('default overview tab collapses Connect & Pick a War into a compact bar, renders uppercase outcome stamp, KPIs, exports, and awards while omitting inactive panels', () => {
   const snapshot = makeSampleSnapshot(2);
   // Exercise snapshot JSON serialization & parsing round-trip before rendering
   const roundTripped = parseReportSnapshot(serializeReportSnapshot(snapshot));
   const html = renderToStaticMarkup(<WarLedgerApp initialSnapshot={roundTripped} />);
+
+  // Connection panel starts collapsed when a report is loaded
+  assert.match(html, /aria-expanded="false"[^>]*>Change War \/ Connection</);
+  assert.doesNotMatch(html, /Connect with Your Torn API Key/);
 
   // Compact matchup banner appears above the tablist
   const headlineIndex = html.indexOf('Noir Syndicate vs. Velvet Ledger');
@@ -299,6 +309,9 @@ test('default overview tab renders matchup banner above accessible tablist, KPIs
 
   assert.match(html, /War #44812/);
   assert.match(html, /SNAPSHOT/);
+  // Outcome badge uses consistent uppercase broadsheet stamp styling
+  assert.match(html, /dispatch-stamp[^>]*>VICTORY</);
+  assert.doesNotMatch(html, />victory</);
 
   // Accessible tab semantics: overview active by default, other 4 panels omitted
   assertTabSelectionState(html, 'overview');
@@ -313,28 +326,47 @@ test('default overview tab renders matchup banner above accessible tablist, KPIs
   assert.doesNotMatch(html, /Effective Shares/);
   assert.match(html, /How scores work/);
 
-  // Export toolbar & War Awards
+  // Export toolbar & War Awards (plain-English backup copy)
   assert.match(html, /Copy Discord Dispatch/);
   assert.match(html, /Export Attacks CSV/);
   assert.match(html, /Export Revives CSV/);
-  assert.match(html, /Export JSON Snapshot/);
+  assert.match(html, /Save War Backup File/);
+  assert.doesNotMatch(html, /Export JSON Snapshot/);
   assert.match(html, /Front-Page War Awards/);
 
   // Inactive tab contents are not stacked below overview
-  assert.doesNotMatch(html, /Show charts/);
+  assert.doesNotMatch(html, /War Charts/);
   assert.doesNotMatch(html, /Hospital &amp; Revives Report/);
   assert.doesNotMatch(html, /War Payouts/);
 });
 
-test('switching tabs renders only the corresponding panel (charts, attacks, revives, payouts) while keeping headline banner and hydrated payout state', () => {
+test('opted-in browser storage shows Browser saved badge and bordered Save in Browser button', () => {
+  const snapshot = makeSampleSnapshot(2);
+  const optedInDb = {
+    isStorageOptedIn: () => true,
+  } as unknown as Parameters<typeof WarLedgerApp>[0]['localDb'];
+
+  const html = renderToStaticMarkup(
+    <WarLedgerApp initialSnapshot={snapshot} localDb={optedInDb} />,
+  );
+
+  assert.match(html, /Browser saved/);
+  assert.doesNotMatch(html, /Local DB/);
+  assert.match(html, /btn btn-outline btn-sm min-h-11 gap-1\.5[^>]*>[\s\S]*Save in Browser/);
+  assert.doesNotMatch(html, /Save Report Locally/);
+});
+
+test('switching tabs renders only the corresponding panel (charts auto-loaded without double-gating, attacks, revives, payouts) while keeping headline banner and hydrated payout state', () => {
   const snapshot = parseReportSnapshot(serializeReportSnapshot(makeSampleSnapshot(2)));
 
-  // Charts tab
+  // Charts tab auto-renders charts immediately without requiring a second "Show charts" click
   const chartsHtml = renderToStaticMarkup(<WarLedgerApp initialSnapshot={snapshot} initialTab="charts" />);
   assert.match(chartsHtml, /Noir Syndicate vs\. Velvet Ledger/);
   assertTabSelectionState(chartsHtml, 'charts');
   assert.match(chartsHtml, /War Charts/);
-  assert.match(chartsHtml, /Show charts/);
+  assert.match(chartsHtml, /aria-expanded="true"[^>]*>Hide charts</);
+  assert.match(chartsHtml, /Loading charts…/);
+  assert.doesNotMatch(chartsHtml, />Show charts</);
   assert.doesNotMatch(chartsHtml, /Copy Discord Dispatch/);
   assert.doesNotMatch(chartsHtml, /War Payouts/);
 
@@ -344,7 +376,7 @@ test('switching tabs renders only the corresponding panel (charts, attacks, revi
   assertTabSelectionState(attacksHtml, 'attacks');
   assert.match(attacksHtml, /Vesper/);
   assert.match(attacksHtml, /Marlowe/);
-  assert.doesNotMatch(attacksHtml, /Show charts/);
+  assert.doesNotMatch(attacksHtml, /War Charts/);
   assert.doesNotMatch(attacksHtml, /War Payouts/);
 
   // Revives tab
@@ -352,7 +384,7 @@ test('switching tabs renders only the corresponding panel (charts, attacks, revi
   assert.match(revivesHtml, /Noir Syndicate vs\. Velvet Ledger/);
   assertTabSelectionState(revivesHtml, 'revives');
   assert.match(revivesHtml, /Hospital &amp; Revives Report/);
-  assert.doesNotMatch(revivesHtml, /Show charts/);
+  assert.doesNotMatch(revivesHtml, /War Charts/);
   assert.doesNotMatch(revivesHtml, /War Payouts/);
 
   // Payouts tab (includes LocalPayoutSection hydrated with snapshot payoutState + collapsible Scoring Rules)
@@ -364,7 +396,7 @@ test('switching tabs renders only the corresponding panel (charts, attacks, revi
   assert.match(payoutsHtml, /1 \/ 2 paid/);
   assert.match(payoutsHtml, /Scoring Rules/);
   assert.doesNotMatch(payoutsHtml, /Share Tiers/);
-  assert.doesNotMatch(payoutsHtml, /Show charts/);
+  assert.doesNotMatch(payoutsHtml, /War Charts/);
   assert.doesNotMatch(payoutsHtml, /Hospital &amp; Revives Report/);
 });
 
