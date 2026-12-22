@@ -15,6 +15,7 @@ import {
   resolveWarReportTab,
   syncWarReportTabHash,
 } from '../../src/components/war/report-navigation';
+import { scrollToTabBarIfScrolledPast } from '../../src/components/war/WarLedgerApp';
 
 function fixture(motion = 'off', reduced = false, exists = true, navHeight = 0) {
   const events: any[] = [];
@@ -218,4 +219,47 @@ test('readWarReportTabFromLocation and syncWarReportTabHash are SSR-safe and syn
   // Gracefully returns false if replaceState throws
   const restricted = loadNavigationInBrowserContext({ hash: '#overview', throwOnReplace: true });
   assert.equal(restricted.api.syncWarReportTabHash('charts'), false);
+});
+
+test('scrollToTabBarIfScrolledPast resets scroll to top of tab bar only when scrolled past it', () => {
+  const scrollCalls: ScrollToOptions[] = [];
+  const makeWin = (scrollY: number) => ({
+    scrollY,
+    scrollTo(options: ScrollToOptions) {
+      scrollCalls.push(options);
+    },
+  });
+
+  // Still above or flush with tab bar -> no scroll needed
+  assert.equal(
+    scrollToTabBarIfScrolledPast({ getBoundingClientRect: () => ({ top: 120 }) }, makeWin(0)),
+    false,
+  );
+  assert.equal(
+    scrollToTabBarIfScrolledPast({ getBoundingClientRect: () => ({ top: 0 }) }, makeWin(300)),
+    false,
+  );
+  assert.equal(scrollCalls.length, 0);
+
+  // Scrolled past the tab bar (anchor above viewport) -> scrolls cleanly back to tab bar top
+  assert.equal(
+    scrollToTabBarIfScrolledPast({ getBoundingClientRect: () => ({ top: -480 }) }, makeWin(920)),
+    true,
+  );
+  assert.deepEqual(scrollCalls, [{ top: 440, behavior: 'auto' }]);
+
+  // Clamps at 0 if anchor math goes slightly negative
+  scrollCalls.length = 0;
+  assert.equal(
+    scrollToTabBarIfScrolledPast({ getBoundingClientRect: () => ({ top: -150 }) }, makeWin(100)),
+    true,
+  );
+  assert.deepEqual(scrollCalls, [{ top: 0, behavior: 'auto' }]);
+
+  // SSR / null-anchor safety
+  assert.equal(scrollToTabBarIfScrolledPast(null, makeWin(500)), false);
+  assert.equal(
+    scrollToTabBarIfScrolledPast({ getBoundingClientRect: () => ({ top: -200 }) }, null),
+    false,
+  );
 });
