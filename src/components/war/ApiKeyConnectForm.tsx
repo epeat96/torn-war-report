@@ -79,6 +79,15 @@ export interface ApiKeyConnectFormProps {
   onRememberChange?: (remember: boolean) => void;
   onConnect: (apiKey: string, rememberOnDevice: boolean) => void | Promise<void>;
   onForget?: () => void;
+  /** Whether to show the optional pre-login Armory Status & History Tracking checkbox. Defaults to true. */
+  showArmoryTrackingOption?: boolean;
+  /** Controlled pre-login Armory Status & History Tracking toggle. Defaults to false when uncontrolled. */
+  armoryTrackingEnabled?: boolean;
+  onArmoryTrackingChange?: (enabled: boolean) => void;
+  /** Whether browser saving is currently turned on. */
+  storageOptedIn?: boolean;
+  /** Called when the user toggles the inline browser-saving companion option. */
+  onToggleStorageOptIn?: (enabled: boolean) => void | Promise<void>;
   className?: string;
 }
 
@@ -115,18 +124,36 @@ export function ApiKeyConnectForm({
   onRememberChange,
   onConnect,
   onForget,
+  showArmoryTrackingOption = true,
+  armoryTrackingEnabled: controlledArmoryTracking,
+  onArmoryTrackingChange,
+  storageOptedIn,
+  onToggleStorageOptIn,
   className = '',
 }: ApiKeyConnectFormProps) {
   const idPrefix = useId();
   const apiKeyInputId = `${idPrefix}-api-key`;
   const rememberKeyId = `${idPrefix}-remember-key`;
+  const armoryTrackingId = `${idPrefix}-armory-tracking`;
+  const armoryTrackingHelpId = `${idPrefix}-armory-tracking-help`;
+  const browserSavingCompanionId = `${idPrefix}-browser-saving-companion`;
+  const browserSavingCompanionHelpId = `${idPrefix}-browser-saving-companion-help`;
 
   const [uncontrolledKey, setUncontrolledKey] = useState(defaultApiKey);
   const [uncontrolledRemember, setUncontrolledRemember] = useState(apiKeyMode === 'device');
+  const [uncontrolledArmoryTracking, setUncontrolledArmoryTracking] = useState(false);
+  const [storageToggleBusy, setStorageToggleBusy] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
 
   const apiKeyValue = controlledApiKey !== undefined ? controlledApiKey : uncontrolledKey;
   const rememberValue = controlledRemember !== undefined ? controlledRemember : uncontrolledRemember;
+  const armoryTrackingValue =
+    controlledArmoryTracking !== undefined ? controlledArmoryTracking : uncontrolledArmoryTracking;
+  const showBrowserSavingCompanion =
+    showArmoryTrackingOption &&
+    armoryTrackingValue &&
+    storageOptedIn === false &&
+    Boolean(onToggleStorageOptIn);
   const trimmedKey = apiKeyValue.trim();
   const hasEnteredKey = trimmedKey.length > 0;
 
@@ -152,6 +179,25 @@ export function ApiKeyConnectForm({
       setUncontrolledRemember(nextChecked);
     }
     onRememberChange?.(nextChecked);
+  };
+
+  const handleArmoryTrackingToggle = (nextChecked: boolean) => {
+    if (controlledArmoryTracking === undefined) {
+      setUncontrolledArmoryTracking(nextChecked);
+    }
+    onArmoryTrackingChange?.(nextChecked);
+  };
+
+  const handleBrowserSavingCompanionToggle = async (nextChecked: boolean) => {
+    if (!onToggleStorageOptIn || storageToggleBusy) return;
+    setStorageToggleBusy(true);
+    try {
+      await onToggleStorageOptIn(nextChecked);
+    } catch {
+      // Parent handles any storage preference errors.
+    } finally {
+      setStorageToggleBusy(false);
+    }
   };
 
   const handleSubmit = (event: SyntheticEvent<HTMLFormElement>) => {
@@ -267,6 +313,66 @@ export function ApiKeyConnectForm({
           )}
         </div>
       </div>
+
+      {showArmoryTrackingOption && (
+        <div className="rounded-lg border border-base-300 bg-base-200/40 p-3 space-y-2.5">
+          <label
+            htmlFor={armoryTrackingId}
+            className={`flex min-h-11 items-start gap-3 ${
+              isConnecting ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+            }`}
+          >
+            <input
+              id={armoryTrackingId}
+              type="checkbox"
+              className={`checkbox checkbox-sm checkbox-primary mt-0.5 shrink-0 ${tableControlFocus}`}
+              checked={armoryTrackingValue}
+              onChange={(event) => handleArmoryTrackingToggle(event.target.checked)}
+              disabled={isConnecting}
+              aria-describedby={armoryTrackingHelpId}
+            />
+            <span className="flex flex-col gap-0.5">
+              <span className="text-sm font-semibold text-base-content">
+                Enable Armory Status &amp; History Tracking
+              </span>
+              <span id={armoryTrackingHelpId} className="text-xs text-base-content/75">
+                Optional. Lets you check current armory stock, compare armory Xanax against war
+                attacks, and save faction item history. Uses extra Torn requests—leave off for the
+                fastest War Report.
+              </span>
+            </span>
+          </label>
+
+          {showBrowserSavingCompanion && (
+            <label
+              htmlFor={browserSavingCompanionId}
+              className={`flex min-h-11 items-start gap-3 border-t border-base-300 pt-2.5 pl-1 ${
+                isConnecting || storageToggleBusy
+                  ? 'cursor-not-allowed opacity-60'
+                  : 'cursor-pointer'
+              }`}
+            >
+              <input
+                id={browserSavingCompanionId}
+                type="checkbox"
+                className={`checkbox checkbox-sm checkbox-secondary mt-0.5 shrink-0 ${tableControlFocus}`}
+                checked={Boolean(storageOptedIn)}
+                onChange={(event) => void handleBrowserSavingCompanionToggle(event.target.checked)}
+                disabled={isConnecting || storageToggleBusy}
+                aria-describedby={browserSavingCompanionHelpId}
+              />
+              <span className="flex flex-col gap-0.5">
+                <span className="text-sm font-medium text-base-content">
+                  Also turn on browser saving (required to load full armory history)
+                </span>
+                <span id={browserSavingCompanionHelpId} className="text-xs text-base-content/75">
+                  Saves armory history in this browser so you only do the full load once.
+                </span>
+              </span>
+            </label>
+          )}
+        </div>
+      )}
 
       <p className="text-xs text-base-content/75">
         <strong>Your key stays private:</strong> It stays in your browser (cleared automatically

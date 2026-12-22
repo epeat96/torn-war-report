@@ -96,7 +96,7 @@ export function PrivacyStorageControls({
       await onToggleStorageOptIn(nextEnabled);
       setStatusMessage(
         nextEnabled
-          ? 'Browser saving turned on for war reports, scoring rules, and paid checkmarks.'
+          ? 'Browser saving turned on for war reports, scoring rules, paid checkmarks, and saved armory history.'
           : 'Browser saving turned off. New data clears when you leave.',
       );
     } catch (error) {
@@ -121,7 +121,9 @@ export function PrivacyStorageControls({
     try {
       await onClearAllLocalData();
       setConfirmingClear(false);
-      setStatusMessage('All saved wars, reports, settings, and stored API keys were cleared from this browser.');
+      setStatusMessage(
+        'All saved wars, reports, saved armory history, armory tracking settings, and stored API keys were cleared from this browser.',
+      );
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Unable to clear all saved browser data.',
@@ -200,8 +202,9 @@ export function PrivacyStorageControls({
                 Save wars, reports, and scoring rules in this browser
               </span>
               <span id={storageHelpId} className="text-xs text-base-content/75">
-                Saves loaded wars, reports, scoring rules, and paid checkmarks right inside this
-                browser. Never saves your Torn API key.
+                Saves loaded wars, reports, scoring rules, paid checkmarks, and saved armory
+                history right inside this browser (required to load full armory history). Never
+                saves your Torn API key.
               </span>
             </span>
             <input
@@ -342,7 +345,8 @@ export function PrivacyStorageControls({
           {!confirmingClear ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-base-content/75">
-                Delete all saved wars, reports, settings, and any saved API key from this browser.
+                Delete all saved wars, reports, saved armory history, armory tracking settings, and
+                any saved API key from this browser.
               </p>
               <button
                 type="button"
@@ -364,8 +368,8 @@ export function PrivacyStorageControls({
               className="alert alert-error alert-soft flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between"
             >
               <span className="text-xs font-medium">
-                Delete all saved wars, reports, scoring rules, payout progress, and stored API
-                keys from this browser?
+                Delete all saved wars, reports, scoring rules, payout progress, saved armory
+                history, armory tracking settings, and stored API keys from this browser?
               </span>
               <div className="flex shrink-0 items-center gap-2">
                 <button
